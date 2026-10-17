@@ -62,6 +62,8 @@ for (const e of manifest.entries.filter((x) => x.ok)) {
   }
 }
 
-writeFileSync(path.join(path.dirname(manifestPath), "download-log.json"), JSON.stringify({ at: new Date().toISOString(), ...result, log }, null, 2));
+// One log a manifest: manifest.json -> download-log.json, manifest-subjects.json -> download-log-subjects.json
+const logName = path.basename(manifestPath).replace(/^manifest/, "download-log");
+writeFileSync(path.join(path.dirname(manifestPath), logName), JSON.stringify({ at: new Date().toISOString(), ...result, log }, null, 2));
 console.log(JSON.stringify({ ...result, failed: result.failed.length }, null, 2));
 for (const f of result.failed) console.log(`  FAILED ${f.rel}: ${f.error}`);

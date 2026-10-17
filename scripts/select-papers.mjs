@@ -70,6 +70,55 @@ const QUOTAS = [
   ["older-awkward", "Maths/GCSE/Past-Papers/Edexcel-A-Old/", 2],
 ];
 
+// The all-subjects measurement (Oct 2026): about five papers a subject beyond
+// maths and science, across boards and levels. Each subject is its own group,
+// so the triage summary's "By group" table reads per subject.
+//   node scripts/select-papers.mjs --quotas subjects --in papers/manifest-raw-allsubjects.json --out papers/manifest-subjects.json --verify
+const SUBJECT_QUOTAS = [
+  ["english-language", "English-Language/GCSE/Past-Papers/AQA/", 2],
+  ["english-language", "English-Language/GCSE/Past-Papers/OCR/", 1],
+  ["english-language", "English-Language/A-level/Past-Papers/AQA/", 1],
+  ["english-language", "English-Language/A-level/Past-Papers/Edexcel/", 1],
+  ["english-literature", "English-Literature/GCSE/Past-Papers/OCR/", 1],
+  ["english-literature", "English-Literature/GCSE/Past-Papers/WJEC-England/", 1],
+  ["english-literature", "English-Literature/A-level/Past-Papers/AQA-A/", 1],
+  ["english-literature", "English-Literature/A-level/Past-Papers/Edexcel/", 1],
+  ["english-literature", "English-Literature/A-level/Past-Papers/OCR/", 1],
+  ["history", "History/A-level/Past-Papers/AQA/", 2],
+  ["history", "History/A-level/Past-Papers/Edexcel/", 2],
+  ["history", "History/A-level/Past-Papers/OCR-A/", 1],
+  ["geography", "Geography/GCSE/Past-Papers/AQA/", 2],
+  ["geography", "Geography/GCSE/Past-Papers/Edexcel-A/", 1],
+  ["geography", "Geography/A-level/Past-Papers/AQA/", 1],
+  ["geography", "Geography/A-level/Past-Papers/Edexcel/", 1],
+  ["psychology", "Psychology/A-level/Past-Papers/AQA/", 2],
+  ["psychology", "Psychology/A-level/Past-Papers/OCR/", 1],
+  ["psychology", "Psychology/A-level/Past-Papers/Edexcel/", 1],
+  ["psychology", "Psychology/GCSE/Past-Papers/AQA/", 1],
+  ["combined-science", "Science/GCSE/Past-Papers/AQA/", 2],
+  ["combined-science", "Science/GCSE/Past-Papers/Edexcel/", 1],
+  ["combined-science", "Science/GCSE/Past-Papers/OCR-A/", 1],
+  ["business", "Business/GCSE/", 2],
+  ["business", "Business/A-level/", 3],
+  ["sociology", "Sociology/GCSE/", 2],
+  ["sociology", "Sociology/A-level/", 3],
+  ["religious-studies", "Religious-Studies/GCSE/", 3],
+  ["religious-studies", "Religious-Studies/A-level/", 2],
+  ["languages", "French/GCSE/", 3],
+  ["languages", "French/A-level/", 1],
+  ["languages", "Spanish/GCSE/", 2],
+  ["languages", "Spanish/A-level/", 1],
+  ["languages", "German/GCSE/", 2],
+  ["pe", "Physical-Education/GCSE/", 2],
+  ["pe", "Physical-Education/A-level/", 2],
+  ["law-philosophy-politics", "Law/A-level/", 2],
+  ["law-philosophy-politics", "Philosophy/A-level/", 2],
+  ["law-philosophy-politics", "Politics/A-level/", 2],
+  ["citizenship-media", "Citizenship/GCSE/", 2],
+  ["citizenship-media", "Media-Studies/GCSE/", 2],
+];
+if (arg("--quotas", "") === "subjects") QUOTAS.splice(0, QUOTAS.length, ...SUBJECT_QUOTAS);
+
 const skippable = (e) => /\(v[2-9]\)|specimen|mock|practice|sample/i.test(e.file) || /Practice|Mock|Specimen/i.test(e.rel);
 
 function spread(list, n) {

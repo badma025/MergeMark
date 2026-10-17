@@ -883,6 +883,31 @@ Round 4 takes the four strict cards known to be wrong after round 3, as the user
 - **Blinded audit w1r4:** 43 cards (`run-unused-w1r4/audit-pack`), judged by the user: no MAJOR (no per-card verdicts saved). With w1r3's, the second blinded audit in a row to find no wrong strict card.
 - **Convergence:** declared by the user on 10 Oct 2026, after this audit. The import work is done for 1.0; what is left below is for later versions.
 
+## All-subjects measurement (subjects-v1, 17 Oct 2026)
+
+MergeMark's users import every subject, but the corpus was maths and science (about 80 maths, 40 physics, 15 each of chemistry and biology, a few economics and computer science papers; nothing in English, history, geography, languages or the other humanities). Before tagging 1.0 the user asked for a measurement of the rest.
+
+67 question papers, about five a subject, were picked across boards and levels (`scripts/select-papers.mjs --quotas subjects`) from Physics & Maths Tutor (English language and literature, history, geography, psychology, combined science; `build-papers-manifest.mjs --hubs`) and AQA's public file store for subjects PMT does not carry (business, sociology, religious studies, French, Spanish, German, PE, law, philosophy, politics, citizenship, media; `scripts/board-papers-manifest.mjs`). They are in `papers/subjects/`, gitignored, apart from the 96-paper holdout so its runs stay comparable. GCSE history is missing: PMT has none and AQA's names for it were not found. Triage `run-subjects-v1` imported them with 1.0 as it stands (rc.6's code), changing nothing.
+
+| subject | papers | clean cards | what goes wrong |
+|---|---|---|---|
+| PE | 4 | 100% | |
+| citizenship, media | 4 | 93% | |
+| psychology | 5 | 89% | |
+| business, sociology, law/philosophy/politics | 16 | 85–87% | marks on choice papers |
+| combined science | 4 | 82% | |
+| languages | 9 | 81% | Spanish "sin" set as the sine function |
+| English language | 5 | 50% | the sources are in a separate insert; marks |
+| history | 5 | 50% | sources not attached; choice instructions in the cards; a [30 marks] question read as 0 marks |
+| religious studies | 5 | 41% | "Either", "or", "Answer one question from this section" in the cards |
+| geography | 5 | 31% | arrows in flow statements dropped; figures missing |
+| English literature | 5 | 22% | "sin" set as the sine function; extracts follow the marks |
+| all | 67 | 75% of 673 cards | the 96-paper holdout: 88% |
+
+Flag reasons: `no_terminal_ending` 68, `too_short_for_marks` 53, `no_marks_signal` 12, `leftover_answer_line` 11. The first two are checks shaped by maths questions: an essay question ("Discuss how Shakespeare presents… **[25 marks]**") is one line however many marks it carries. How many of these flags are false alarms is for a blinded audit to say, not inspection.
+
+Wrong strict cards: the word "sin" is set as `$\sin$` in English literature ("so deep a sin") and Spanish ("sin duda", *without doubt*): 10 cards, 6 strict; one bold Spanish "sin" became `$\mathbf{s}\mathbf{i}\mathbf{n}$`. The user chose to fix this before 1.0 (rc.7) and to take the rest, with a blinded audit of the subjects run, into 1.0.1.
+
 ## What is left
 
 On the 96 holdout papers after 1.0 W1 round 4 (run unused-w1r4); round 4 changed none of these findings. No holdout paper's card marks differ from its printed total now (87 match; 9 print no total the triage reads). The papers this table named before for marks over or under their totals, for render errors and for no cards all became fixtures in rounds 2 and 3, so they are no longer counted here.

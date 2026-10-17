@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Build a manifest of public question-paper PDFs for the triage corpus.
 //
-//   node scripts/build-papers-manifest.mjs [--out papers/manifest.json] [--verify]
+//   node scripts/build-papers-manifest.mjs [--out papers/manifest.json] [--verify] [--hubs <regex>]
+//
+// --hubs crawls only the hubs whose path matches, e.g. --hubs "english|history"
+// to add subjects without crawling the whole site again.
 //
 // Crawls the Physics & Maths Tutor listing pages (HTML only, rate limited),
 // collects direct links to QUESTION papers (never mark schemes, examiner
@@ -19,6 +22,7 @@ const ROOT = "https://www.physicsandmathstutor.com";
 const args = process.argv.slice(2);
 const out = args.includes("--out") ? args[args.indexOf("--out") + 1] : "papers/manifest.json";
 const verify = args.includes("--verify");
+const hubFilter = args.includes("--hubs") ? new RegExp(args[args.indexOf("--hubs") + 1], "i") : null;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const htmlCache = new Map();
@@ -65,6 +69,17 @@ const HUBS = [
   "/past-papers/gcse-maths/",
   "/past-papers/gcse-computer-science/",
   "/past-papers/gcse-economics/",
+  // Beyond maths and science (added for the all-subjects measurement, Oct 2026)
+  "/past-papers/a-level-english-language/",
+  "/past-papers/a-level-english-literature/",
+  "/past-papers/a-level-geography/",
+  "/past-papers/a-level-history/",
+  "/past-papers/a-level-psychology/",
+  "/past-papers/gcse-english-language/",
+  "/past-papers/gcse-english-literature/",
+  "/past-papers/gcse-geography/",
+  "/past-papers/gcse-psychology/",
+  "/past-papers/gcse-science/",
   "/maths-revision/a-level-edexcel/papers/",
   "/maths-revision/a-level-aqa/papers/",
   "/maths-revision/a-level-ocr/papers/",
@@ -76,7 +91,8 @@ const HUBS = [
   "/a-level-maths-papers/",
 ];
 
-const SUBPAGE = /^https:\/\/www\.physicsandmathstutor\.com\/(past-papers|maths-revision|a-level-maths-papers)\/[^#?]+\/$/i;
+// Some hubs (A-level history, geography, English language) link sub-pages without a trailing slash
+const SUBPAGE = /^https:\/\/www\.physicsandmathstutor\.com\/(past-papers|maths-revision|a-level-maths-papers)\/[^#?]+?\/?$/i;
 
 const found = new Map(); // url -> entry
 
@@ -89,7 +105,7 @@ function describe(u) {
 }
 
 const seenPages = new Set();
-for (const hub of HUBS) {
+for (const hub of HUBS.filter((h) => !hubFilter || hubFilter.test(h))) {
   const hubUrl = ROOT + hub;
   const html = await getHtml(hubUrl);
   if (!html) {
