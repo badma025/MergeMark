@@ -96,12 +96,15 @@ if (idsFile) {
   const found = new Set(picked.map((x) => x.base));
   for (const id of wanted) if (!found.has(id)) console.warn(`no card ${id} in this run`);
 } else {
-  take("A-clean-pass", 14, (p) => passing(p));
-  take("B-unflagged-in-failing-paper", 10, (p) => !passing(p) && p.cleanCard);
-  take("C-needs-review", 8, (p) => p.needsReview);
-  take("D-unidentified-glyph", 5, (p) => p.hasGlyph);
-  take("E-marks-missing", 6, (p) => p.zeroMarks || p.cardFindings.includes("marks-tag-undercount"));
-  take("F-collapsed-or-gap", 5, (p) => p.r.findings.some((f) => ["id-gap", "low-text-coverage"].includes(f.code)) || p.r.stats.cards <= 2);
+  // --counts A,B,C,D,E,F sets how many each stratum draws (default 14,10,8,5,6,5);
+  // the all-subjects audit weights C to ask how many REVIEW flags are false alarms.
+  const counts = (arg("--counts", "14,10,8,5,6,5")).split(",").map(Number);
+  take("A-clean-pass", counts[0], (p) => passing(p));
+  take("B-unflagged-in-failing-paper", counts[1], (p) => !passing(p) && p.cleanCard);
+  take("C-needs-review", counts[2], (p) => p.needsReview);
+  take("D-unidentified-glyph", counts[3], (p) => p.hasGlyph);
+  take("E-marks-missing", counts[4], (p) => p.zeroMarks || p.cardFindings.includes("marks-tag-undercount"));
+  take("F-collapsed-or-gap", counts[5], (p) => p.r.findings.some((f) => ["id-gap", "low-text-coverage"].includes(f.code)) || p.r.stats.cards <= 2);
 }
 
 mkdirSync(out, { recursive: true });
