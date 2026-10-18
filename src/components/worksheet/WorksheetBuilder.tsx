@@ -61,9 +61,19 @@ export interface WorksheetBuilderProps {
   className?: string;
 }
 
+type PaperLayout = "gcse" | "aLevel" | "questionSheet";
+
+/** The answer space a paper gives (worksheet.rs). */
+const LAYOUTS: { id: PaperLayout; name: string; about: string }[] = [
+  { id: "gcse", name: "GCSE", about: "Space after each part, sized by its marks: working space and an answer line in maths, writing lines otherwise." },
+  { id: "aLevel", name: "A level", about: "Each question on a new page, with ruled lines after it to the foot of the page." },
+  { id: "questionSheet", name: "Question sheet", about: "The questions and their marks, with no answer space." },
+];
+
 export function WorksheetBuilder({ selectedQuestions, onRemove, onReorder, onClear, onClose, className }: WorksheetBuilderProps) {
   const totalMarks = selectedQuestions.reduce((acc, q) => acc + q.marks, 0);
-  const estMinutes = Math.round(totalMarks * 1.2); // 1.2 min per mark standard exam heuristic
+  // 1.2 minutes a mark, to the nearest 5 (as the paper prints it: worksheet.rs default_minutes)
+  const estMinutes = Math.max(5, Math.round((totalMarks * 1.2) / 5) * 5);
   const [targetMarks, setTargetMarks] = useState<number>(50);
   const [isEditingTarget, setIsEditingTarget] = useState(false);
   const [isCompiling, setIsCompiling] = useState(false);
@@ -74,11 +84,18 @@ export function WorksheetBuilder({ selectedQuestions, onRemove, onReorder, onCle
   const [examTitle, setExamTitle] = useState("Practice Examination Paper");
   const [schoolName, setSchoolName] = useState("");
   const [subject, setSubject] = useState("");
-  const [timeAllowed, setTimeAllowed] = useState<number>(estMinutes);
+  // The time follows the marks until it is set by hand
+  const [timeAllowed, setTimeAllowed] = useState<number | null>(null);
   const [includeCoverPage, setIncludeCoverPage] = useState(true);
-  const [answerLayout, setAnswerLayout] = useState<"compact" | "lined">("lined");
+  // The answer space: an A level paper's if the questions are A level, a GCSE paper's otherwise, until chosen
+  const [chosenLayout, setChosenLayout] = useState<PaperLayout | null>(null);
+  const answerLayout: PaperLayout =
+    chosenLayout ?? (selectedQuestions.some((q) => /a[ -]?level/i.test(q.subject)) ? "aLevel" : "gcse");
+  const [calculator, setCalculator] = useState<"allowed" | "notAllowed" | "unstated">("allowed");
+  const [youMustHave, setYouMustHave] = useState("");
+  const [branding, setBranding] = useState(false);
   const [instructions, setInstructions] = useState(
-    "Answer all questions in the spaces provided.\nShow all necessary working out clearly.\nCalculators may be used where appropriate."
+    "Use black ink or ball-point pen.\nAnswer all questions.\nAnswer the questions in the spaces provided.\nYou must show all your working."
   );
 
   const progressPercent = Math.min(Math.round((totalMarks / (targetMarks || 1)) * 100), 100);
@@ -102,24 +119,25 @@ export function WorksheetBuilder({ selectedQuestions, onRemove, onReorder, onCle
   async function handleCompile() {
     const ids = selectedQuestions.map((q) => q.id);
     setIsCompiling(true);
-    const effectiveFileName = examTitle.trim().replace(/\s+/g, "_") || "practice_paper";
     try {
-      const filePaths = await invoke<string[]>("compile_worksheet", {
+      // One question paper, named for its subject and title (no answer booklet: no mark schemes in 1.0)
+      const filePath = await invoke<string>("compile_worksheet", {
         questionIds: ids,
-        fileName: effectiveFileName,
         options: {
-          fileName: effectiveFileName,
-          examTitle: examTitle.trim() || "Practice Paper",
+          examTitle: examTitle.trim() || "Practice paper",
           subject: subject.trim(),
           schoolName: schoolName.trim(),
-          timeAllowedMins: timeAllowed || estMinutes,
+          timeAllowedMins: timeAllowed ?? estMinutes,
           instructions: instructions.trim(),
           includeCoverPage,
           answerLayout,
+          calculator,
+          youMustHave: youMustHave.trim(),
+          branding,
         },
       });
-      toast.success("Worksheet & Answer Key compiled!", {
-        description: filePaths.join("\n"),
+      toast.success("Question paper saved", {
+        description: filePath,
         duration: 8000,
       });
       setShowCustomizer(false);
@@ -145,7 +163,7 @@ export function WorksheetBuilder({ selectedQuestions, onRemove, onReorder, onCle
         options: {
           examTitle: examTitle.trim() || "Worksheet",
           subject: subject.trim(),
-          timeAllowedMins: timeAllowed || estMinutes,
+          timeAllowedMins: timeAllowed ?? estMinutes,
         },
       });
       const name = examTitle.trim().replace(/\s+/g, "_") || "worksheet";
@@ -311,10 +329,7 @@ export function WorksheetBuilder({ selectedQuestions, onRemove, onReorder, onCle
           <Button
             variant="outline"
             size="sm"
-            onClick={() => {
-              setTimeAllowed(estMinutes);
-              setShowCustomizer(true);
-            }}
+            onClick={() => setShowCustomizer(true)}
             disabled={selectedQuestions.length === 0}
             className="flex-1 gap-1.5 text-xs font-semibold h-9"
             title="Configure exam cover sheet, time limit, and answer layout"
@@ -411,8 +426,8 @@ export function WorksheetBuilder({ selectedQuestions, onRemove, onReorder, onCle
                   type="number"
                   min={1}
                   max={300}
-                  value={timeAllowed}
-                  onChange={(e) => setTimeAllowed(parseInt(e.target.value) || estMinutes)}
+                  value={timeAllowed ?? estMinutes}
+                  onChange={(e) => setTimeAllowed(parseInt(e.target.value) || null)}
                   className="w-full rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-foreground font-mono focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-all"
                 />
               </div>
@@ -420,7 +435,7 @@ export function WorksheetBuilder({ selectedQuestions, onRemove, onReorder, onCle
                 <div className="p-2 px-3 rounded-md bg-muted/40 border border-border/60 text-xs flex items-center justify-between h-[38px]">
                   <span className="text-muted-foreground">Paper Stats:</span>
                   <span className="font-semibold font-mono text-foreground">
-                    {totalMarks} Marks · ~{timeAllowed || estMinutes} Mins
+                    {totalMarks} Marks · {timeAllowed ?? estMinutes} Mins
                   </span>
                 </div>
               </div>
@@ -428,39 +443,52 @@ export function WorksheetBuilder({ selectedQuestions, onRemove, onReorder, onCle
 
             {/* Layout Options */}
             <div className="flex flex-col gap-2 pt-1 border-t border-border/50">
-              <label className="text-xs font-semibold text-foreground">Answer Space Layout</label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div
-                  onClick={() => setAnswerLayout("lined")}
-                  className={cn(
-                    "flex flex-col p-3 rounded-lg border cursor-pointer transition-all select-none",
-                    answerLayout === "lined"
-                      ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary shadow-xs"
-                      : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/40"
-                  )}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-semibold text-xs text-foreground">Lined Exam Booklet</span>
-                    {answerLayout === "lined" && <CheckCircle className="size-3.5 text-primary" />}
+              <label className="text-xs font-semibold text-foreground">Answer Space</label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {LAYOUTS.map(({ id, name, about }) => (
+                  <div
+                    key={id}
+                    onClick={() => setChosenLayout(id)}
+                    className={cn(
+                      "flex flex-col p-3 rounded-lg border cursor-pointer transition-all select-none",
+                      answerLayout === id
+                        ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary shadow-xs"
+                        : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/40"
+                    )}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="font-semibold text-xs text-foreground">{name}</span>
+                      {answerLayout === id && <CheckCircle className="size-3.5 text-primary" />}
+                    </div>
+                    <p className="text-[11px] leading-snug">{about}</p>
                   </div>
-                  <p className="text-[11px] leading-snug">Official ruled answer lines scaled to question marks.</p>
-                </div>
+                ))}
+              </div>
+            </div>
 
-                <div
-                  onClick={() => setAnswerLayout("compact")}
-                  className={cn(
-                    "flex flex-col p-3 rounded-lg border cursor-pointer transition-all select-none",
-                    answerLayout === "compact"
-                      ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary shadow-xs"
-                      : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/40"
-                  )}
+            {/* Calculators and equipment */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold text-foreground">Calculators</label>
+                <select
+                  value={calculator}
+                  onChange={(e) => setCalculator(e.target.value as typeof calculator)}
+                  className="w-full rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
                 >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-semibold text-xs text-foreground">Compact Revision</span>
-                    {answerLayout === "compact" && <CheckCircle className="size-3.5 text-primary" />}
-                  </div>
-                  <p className="text-[11px] leading-snug">Questions only without blank lined space. Saves pages.</p>
-                </div>
+                  <option value="allowed">May be used</option>
+                  <option value="notAllowed">Must not be used</option>
+                  <option value="unstated">Don't say</option>
+                </select>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold text-foreground">You must have (optional)</label>
+                <input
+                  type="text"
+                  value={youMustHave}
+                  onChange={(e) => setYouMustHave(e.target.value)}
+                  placeholder="e.g. Ruler, protractor, pair of compasses"
+                  className="w-full rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-all"
+                />
               </div>
             </div>
 
@@ -474,7 +502,19 @@ export function WorksheetBuilder({ selectedQuestions, onRemove, onReorder, onCle
                 className="rounded border-border text-primary focus:ring-primary size-4 cursor-pointer"
               />
               <label htmlFor="include-cover-page-cb" className="text-xs font-medium text-foreground cursor-pointer select-none">
-                Include formal Examination Cover Sheet (Candidate Name, Number, Score Box)
+                Include a cover page (candidate details, instructions, examiner's grid)
+              </label>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                id="branding-cb"
+                type="checkbox"
+                checked={branding}
+                onChange={(e) => setBranding(e.target.checked)}
+                className="rounded border-border text-primary focus:ring-primary size-4 cursor-pointer"
+              />
+              <label htmlFor="branding-cb" className="text-xs font-medium text-foreground cursor-pointer select-none">
+                Show MergeMark's name and logo on the paper
               </label>
             </div>
 
@@ -503,7 +543,7 @@ export function WorksheetBuilder({ selectedQuestions, onRemove, onReorder, onCle
               </Button>
               <Button size="sm" onClick={handleCompile} disabled={isCompiling} className="text-xs font-semibold">
                 {isCompiling ? <Loader2 className="size-3.5 animate-spin mr-1.5" /> : <FileText className="size-3.5 mr-1.5" />}
-                Compile PDF & Mark Scheme
+                Compile question paper
               </Button>
             </div>
           </div>

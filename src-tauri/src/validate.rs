@@ -1459,8 +1459,14 @@ pub fn relocate_misplaced_marks(raw_content: &str) -> String {
             let line_before = before.rsplit('\n').next().unwrap_or("");
             let line_after = after.split('\n').next().unwrap_or("");
             let own_line = line_before.trim().is_empty() && line_after.trim().is_empty() && after.contains('\n');
-            let finished = before.trim_end().trim_end_matches(['$', '*']).ends_with(['.', '?', '!']);
-            if own_line && finished && !after.trim().is_empty() {
+            // Finished: a full stop, or a formula ("show that ... is $x$")
+            let before_end = before.trim_end().trim_end_matches('*');
+            let finished = before_end.trim_end_matches('$').ends_with(['.', '?', '!']) || before_end.ends_with('$');
+            // Text after the last part's mark leads into nothing, and a part's
+            // tick-box options (AQA prints them after the mark) are its own.
+            static TICK: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)^tick\b").unwrap());
+            let leads_on = i + 1 < matches.len() && !TICK.is_match(after.trim_start());
+            if own_line && finished && leads_on && !after.trim().is_empty() {
                 let collapsed = RE_COLLAPSE_SPACES.replace_all(after, " ").to_string();
                 lead_in = Some(collapsed.trim().to_string());
                 raw_body = &raw_body[..last.end()];
@@ -1519,22 +1525,33 @@ pub fn relocate_misplaced_marks(raw_content: &str) -> String {
     result
 }
 
+/// Every percent sign as `\%`: unescaped, LaTeX reads it as the start of a
+/// comment and drops the rest of its line. One already escaped is kept.
+fn escape_percent(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut prev = '\0';
+    for c in text.chars() {
+        if c == '%' && prev != '\\' {
+            out.push('\\');
+        }
+        out.push(c);
+        prev = c;
+    }
+    out
+}
+
 /// Robust full pipeline to convert exam question Markdown into valid, beautifully formatted LaTeX.
 pub fn format_markdown_for_latex(raw_content: &str) -> String {
     let relocated = relocate_misplaced_marks(raw_content);
     let sanitized = sanitize_for_latex(&relocated);
-    let mut text = sanitized.replace("\r\n", "\n");
+    let mut text = escape_percent(&sanitized.replace("\r\n", "\n"));
 
-    // Format inline marks before bolding, with unbreakable anchor to prevent orphan mark lines
+    // A part's marks become \partmark{N}: the paper (worksheet.rs) prints
+    // them "(N)" at the right and gives the part its answer space.
     text = RE_LATEX_INLINE_MARKS_SAFE
         .replace_all(&text, |caps: &regex::Captures| {
             let count_str = caps.get(1).or_else(|| caps.get(2)).map(|m| m.as_str()).unwrap_or("0");
-            let count = count_str.parse::<u32>().unwrap_or(0);
-            if count == 1 {
-                "\\nopagebreak\\null\\hfill\\textbf{[1 mark]}".to_string()
-            } else {
-                format!("\\nopagebreak\\null\\hfill\\textbf{{[{} marks]}}", count)
-            }
+            format!("\\partmark{{{}}}", count_str.parse::<u32>().unwrap_or(0))
         })
         .to_string();
 
@@ -3029,6 +3046,18 @@ mod tests {
         assert!(marks_output.contains("[3 marks]"));
     }
 
+    /// A percent sign prints: in LaTeX it would start a comment, and the
+    /// rest of the line (Edexcel GCSE Jun 2024 Q1: "Write 23% as a
+    /// fraction.", and its mark) would vanish from the paper.
+    #[test]
+    fn a_percent_sign_is_printed_not_a_comment() {
+        let print = format_markdown_for_latex("Write 23% as a fraction.\n\n**[1 mark]**");
+        assert!(print.contains("Write 23\\% as a fraction.") && print.contains("\\partmark{1}"), "{print}");
+        // One already escaped stays escaped once
+        let maths = format_markdown_for_latex("Find $35\\%$ of 80. **[2 marks]**");
+        assert!(maths.contains("$35\\%$") && !maths.contains("\\\\%"), "{maths}");
+    }
+
     #[test]
     fn test_format_markdown_for_latex() {
         let raw = "(i) A is a 2 by 2 matrix and B is a 2 by 3 matrix.\n\n(a) Show that M is non-singular. **[2 marks]**\n\n* the value of $\\lambda$\n* the value of $a$";
@@ -3038,7 +3067,7 @@ mod tests {
         assert!(output.contains("Show that"));
         assert!(!output.contains("showsthat"));
         assert!(output.contains("\\par\\textbullet\\hspace{0.5em}the value of $\\lambda$"));
-        assert!(output.contains("\\null\\hfill\\textbf{[2 marks]}"));
+        assert!(output.contains("\\partmark{2}") && !output.contains("[2 marks]"), "{output}");
         assert!(output.contains("\\needspace{2.5cm}"));
     }
 
@@ -3095,6 +3124,18 @@ mod tests {
         // So does one the text layer set mid-sentence: the part's text before it is not finished
         let mid = relocate_misplaced_marks("(a) Show that\n\n**[2 marks]**\n\n$x = 3$ is a root.\n\n(b) Hence factorise. **[3 marks]**");
         assert!(mid.contains("$x = 3$ is a root. **[2 marks]**"), "{mid}");
+        // A part that ends in a formula is finished too (Edexcel Jun 2018 Q9:
+        // "show that the tension in the rope is $...$", then the next part's lead-in)
+        let formula = relocate_misplaced_marks("(a) Show that the tension is $\\frac{5Mg}{6a}$\n\n**[3 marks]**\nThe wall pushes with $2Mg$.\n\n(b) Find $x$.\n\n**[2 marks]**");
+        let a_mark = formula.find("**[3 marks]**").expect(&formula);
+        assert!(a_mark < formula.find("The wall pushes").unwrap(), "{formula}");
+        // A part's tick-box options, printed after its mark (AQA), are the
+        // part's own, not a lead-in: its mark follows them
+        let tick = relocate_misplaced_marks("(a) Which is a vector?\n\n**[1 mark]**\nTick (✓) one box.\nmass\nforce\n\n(b) Explain why.\n\n**[2 marks]**");
+        assert!(tick.find("force").unwrap() < tick.find("**[1 mark]**").unwrap(), "{tick}");
+        // and so is the text after the last part's mark: there is no next part to lead into
+        let last = relocate_misplaced_marks("(a) Explain why.\n\n**[2 marks]**\n\n(b) Why is the energy less?\n\n**[1 mark]**\nEnergy is not conserved.\nEnergy is lost as heat.");
+        assert!(last.trim_end().ends_with("**[1 mark]**"), "{last}");
     }
 
     #[test]

@@ -54,7 +54,8 @@ MergeMark 1.0 does not import mark schemes. To keep a question's answer, open it
 
 ## Worksheets and flashcards
 - **Compile PDF** needs a LaTeX installation such as MiKTeX. If MergeMark can't find one, it says so and links to MiKTeX. The first compile may pause while MiKTeX downloads packages.
-- Worksheets, answer keys and flashcard exports are saved to your **Downloads** folder.
+- **Compile PDF** makes one question paper, laid out as the boards lay theirs out: marks in brackets at the right of each part, and the answer space you choose in **Customize Paper**. **GCSE** gives space after each part, sized by its marks. **A level** starts each question on a page and rules lines to the foot of it. **Question sheet** gives none. The same dialog sets the cover, the time, calculators and "You must have". No answer booklet is made, since 1.0 imports no mark schemes.
+- Question papers and flashcard exports are saved to your **Downloads** folder. A paper is named for its subject and title, for example "A Level Mathematics - Mock 1 - Question paper.pdf".
 - **Flashcards → Export to CSV** gives each card's text as the card shows it; a diagram appears as `[Diagram]`.
 
 ## What to report

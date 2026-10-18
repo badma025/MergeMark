@@ -551,7 +551,12 @@ pub struct WorksheetCompileOptions {
     pub time_allowed_mins: Option<u32>,
     pub instructions: Option<String>,
     pub include_cover_page: Option<bool>,
-    pub answer_layout: Option<String>, // "compact" | "lined"
+    /// "gcse" | "aLevel" | "questionSheet" (earlier: "lined" | "compact")
+    pub answer_layout: Option<String>,
+    /// "allowed" | "notAllowed" | "unstated"
+    pub calculator: Option<String>,
+    pub you_must_have: Option<String>,
+    pub branding: Option<bool>,
 }
 
 #[tauri::command]
@@ -605,490 +610,68 @@ pub async fn export_worksheet_markdown(
     Ok(header)
 }
 
+/// Compiles the worksheet's questions into a question paper (worksheet.rs)
+/// saved in Downloads, named for its subject and title: its path. No answer
+/// booklet: 1.0 imports no mark schemes.
 #[tauri::command]
 pub async fn compile_worksheet(
     app: tauri::AppHandle,
     question_ids: Vec<String>,
-    file_name: String,
     options: Option<WorksheetCompileOptions>,
-) -> Result<Vec<String>, String> {
+) -> Result<String, String> {
     let state: State<'_, AppState> = app.state();
-    let pool = state.db.lock().await;
-
-    let mut fetched_questions = Vec::new();
-    let mut total_marks = 0;
+    let pool = state.db.lock().await.clone();
+    let mut questions = Vec::new();
     for id in &question_ids {
         let q: Option<Question> = sqlx::query_as("SELECT * FROM questions WHERE id = ?")
             .bind(id)
-            .fetch_optional(&*pool)
+            .fetch_optional(&pool)
             .await
             .map_err(|e| e.to_string())?;
-        if let Some(question) = q {
-            total_marks += question.marks;
-            fetched_questions.push(question);
+        if let Some(q) = q {
+            questions.push(crate::worksheet::PaperQuestion { content: q.content, marks: q.marks, subject: q.subject, math_snippet: q.math_snippet, is_code: q.is_code });
         }
     }
 
     let opts = options.unwrap_or_default();
-    let raw_title = opts
-        .exam_title
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or("MergeMark Practice Paper");
-    let exam_title = crate::validate::sanitize_for_latex(raw_title);
-    let subject = crate::validate::sanitize_for_latex(opts.subject.as_deref().unwrap_or(""));
-    let school_name = crate::validate::sanitize_for_latex(opts.school_name.as_deref().unwrap_or(""));
-    let time_allowed = opts
-        .time_allowed_mins
-        .unwrap_or_else(|| (total_marks as f32 * 1.2).round() as u32);
-    let include_cover = opts.include_cover_page.unwrap_or(false);
-    let is_lined = opts.answer_layout.as_deref() == Some("lined");
-    let instructions = opts
-        .instructions
-        .as_deref()
-        .unwrap_or("Answer all questions in the spaces provided.\nShow all necessary working out clearly.\nCalculators may be used where appropriate.");
-
-    let header_title = if !school_name.trim().is_empty() {
-        format!("{} -- {}", school_name, exam_title)
-    } else {
-        exam_title.clone()
+    let paper = crate::worksheet::PaperOptions {
+        title: opts.exam_title.clone().unwrap_or_default(),
+        subject: opts.subject.clone().unwrap_or_default(),
+        school: opts.school_name.clone().unwrap_or_default(),
+        minutes: opts.time_allowed_mins,
+        instructions: opts.instructions.as_deref().unwrap_or(DEFAULT_INSTRUCTIONS).lines().map(str::to_string).collect(),
+        cover: opts.include_cover_page.unwrap_or(true),
+        layout: crate::worksheet::Layout::from_name(opts.answer_layout.as_deref()),
+        calculator: crate::worksheet::Calculator::from_name(opts.calculator.as_deref()),
+        you_must_have: opts.you_must_have.clone().unwrap_or_default(),
+        branding: opts.branding.unwrap_or(false),
     };
+    let latex = crate::worksheet::question_paper_latex(&questions, &paper)?;
 
-    let mut latex = String::new();
-    latex.push_str("\\documentclass[11pt,a4paper]{article}\n");
-    latex.push_str("\\usepackage[T1]{fontenc}\n");
-    latex.push_str("\\usepackage[top=2.0cm, bottom=2.2cm, left=2.0cm, right=2.0cm, headheight=24pt, headsep=0.7cm, footskip=1.1cm]{geometry}\n");
-    latex.push_str(
-        "\\usepackage{amsmath, amssymb, mathtools, bm, microtype, graphicx, xcolor, mdframed, parskip, enumitem, tabularx, lastpage, needspace, array}\n",
-    );
-    latex.push_str("\\usepackage[scaled=0.92]{helvet}\n");
-    latex.push_str("\\renewcommand{\\familydefault}{\\sfdefault}\n");
-    latex.push_str("\\usepackage{fancyhdr}\n");
-
-    // Professional color definitions
-    latex.push_str("\\definecolor{branddark}{HTML}{0F172A}\n");
-    latex.push_str("\\definecolor{brandgray}{HTML}{475569}\n");
-    latex.push_str("\\definecolor{lightborder}{HTML}{CBD5E1}\n");
-    latex.push_str("\\definecolor{cardbg}{HTML}{F8FAFC}\n");
-    latex.push_str("\\definecolor{ruledline}{HTML}{A0A0A0}\n");
-
-    // Ruled lines macro using native vertical leaders (centered across textwidth on all pages)
-    latex.push_str("\\newcommand{\\fillanswerspace}{%\n");
-    latex.push_str("  \\par\\penalty-100\\vspace{0.35cm}%\n");
-    latex.push_str("  \\leaders\\vbox to 6.5mm{%\n");
-    latex.push_str("    \\vfill\n");
-    latex.push_str("    \\centerline{\\makebox[\\textwidth][c]{{\\color{ruledline}\\leaders\\hrule height 0.5pt\\hskip\\textwidth}}}%\n");
-    latex.push_str("  }\\vfill\n");
-    latex.push_str("  \\vspace{0.25cm}%\n");
-    latex.push_str("}\n");
-    latex.push_str("\\newcommand{\\examrule}{\\noindent\\makebox[\\linewidth]{\\color{ruledline}\\rule{\\linewidth}{0.5pt}}\\vspace{0.65cm}\\par\\nointerlineskip}\n");
-
-    // Digit boxes for Centre and Candidate Number (authentic UK exam board style)
-    latex.push_str("\\newcommand{\\digitbox}{\\framebox(13,15){}}\n");
-    latex.push_str("\\newcommand{\\centreboxes}{\\digitbox\\digitbox\\digitbox\\digitbox\\digitbox}\n");
-    latex.push_str("\\newcommand{\\candidateboxes}{\\digitbox\\digitbox\\digitbox\\digitbox}\n");
-
-    latex.push_str("\\pagestyle{fancy}\n");
-    latex.push_str("\\fancyhf{}\n");
-    latex.push_str(&format!(
-        "\\lhead{{\\footnotesize\\textcolor{{brandgray}}{{\\textbf{{{}}}}}}}\n",
-        header_title
-    ));
-    latex.push_str("\\rhead{\\footnotesize\\textcolor{brandgray}{\\textbf{Page \\thepage\\ of \\pageref{LastPage}}}}\n");
-    latex.push_str("\\renewcommand{\\headrulewidth}{0.5pt}\n");
-    latex.push_str("\\renewcommand{\\headrule}{\\hbox to\\headwidth{\\color{lightborder}\\leaders\\hrule height \\headrulewidth\\hfill}}\n");
-    latex.push_str("\\lfoot{\\scriptsize\\textcolor{gray!60}{\\textsf{MERGEMARK ASSESSMENTS}}}\n");
-    latex.push_str("\\rfoot{\\footnotesize\\textbf{Turn over}}\n");
-    latex.push_str("\\setlength{\\parskip}{0pt}\n");
-    latex.push_str("\\setlength{\\parindent}{0pt}\n");
-    latex.push_str("\\widowpenalty=10000\n\\clubpenalty=10000\n\\displaywidowpenalty=10000\n\\interfootnotelinepenalty=10000\n");
-    latex.push_str("\\setlist{topsep=0.35cm, parsep=0.2cm, itemsep=0.5cm, leftmargin=0.8cm, labelsep=0.4cm}\n");
-    latex.push_str("\\setlist[enumerate,1]{label=\\textbf{\\arabic*.}, leftmargin=*}\n");
-    latex.push_str("\\setlist[itemize]{label=\\textbullet, leftmargin=1.4em, itemsep=0.25em, topsep=0.2em}\n");
-
-    if !include_cover {
-        latex.push_str("\\fancypagestyle{firstpage}{%\n");
-        latex.push_str("  \\fancyhf{}%\n");
-        latex.push_str("  \\rhead{\\footnotesize\\textcolor{brandgray}{\\textbf{Page \\thepage\\ of \\pageref{LastPage}}}}%\n");
-        latex.push_str("  \\lfoot{\\scriptsize\\textcolor{gray!60}{\\textsf{MERGEMARK ASSESSMENTS}}}%\n");
-        latex.push_str("  \\rfoot{\\footnotesize\\textbf{Turn over}}%\n");
-        latex.push_str("  \\renewcommand{\\headrulewidth}{0pt}%\n");
-        latex.push_str("  \\renewcommand{\\footrulewidth}{0pt}%\n");
-        latex.push_str("}%\n");
-    }
-
-    latex.push_str("\\begin{document}\n");
-
-    if include_cover {
-        latex.push_str("\\begin{titlepage}\n\\thispagestyle{empty}\n\n");
-        
-        // Top Header Bar
-        latex.push_str("\\noindent\n\\begin{minipage}[c]{0.65\\linewidth}\n\\raggedright\n");
-        if !school_name.trim().is_empty() {
-            latex.push_str(&format!("{{\\large\\textbf{{\\textcolor{{branddark}}{{{}}}}}}}\\\\[0.1cm]\n", school_name));
-        }
-        latex.push_str("{\\scriptsize\\textbf{\\textcolor{brandgray}{\\textsf{OFFICIAL EXAMINATION PAPER}}}}\n");
-        latex.push_str("\\end{minipage}%\n\\begin{minipage}[c]{0.35\\linewidth}\n\\raggedleft\n");
-        latex.push_str("\\includegraphics[height=1.2cm]{mergemark_logo.png}\n");
-        latex.push_str("\\end{minipage}\n\n");
-
-        latex.push_str("\\vspace{0.35cm}\n\\noindent{\\color{branddark}\\rule{\\linewidth}{1.5pt}}\n\\vspace{0.3cm}\n\n");
-
-        // Main Title & Subject
-        latex.push_str("\\begin{center}\n");
-        if !subject.trim().is_empty() {
-            latex.push_str(&format!("{{\\Large\\textbf{{\\textcolor{{brandgray}}{{{}}}}}}}\\\\[0.25cm]\n", subject));
-        }
-        latex.push_str(&format!("{{\\Huge\\textbf{{\\textcolor{{branddark}}{{{}}}}}}}\\\\[0.35cm]\n", exam_title));
-        latex.push_str("\\end{center}\n\n");
-
-        // Candidate Identification Box
-        latex.push_str("\\noindent\n\\begin{mdframed}[linewidth=0.8pt, linecolor=branddark, backgroundcolor=white, roundcorner=2pt, innertopmargin=10pt, innerbottommargin=10pt, innerleftmargin=12pt, innerrightmargin=12pt]\n");
-        latex.push_str("{\\large\\textbf{Candidate Details}}\\\\[0.35cm]\n");
-        latex.push_str("\\begin{tabularx}{\\linewidth}{@{}l X l X@{}}\n");
-        latex.push_str("\\textbf{Surname:} & \\makebox[\\linewidth]{\\hrulefill} & \\textbf{Other Names:} & \\makebox[\\linewidth]{\\hrulefill} \\\\[0.45cm]\n");
-        latex.push_str("\\end{tabularx}\n\\vspace{0.1cm}\n");
-        latex.push_str("\\begin{tabularx}{\\linewidth}{@{}l c @{\\hspace{1.5cm}} l c X@{}}\n");
-        latex.push_str("\\textbf{Centre Number:} & \\centreboxes & \\textbf{Candidate Number:} & \\candidateboxes & \\\\\n");
-        latex.push_str("\\end{tabularx}\n\\end{mdframed}\n\n\\vspace{0.35cm}\n\n");
-
-        // Paper Info Strip
-        latex.push_str("\\noindent\n\\begin{mdframed}[linewidth=0.6pt, linecolor=lightborder, backgroundcolor=cardbg, roundcorner=2pt, innertopmargin=6pt, innerbottommargin=6pt, innerleftmargin=10pt, innerrightmargin=10pt]\n");
-        latex.push_str(&format!(
-            "\\begin{{tabularx}}{{\\linewidth}}{{@{{}}Xcr@{{}}}}\n\\textbf{{Time Allowed:}} {} minutes & \\textbf{{Total Marks:}} {} marks & \\textbf{{Calculators:}} Permitted\n\\end{{tabularx}}\n",
-            time_allowed, total_marks
-        ));
-        latex.push_str("\\end{mdframed}\n\n\\vspace{0.35cm}\n\n");
-
-        // Instructions Card
-        latex.push_str("\\noindent\n\\begin{mdframed}[linewidth=0.6pt, linecolor=lightborder, backgroundcolor=white, roundcorner=2pt, innertopmargin=8pt, innerbottommargin=8pt, innerleftmargin=10pt, innerrightmargin=10pt]\n");
-        latex.push_str("\\textbf{\\normalsize Instructions to Candidates}\n\\begin{itemize}\n");
-        for line in instructions.lines() {
-            let trimmed = line.trim();
-            if !trimmed.is_empty() {
-                let sanitized_line = crate::validate::sanitize_for_latex(trimmed);
-                latex.push_str(&format!("\\item\\relax {}\n", sanitized_line));
-            }
-        }
-        latex.push_str("\\end{itemize}\n\\vspace{0.2cm}\n");
-        latex.push_str("\\textbf{\\normalsize Information for Candidates}\n\\begin{itemize}\n");
-        latex.push_str(&format!("\\item The total mark for this paper is \\textbf{{{}}}.\n", total_marks));
-        latex.push_str("\\item The marks for each question are shown in brackets --- use this as a guide as to how much time to spend on each question.\n");
-        latex.push_str("\\end{itemize}\n\\end{mdframed}\n\n\\vfill\n\n");
-
-        // Examiner's Score Table (Grid)
-        latex.push_str("\\noindent\n\\begin{center}\n\\footnotesize\n\\textbf{FOR EXAMINER'S USE ONLY}\\\\[0.15cm]\n");
-        let mut examiner_table = String::from("\\begin{tabular}{|p{2.2cm}|");
-        for _ in 0..fetched_questions.len() {
-            examiner_table.push_str(">{\\centering\\arraybackslash}p{0.85cm}|");
-        }
-        examiner_table.push_str(">{\\centering\\arraybackslash}p{1.3cm}|}\n\\hline\n\\textbf{Question} & ");
-        for (idx, _) in fetched_questions.iter().enumerate() {
-            examiner_table.push_str(&format!("\\textbf{{{}}} & ", idx + 1));
-        }
-        examiner_table.push_str("\\textbf{Total} \\\\\n\\hline\n\\textbf{Max Mark} & ");
-        for q in &fetched_questions {
-            examiner_table.push_str(&format!("{} & ", q.marks));
-        }
-        examiner_table.push_str(&format!("{} \\\\\n\\hline\n\\textbf{{Mark}} & ", total_marks));
-        for _ in &fetched_questions {
-            examiner_table.push_str(" & ");
-        }
-        examiner_table.push_str(" \\\\\n\\hline\n\\end{tabular}\n");
-        latex.push_str(&examiner_table);
-        latex.push_str("\\end{center}\n");
-
-        latex.push_str("\\end{titlepage}\n\\newpage\n");
-    } else {
-        latex.push_str("\\thispagestyle{firstpage}\n\n");
-        latex.push_str("\\noindent\n\\begin{minipage}[c]{0.12\\linewidth}\n");
-        latex.push_str("\\includegraphics[height=1.1cm]{mergemark_logo.png}\n");
-        latex.push_str("\\end{minipage}%\n\\begin{minipage}[c]{0.88\\linewidth}\n\\raggedright\n");
-        if !school_name.trim().is_empty() {
-            latex.push_str(&format!("{{\\scriptsize\\textbf{{\\textcolor{{brandgray}}{{\\textsf{{{}}}}}}}\\\\[0.05cm]}}\n", school_name));
-        }
-        latex.push_str(&format!("{{\\Large\\textbf{{\\textcolor{{branddark}}{{{}}}}}}}", exam_title));
-        if !subject.trim().is_empty() {
-            latex.push_str(&format!(" \\quad {{\\normalsize\\textbf{{\\textcolor{{brandgray}}{{| \\\\ {} }}}}}}", subject));
-        }
-        latex.push_str("\n\\end{minipage}\n\n\\vspace{0.25cm}\n\\noindent{\\color{lightborder}\\rule{\\linewidth}{0.6pt}}\n\\vspace{0.2cm}\n\n");
-
-        // Candidate strip with digit boxes
-        latex.push_str("\\noindent\n\\begin{mdframed}[linewidth=0.6pt, linecolor=branddark, backgroundcolor=white, roundcorner=2pt, innertopmargin=6pt, innerbottommargin=6pt, innerleftmargin=8pt, innerrightmargin=8pt]\n");
-        latex.push_str("\\begin{tabularx}{\\linewidth}{@{}p{0.42\\linewidth}@{\\hspace{0.02\\linewidth}}p{0.28\\linewidth}@{\\hspace{0.02\\linewidth}}p{0.26\\linewidth}@{}}\n");
-        latex.push_str("\\textbf{Candidate Name:} \\makebox[1.4in]{\\hrulefill} & \\textbf{Centre No:} \\ \\centreboxes & \\textbf{Candidate No:} \\ \\candidateboxes \\\\\n");
-        latex.push_str("\\end{tabularx}\n\\end{mdframed}\n\n\\vspace{0.15cm}\n\n");
-
-        // Stats pill
-        latex.push_str("\\noindent\n\\begin{mdframed}[linewidth=0.5pt, linecolor=lightborder, backgroundcolor=cardbg, roundcorner=2pt, innertopmargin=4pt, innerbottommargin=4pt, innerleftmargin=8pt, innerrightmargin=8pt]\n");
-        latex.push_str(&format!(
-            "\\textbf{{Total Marks:}} {} marks \\hfill \\textbf{{Time Allowed:}} {} mins \\hfill \\textbf{{Calculators:}} Permitted\n",
-            total_marks, time_allowed
-        ));
-        latex.push_str("\\end{mdframed}\n\n\\vspace{0.4cm}\n\n");
-    }
-
-    latex.push_str("\\begin{enumerate}\n");
-
-    let mut answer_latex = String::new();
-    answer_latex.push_str("\\documentclass[11pt,a4paper]{article}\n");
-    answer_latex.push_str("\\usepackage[T1]{fontenc}\n");
-    answer_latex.push_str("\\usepackage[top=2.0cm, bottom=2.2cm, left=2.0cm, right=2.0cm, headheight=24pt, headsep=0.7cm, footskip=1.1cm]{geometry}\n");
-    answer_latex.push_str(
-        "\\usepackage{amsmath, amssymb, mathtools, bm, microtype, graphicx, xcolor, mdframed, parskip, enumitem, lastpage, needspace}\n",
-    );
-    answer_latex.push_str("\\usepackage[scaled=0.92]{helvet}\n");
-    answer_latex.push_str("\\renewcommand{\\familydefault}{\\sfdefault}\n");
-    answer_latex.push_str("\\usepackage{fancyhdr}\n");
-
-    answer_latex.push_str("\\definecolor{branddark}{HTML}{0F172A}\n");
-    answer_latex.push_str("\\definecolor{brandgray}{HTML}{475569}\n");
-    answer_latex.push_str("\\definecolor{lightborder}{HTML}{CBD5E1}\n");
-    answer_latex.push_str("\\definecolor{cardbg}{HTML}{F8FAFC}\n");
-
-    answer_latex.push_str("\\pagestyle{fancy}\n");
-    answer_latex.push_str("\\fancyhf{}\n");
-    answer_latex.push_str(&format!(
-        "\\lhead{{\\footnotesize\\textcolor{{brandgray}}{{\\textbf{{{} -- Mark Scheme & Solutions}}}}}}\n",
-        header_title
-    ));
-    answer_latex.push_str("\\rhead{\\footnotesize\\textcolor{brandgray}{\\textbf{Page \\thepage\\ of \\pageref{LastPage}}}}\n");
-    answer_latex.push_str("\\renewcommand{\\headrulewidth}{0.5pt}\n");
-    answer_latex.push_str("\\renewcommand{\\headrule}{\\hbox to\\headwidth{\\color{lightborder}\\leaders\\hrule height \\headrulewidth\\hfill}}\n");
-    answer_latex.push_str("\\lfoot{\\scriptsize\\textcolor{gray!60}{\\textsf{MERGEMARK ASSESSMENTS}}}\n");
-    answer_latex.push_str("\\rfoot{\\footnotesize\\textbf{Turn over}}\n");
-    answer_latex.push_str("\\setlength{\\parskip}{0pt}\n");
-    answer_latex.push_str("\\setlength{\\parindent}{0pt}\n");
-    answer_latex.push_str("\\widowpenalty=10000\n\\clubpenalty=10000\n\\displaywidowpenalty=10000\n\\interfootnotelinepenalty=10000\n");
-    answer_latex.push_str("\\setlist{topsep=0.35cm, parsep=0.2cm, itemsep=0.5cm, leftmargin=0.8cm, labelsep=0.4cm}\n");
-    answer_latex.push_str("\\setlist[enumerate,1]{label=\\textbf{\\arabic*.}, leftmargin=*}\n");
-    answer_latex.push_str("\\setlist[itemize]{label=\\textbullet, leftmargin=1.4em, itemsep=0.25em, topsep=0.2em}\n");
-    answer_latex.push_str("\\begin{document}\n");
-    answer_latex.push_str("\\begin{enumerate}\n");
-
-    for (i, question) in fetched_questions.iter().enumerate() {
-        let question_num = i + 1;
-        let mut content = crate::validate::format_markdown_for_latex(&question.content);
-
-        let snippet = question.math_snippet.trim();
-        if !snippet.is_empty() {
-            let content_trim = content.trim_end();
-            if content_trim.ends_with(snippet) {
-                content = content_trim[..content_trim.len() - snippet.len()]
-                    .trim_end()
-                    .to_string();
-            }
-        }
-
-        let mark_word = if question.marks == 1 { "mark" } else { "marks" };
-
-        if is_lined {
-            if i > 0 {
-                latex.push_str("\\newpage\n");
-            }
-            latex.push_str(&format!("  {} {}\n", worksheet_item(&content), content));
-            if !question.math_snippet.is_empty() {
-                if question.is_code {
-                    latex.push_str(&format!(
-                        "  \\begin{{verbatim}}\n{}\n  \\end{{verbatim}}\n",
-                        question.math_snippet
-                    ));
-                } else {
-                    latex.push_str(&format!("  \\[ {} \\]\n", question.math_snippet));
-                }
-            }
-
-            // High mark questions get continuation page(s) fully lined from top to bottom
-            let continuation_pages = if question.marks >= 11 {
-                2
-            } else if question.marks >= 5 {
-                1
-            } else {
-                0
-            };
-
-            if continuation_pages == 0 {
-                // Single question page: question + ruled lines filling remaining space + total mark line
-                latex.push_str("  \\fillanswerspace\n");
-                latex.push_str(&format!(
-                    "  \\par\\nopagebreak\\null\\hfill\\textbf{{(Total for Question {} is {} {})}}\\par\\vspace{{0.15cm}}\n\n",
-                    question_num, question.marks, mark_word
-                ));
-            } else {
-                // Initial question page: question + ruled lines filling remaining space
-                latex.push_str("  \\fillanswerspace\n");
-
-                // Continuation pages
-                for p in 1..=continuation_pages {
-                    latex.push_str("\\newpage\n\\noindent\n");
-                    latex.push_str(&format!("\\textbf{{Question {} continued}}\\\\[0.35cm]\n", question_num));
-                    latex.push_str("  \\fillanswerspace\n");
-                    if p == continuation_pages {
-                        // Final continuation page: total marks anchored at bottom
-                        latex.push_str(&format!(
-                            "  \\par\\nopagebreak\\null\\hfill\\textbf{{(Total for Question {} is {} {})}}\\par\\vspace{{0.15cm}}\n\n",
-                            question_num, question.marks, mark_word
-                        ));
-                    }
-                }
-            }
-        } else {
-            latex.push_str("  \\needspace{4.5cm}\n");
-            latex.push_str(&format!("  {} {}\n", worksheet_item(&content), content));
-            if !question.math_snippet.is_empty() {
-                if question.is_code {
-                    latex.push_str(&format!(
-                        "  \\begin{{verbatim}}\n{}\n  \\end{{verbatim}}\n",
-                        question.math_snippet
-                    ));
-                } else {
-                    latex.push_str(&format!("  \\[ {} \\]\n", question.math_snippet));
-                }
-            }
-            latex.push_str(&format!(
-                "  \\par\\nopagebreak\\vspace{{0.3cm}}\\hfill\\textbf{{(Total for Question {} is {} {})}}\\par\\vspace{{0.45cm}}\n\n",
-                question_num, question.marks, mark_word
-            ));
-        }
-
-        answer_latex.push_str("  \\needspace{4.5cm}\n");
-        answer_latex.push_str(&format!("  {} {}\n", worksheet_item(&content), content));
-        if !question.math_snippet.is_empty() {
-            if question.is_code {
-                answer_latex.push_str(&format!(
-                    "  \\begin{{verbatim}}\n{}\n  \\end{{verbatim}}\n",
-                    question.math_snippet
-                ));
-            } else {
-                answer_latex.push_str(&format!("  \\[ {} \\]\n", question.math_snippet));
-            }
-        }
-        answer_latex.push_str(&format!(
-            "  \\par\\nopagebreak\\vspace{{0.3cm}}\\hfill\\textbf{{(Total for Question {} is {} {})}}\\par\\vspace{{0.35cm}}\n",
-            question_num, question.marks, mark_word
-        ));
-
-        if let Some(raw_ans) = &question.answer_content {
-            let mut ans_content = crate::validate::format_markdown_for_latex(raw_ans);
-
-            let ans_snippet = question.math_snippet.trim();
-            if !ans_snippet.is_empty() {
-                let ans_content_trim = ans_content.trim_end();
-                if ans_content_trim.ends_with(ans_snippet) {
-                    ans_content = ans_content_trim[..ans_content_trim.len() - ans_snippet.len()]
-                        .trim_end()
-                        .to_string();
-                }
-            }
-
-            answer_latex.push_str("  \\begin{mdframed}[linewidth=0.6pt, linecolor=lightborder, backgroundcolor=cardbg, roundcorner=3pt, innertopmargin=8pt, innerbottommargin=8pt, innerleftmargin=10pt, innerrightmargin=10pt]\n");
-            answer_latex.push_str(&format!("  {}\n", ans_content));
-            answer_latex.push_str("  \\end{mdframed}\n\n");
-        } else {
-            answer_latex.push_str("  \\begin{mdframed}[linewidth=0.6pt, linecolor=lightborder, backgroundcolor=cardbg, roundcorner=3pt, innertopmargin=8pt, innerbottommargin=8pt, innerleftmargin=10pt, innerrightmargin=10pt]\n");
-            answer_latex.push_str("  \\textit{No mark scheme available for this question.}\n");
-            answer_latex.push_str("  \\end{mdframed}\n\n");
-        }
-    }
-
-    latex.push_str("\\end{enumerate}\n\n");
-    latex.push_str("\\vspace{0.8cm}\n\\begin{center}\n");
-    latex.push_str(&format!("\\rule{{0.5\\linewidth}}{{0.6pt}}\\\\[0.35cm]\n\\textbf{{\\large TOTAL FOR PAPER: {} MARKS}}\\\\[0.2cm]\n\\textbf{{\\small --- END OF QUESTION PAPER ---}}\n", total_marks));
-    latex.push_str("\\end{center}\n");
-    latex.push_str("\\rfoot{}\n");
-    latex.push_str("\\end{document}\n");
-
-    answer_latex.push_str("\\end{enumerate}\n\n");
-    answer_latex.push_str("\\vspace{0.8cm}\n\\begin{center}\n");
-    answer_latex.push_str(&format!("\\rule{{0.5\\linewidth}}{{0.6pt}}\\\\[0.35cm]\n\\textbf{{\\large TOTAL FOR PAPER: {} MARKS}}\\\\[0.2cm]\n\\textbf{{\\small --- END OF MARK SCHEME ---}}\n", total_marks));
-    answer_latex.push_str("\\end{center}\n");
-    answer_latex.push_str("\\rfoot{}\n");
-    answer_latex.push_str("\\end{document}\n");
-
+    let stem = crate::worksheet::paper_file_stem(opts.file_name.as_deref().unwrap_or(""), &paper.subject, &paper.title);
     let download_dir = app.path().download_dir().map_err(|e| e.to_string())?;
-
-    // Sanitize file name: keep alphanumeric, spaces, hyphens, underscores
-    let effective_name = opts
-        .file_name
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or(&file_name);
-    let sanitized: String = effective_name
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect::<String>()
-        .trim()
-        .to_string();
-
-    // Fall back to timestamp-based name if blank
-    let base_name = if sanitized.is_empty() {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        format!("worksheet_{}", now)
-    } else {
-        sanitized.replace(' ', "_")
-    };
-
-    // Ensure unique by appending counter if file already exists
-    let base_name = {
-        let mut candidate = base_name.clone();
-        let mut counter = 1u32;
-        while download_dir.join(format!("{}.pdf", candidate)).exists() {
-            candidate = format!("{}_{}", base_name, counter);
-            counter += 1;
-        }
-        candidate
-    };
-
-    let worksheet_stem = base_name.clone();
-    let answer_stem = format!("{}_answers", base_name);
+    let target = crate::worksheet::unused_pdf_path(&download_dir, &stem);
 
     // pdflatex leaves its .tex, .aux and .log (and the logo it reads) beside
-    // what it writes: it works in a folder of its own, and only the two PDFs
-    // come out. After a failure the folder stays, with the log the error names.
+    // what it writes: it works in a folder of its own, and only the PDF
+    // comes out. After a failure the folder stays, with the log the error names.
     let pdflatex = find_pdflatex().ok_or_else(|| PDFLATEX_NOT_FOUND.to_string())?;
     let work = std::env::temp_dir().join(format!("mergemark-compile-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&work).map_err(|e| format!("Failed to create a folder to compile in: {}", e))?;
-    // Embed MergeMark logo for LaTeX compilation
     std::fs::write(work.join("mergemark_logo.png"), include_bytes!("../icons/128x128@2x.png"))
         .map_err(|e| format!("Failed to write the logo: {}", e))?;
-    let worksheet = compile_latex(&pdflatex, &work, &worksheet_stem, &latex, "worksheet")?;
-    let answers = compile_latex(&pdflatex, &work, &answer_stem, &answer_latex, "answer key")?;
-
-    let worksheet_pdf = download_dir.join(format!("{}.pdf", worksheet_stem));
-    let answer_key_pdf = download_dir.join(format!("{}.pdf", answer_stem));
-    std::fs::copy(&worksheet, &worksheet_pdf).map_err(|e| format!("Failed to save {}: {}", worksheet_pdf.display(), e))?;
-    std::fs::copy(&answers, &answer_key_pdf).map_err(|e| format!("Failed to save {}: {}", answer_key_pdf.display(), e))?;
+    let pdf = compile_latex(&pdflatex, &work, "question-paper", &latex, "question paper")?;
+    std::fs::copy(&pdf, &target).map_err(|e| format!("Failed to save {}: {}", target.display(), e))?;
     let _ = std::fs::remove_dir_all(&work);
-
-    Ok(vec![
-        worksheet_pdf.to_string_lossy().to_string(),
-        answer_key_pdf.to_string_lossy().to_string(),
-    ])
+    Ok(target.to_string_lossy().to_string())
 }
+
+/// The instructions a paper prints when the worksheet screen sends none.
+const DEFAULT_INSTRUCTIONS: &str = "Use black ink or ball-point pen.\nAnswer all questions.\nAnswer the questions in the spaces provided.\nYou must show all your working.";
 
 /// What compiling answers when no pdflatex can run: the worksheet screen
 /// then offers to install MiKTeX.
 const PDFLATEX_NOT_FOUND: &str = "PDFLATEX_NOT_FOUND";
-
-/// How a question's `\item` opens. One whose content starts with its figure
-/// sets the label on a line pulled back up beside the figure's top; without
-/// that, LaTeX holds the label to the first line of text, under the figure.
-fn worksheet_item(content: &str) -> &'static str {
-    if content.trim_start().starts_with("\\nopagebreak\\begin{center}\\includegraphics") {
-        "\\item\\relax\\leavevmode\\vspace{-\\baselineskip}"
-    } else {
-        "\\item\\relax"
-    }
-}
 
 /// pdflatex on the PATH, or where MiKTeX (for this user or all users) or
 /// MacTeX installs it, since an app started from the desktop may not have
@@ -2164,21 +1747,6 @@ mod tests {
         assert!(!question.needs_review && !question.answer_stale);
         assert_eq!(question.answer_content, None);
         assert_eq!(question.source_path, None);
-    }
-
-    // ── Worksheet question numbers ──────────────────────────────────────────
-
-    /// A question that opens with its figure prints its number beside the
-    /// figure's top, as the paper does: LaTeX would otherwise hold the label
-    /// back to the first line of text, under the figure.
-    #[test]
-    fn a_question_opening_with_a_figure_numbers_the_figure_not_the_text_below() {
-        let figure_first = crate::validate::format_markdown_for_latex("![Diagram](C:/d/fig.png)\n\nFigure 3\nA cricket ball is hit.");
-        assert!(figure_first.trim_start().starts_with("\\nopagebreak\\begin{center}\\includegraphics"), "{figure_first}");
-        assert_eq!(worksheet_item(&figure_first), "\\item\\relax\\leavevmode\\vspace{-\\baselineskip}");
-
-        let text_first = crate::validate::format_markdown_for_latex("A cricket ball is hit.\n\n![Diagram](C:/d/fig.png)");
-        assert_eq!(worksheet_item(&text_first), "\\item\\relax");
     }
 
     // ── Worksheet compile ───────────────────────────────────────────────────

@@ -26,6 +26,7 @@ pub mod topic_lists;
 pub mod topic_model;
 pub mod topic_scoring;
 pub mod topic_suggestions;
+pub mod worksheet;
 #[cfg(test)]
 mod test_support;
 pub mod validate;
