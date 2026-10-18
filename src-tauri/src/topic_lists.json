@@ -1,0 +1,1408 @@
+{
+  "version": 1,
+  "subjects": [
+    {
+      "name": "A Level Mathematics (Edexcel)",
+      "since": 0,
+      "modules": [
+        {
+          "name": "Pure",
+          "topics": [
+            { "name": "Proof", "description": "Proof by deduction, by exhaustion and by contradiction, and disproving a statement by counter-example." },
+            { "name": "Algebra and functions", "description": "Indices and surds, quadratics and the discriminant, simultaneous equations, inequalities, polynomials and the factor theorem, partial fractions, graph transformations, the modulus function, and composite and inverse functions." },
+            { "name": "Coordinate geometry in the (x, y) plane", "description": "Equations of straight lines, parallel and perpendicular lines, equations of circles, and curves defined by parametric equations." },
+            { "name": "Sequences and series", "description": "Binomial expansions, arithmetic and geometric sequences and series, sigma notation, sums to infinity, and sequences defined by recurrence relations." },
+            { "name": "Trigonometry", "description": "Sine and cosine rules, radians, arc length and sector area, trigonometric graphs, identities, compound and double angle formulae, the R cos(x ± α) form, and solving trigonometric equations." },
+            { "name": "Exponentials and logarithms", "description": "Exponential functions and e^x, the laws of logarithms, natural logarithms, solving exponential equations, reducing relationships to linear form, and growth and decay models." },
+            { "name": "Differentiation", "description": "Differentiation from first principles, gradients, tangents and normals, stationary points, the chain, product and quotient rules, implicit and parametric differentiation, and rates of change." },
+            { "name": "Integration", "description": "Indefinite and definite integrals, areas under and between curves, integration by substitution and by parts, partial fractions, the trapezium rule, and solving differential equations." },
+            { "name": "Numerical methods", "description": "Locating roots by a change of sign, fixed-point iteration, cobweb and staircase diagrams, and the Newton–Raphson method." },
+            { "name": "Vectors", "description": "Vectors in two and three dimensions, magnitude and direction, position and unit vectors, and solving geometric problems with vectors." }
+          ]
+        },
+        {
+          "name": "Statistics",
+          "topics": [
+            { "name": "Statistical sampling", "description": "Populations and samples, sampling methods such as random, systematic, stratified, quota and opportunity sampling, and the large data set." },
+            { "name": "Data presentation and interpretation", "description": "Histograms, box plots, cumulative frequency, measures of location and spread, standard deviation, outliers, scatter diagrams, correlation and regression lines." },
+            { "name": "Probability", "description": "Mutually exclusive and independent events, Venn diagrams, tree diagrams, two-way tables and conditional probability." },
+            { "name": "Statistical distributions", "description": "Discrete distributions, the binomial distribution and the normal distribution, and choosing and using them as models." },
+            { "name": "Statistical hypothesis testing", "description": "Null and alternative hypotheses, significance levels, critical regions and p-values, and tests for a binomial proportion, a normal mean and correlation." }
+          ]
+        },
+        {
+          "name": "Mechanics",
+          "topics": [
+            { "name": "Quantities and units in mechanics", "description": "SI units, mass and weight, and the modelling assumptions of mechanics such as particles, light inextensible strings and smooth surfaces." },
+            { "name": "Kinematics", "description": "Displacement, velocity and acceleration, velocity–time graphs, the constant acceleration (suvat) equations, variable acceleration using calculus, and projectile motion." },
+            { "name": "Forces and Newton's laws", "description": "Newton's three laws, resultant forces, resolving forces, equilibrium, friction, connected particles, pulleys and motion on inclined planes." },
+            { "name": "Moments", "description": "Moments of forces, equilibrium of rigid bodies such as rods, beams and ladders, and bodies on the point of tilting." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Further Mathematics (Edexcel)",
+      "since": 0,
+      "modules": [
+        {
+          "name": "Core Pure",
+          "topics": [
+            { "name": "Complex numbers", "description": "Arithmetic of complex numbers, conjugates, modulus–argument and exponential forms, complex roots of polynomials, de Moivre's theorem, and nth roots of unity." },
+            { "name": "Argand diagrams", "description": "Representing complex numbers on an Argand diagram, and loci and regions defined by modulus and argument." },
+            { "name": "Series", "description": "Summing finite series using the standard results for Σr, Σr² and Σr³, and the method of differences." },
+            { "name": "Roots of polynomials", "description": "Relationships between the roots and coefficients of quadratic, cubic and quartic equations, and forming equations whose roots are transformed." },
+            { "name": "Volumes of revolution", "description": "Volumes of solids formed by rotating curves about the x- or y-axis, including parametric curves and models of real objects." },
+            { "name": "Matrices", "description": "Matrix arithmetic, determinants, inverses of 2×2 and 3×3 matrices, and solving systems of three linear equations." },
+            { "name": "Linear transformations", "description": "Matrices representing reflections, rotations, enlargements and stretches, composite transformations, area scale factors, and invariant points and lines." },
+            { "name": "Proof by induction", "description": "Proving results about sums of series, divisibility, matrix powers and recurrence relations by mathematical induction." },
+            { "name": "Vectors", "description": "Vector and Cartesian equations of lines and planes, the scalar product, angles between lines and planes, intersections and shortest distances." },
+            { "name": "Differential equations", "description": "First-order equations with integrating factors, second-order equations with constant coefficients, simple harmonic motion, damped oscillations and coupled systems." },
+            { "name": "Polar coordinates", "description": "Polar curves, converting between polar and Cartesian forms, areas enclosed by polar curves, and tangents parallel or perpendicular to the initial line." },
+            { "name": "Hyperbolic functions", "description": "Definitions and graphs of sinh, cosh and tanh, their identities and inverse functions, and their derivatives and integrals." },
+            { "name": "Maclaurin series", "description": "Maclaurin series expansions of functions and their use to find approximations." },
+            { "name": "Methods in calculus", "description": "Improper integrals, the mean value of a function, and integrals using inverse trigonometric and hyperbolic functions." }
+          ]
+        },
+        {
+          "name": "Further Mechanics 1",
+          "topics": [
+            { "name": "Momentum and impulse", "description": "Linear momentum, impulse, conservation of momentum, and impulse as a vector in two dimensions." },
+            { "name": "Work, energy and power", "description": "Work done by a force, kinetic and potential energy, the work–energy principle, and the power of engines and vehicles." },
+            { "name": "Elastic strings and springs", "description": "Hooke's law, the modulus of elasticity, elastic potential energy, and problems with elastic strings and springs." },
+            { "name": "Elastic collisions in one dimension", "description": "Newton's law of restitution, the coefficient of restitution, direct impacts between spheres and with walls, and loss of kinetic energy." },
+            { "name": "Elastic collisions in two dimensions", "description": "Oblique impacts of a sphere with a smooth surface and between two smooth spheres." }
+          ]
+        },
+        {
+          "name": "Further Statistics 1",
+          "topics": [
+            { "name": "Discrete probability distributions", "description": "Discrete random variables, probability distributions, expectation and variance, and functions of a random variable." },
+            { "name": "Poisson distribution", "description": "The Poisson distribution, its conditions and properties, sums of Poisson variables, and approximating a binomial distribution." },
+            { "name": "Geometric and negative binomial", "description": "The geometric and negative binomial distributions and their means and variances." },
+            { "name": "Hypothesis testing", "description": "Hypothesis tests for the parameters of Poisson, geometric and binomial distributions, and their critical regions." },
+            { "name": "Central Limit Theorem", "description": "The distribution of the sample mean and using the central limit theorem to approximate it." },
+            { "name": "Chi-squared tests", "description": "Chi-squared goodness of fit tests and contingency table tests of independence, with degrees of freedom." },
+            { "name": "Probability generating functions", "description": "Probability generating functions of discrete distributions and using them to find means and variances." },
+            { "name": "Quality of tests", "description": "Type I and Type II errors, the size and power of a test, and power functions." }
+          ]
+        },
+        {
+          "name": "Further Pure 1",
+          "topics": [
+            { "name": "Vectors (Cross product & planes)", "description": "The vector product, areas of triangles and volumes of tetrahedra, and equations of planes." },
+            { "name": "Conic sections", "description": "Parabolas, ellipses and hyperbolas, their parametric equations, foci and directrices, and tangents and normals." },
+            { "name": "Inequalities", "description": "Solving algebraic inequalities involving rational functions and the modulus function." },
+            { "name": "t-formulae", "description": "Using the substitution t = tan(x/2) to simplify trigonometric expressions, solve equations and integrate." },
+            { "name": "Taylor series", "description": "Taylor series expansions about a point, limits, and series solutions of differential equations." },
+            { "name": "Numerical methods (Further)", "description": "Numerical solutions of differential equations by Euler's method and the midpoint method, and Simpson's rule." },
+            { "name": "Reducible differential equations", "description": "Differential equations reduced to a standard form by a given substitution." }
+          ]
+        },
+        {
+          "name": "Decision Mathematics 1",
+          "topics": [
+            { "name": "Algorithms", "description": "Following and tracing algorithms, flow charts, bin packing, and the bubble sort and quick sort." },
+            { "name": "Graphs and networks", "description": "Graph terminology: vertices, edges, degrees, paths, cycles, trees, and connected, complete and planar graphs." },
+            { "name": "Algorithms on graphs", "description": "Minimum spanning trees by Kruskal's and Prim's algorithms, and shortest paths by Dijkstra's and Floyd's algorithms." },
+            { "name": "Route inspection", "description": "The route inspection (Chinese postman) problem: the shortest route along every edge, pairing odd vertices." },
+            { "name": "Travelling Salesperson Problem", "description": "The travelling salesperson problem, the nearest neighbour algorithm, and upper and lower bounds." },
+            { "name": "Linear programming", "description": "Formulating linear programming problems, graphical solutions, feasible regions and objective lines, and integer solutions." },
+            { "name": "Simplex algorithm", "description": "The simplex method with tableaux and slack variables, and the two-stage and big-M methods." },
+            { "name": "Critical path analysis", "since": 1, "description": "Activity networks, early and late event times, critical paths, floats, Gantt charts and scheduling." }
+          ]
+        },
+        {
+          "name": "Further Pure 2",
+          "topics": [
+            { "name": "Number theory", "description": "Divisibility, the Euclidean algorithm, modular arithmetic and congruences, Fermat's little theorem, and combinatorics." },
+            { "name": "Groups", "description": "Group axioms, Cayley tables, orders of elements, subgroups, cyclic groups, Lagrange's theorem and isomorphism." },
+            { "name": "Further calculus", "description": "Reduction formulae, arc lengths, and areas of surfaces of revolution." },
+            { "name": "Further matrix algebra", "description": "Eigenvalues and eigenvectors, diagonalising matrices, and the Cayley–Hamilton theorem." },
+            { "name": "Further complex numbers", "description": "Loci in the Argand diagram and transformations of the complex plane." },
+            { "name": "Maclaurin series", "description": "Maclaurin and Taylor series expansions, and using series to find limits and approximations." }
+          ]
+        },
+        {
+          "name": "Further Mechanics 2",
+          "topics": [
+            { "name": "Circular motion", "description": "Motion in a horizontal circle at constant speed, conical pendulums and banked tracks, and motion in a vertical circle." },
+            { "name": "Centres of mass of plane figures", "description": "Centres of mass of laminas and composite figures, and the equilibrium of suspended or tilting laminas." },
+            { "name": "Further centres of mass", "description": "Centres of mass of solids of revolution and composite bodies found by integration, and toppling and sliding." },
+            { "name": "Kinematics", "description": "Motion in a straight line with variable acceleration given as a function of time, displacement or velocity." },
+            { "name": "Dynamics", "description": "Newton's second law with variable forces, resisted motion, and simple harmonic motion." }
+          ]
+        },
+        {
+          "name": "Further Statistics 2",
+          "topics": [
+            { "name": "Linear regression", "description": "Least squares regression lines, residuals, and the effect of coding." },
+            { "name": "Continuous probability distributions", "description": "Probability density and cumulative distribution functions, mean, variance, median and quartiles, and the continuous uniform distribution." },
+            { "name": "Correlation", "description": "Product moment and Spearman's rank correlation coefficients, and hypothesis tests for correlation." },
+            { "name": "Hypothesis testing", "description": "Hypothesis tests and confidence intervals for means and variances, t-tests, and the F-distribution." }
+          ]
+        },
+        {
+          "name": "Decision Mathematics 2",
+          "topics": [
+            { "name": "Transportation problems", "description": "Formulating transportation problems, finding initial solutions, and improving them with the stepping-stone method." },
+            { "name": "Allocation (assignment) problems", "description": "Assigning workers to tasks at least cost using the Hungarian algorithm." },
+            { "name": "Flows in networks", "description": "Capacities, cuts, the maximum flow–minimum cut theorem, and the labelling procedure for augmenting flows." },
+            { "name": "Dynamic programming", "description": "Stages and states, and solving shortest route, minimax and maximin problems by dynamic programming." },
+            { "name": "Game theory", "description": "Two-person zero-sum games, play-safe strategies, dominance, saddle points, and mixed strategies found by graphs or linear programming." },
+            { "name": "Recurrence relations", "description": "Forming and solving first- and second-order linear recurrence relations." },
+            { "name": "Decision analysis", "description": "Decision trees, expected monetary value and utility." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Mathematics (Edexcel)",
+      "since": 0,
+      "modules": [
+        {
+          "name": "GCSE Mathematics",
+          "topics": [
+            { "name": "Number", "description": "Calculation, fractions, decimals and percentages, place value, rounding, bounds and error intervals, factors, multiples and primes, powers and roots, standard form and surds." },
+            { "name": "Algebra", "description": "Expressions, expanding and factorising, solving equations and inequalities, rearranging formulae, sequences, straight-line, quadratic and other graphs, simultaneous equations, functions and algebraic proof." },
+            { "name": "Ratio, proportion and rates of change", "description": "Ratios, direct and inverse proportion, percentage change, compound interest and depreciation, speed, density, pressure and other compound measures, and gradients as rates of change." },
+            { "name": "Geometry and measures", "description": "Angles, polygons, constructions and loci, transformations, perimeter, area and volume, Pythagoras' theorem, trigonometry, circles and circle theorems, congruence, similarity and vectors." },
+            { "name": "Probability", "description": "Probability scales, outcomes and sample spaces, relative frequency, Venn and tree diagrams, and independent and conditional events." },
+            { "name": "Statistics", "description": "Sampling, averages and range, tables, charts and graphs, scatter graphs and correlation, cumulative frequency, box plots and histograms." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Further Mathematics (AQA)",
+      "since": 0,
+      "modules": [
+        {
+          "name": "GCSE Further Mathematics",
+          "topics": [
+            { "name": "Number", "description": "Surds, rationalising denominators, and the product rule for counting." },
+            { "name": "Algebra", "description": "Functions, domain and range, the factor theorem, completing the square, algebraic fractions, inequalities, sequences, simultaneous equations and algebraic proof." },
+            { "name": "Coordinate Geometry", "description": "Straight lines, gradients of perpendicular lines, midpoints and distances, and equations of circles and their tangents." },
+            { "name": "Calculus", "description": "Differentiating polynomials, gradients, tangents and normals, rates of change, and stationary points." },
+            { "name": "Matrix Transformations", "description": "Multiplying 2×2 matrices, the identity matrix, and matrices representing transformations of the plane." },
+            { "name": "Geometry", "description": "The sine and cosine rules, the area of a triangle, trigonometric graphs, identities and equations, and problems in three dimensions." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Biology",
+      "modules": [
+        {
+          "name": "GCSE Biology",
+          "topics": [
+            { "name": "Cell structure and microscopy", "description": "Animal, plant and bacterial cells, organelles and their functions, eukaryotes and prokaryotes, specialised cells, and using microscopes and calculating magnification." },
+            { "name": "Cell division and stem cells", "description": "Chromosomes, the cell cycle and mitosis, cell differentiation, and the uses and ethics of embryonic, adult and plant stem cells." },
+            { "name": "Transport in cells", "description": "Diffusion, osmosis and active transport, surface area to volume ratio, and how exchange surfaces are adapted." },
+            { "name": "Enzymes and digestion", "description": "The digestive system, enzymes and the lock and key model, the effects of temperature and pH, food tests, and the role of bile." },
+            { "name": "The heart, lungs and blood", "description": "The heart and blood vessels, the components of blood, the lungs and gas exchange, heart rate, and treating heart disease with stents, statins and transplants." },
+            { "name": "Non-communicable disease and lifestyle", "description": "Health and risk factors, coronary heart disease, cancer and tumours, and the effects of diet, smoking, alcohol and exercise." },
+            { "name": "Plant organisation and transport", "description": "Plant tissues and organs, leaf structure, xylem and phloem, stomata, transpiration and translocation, and factors affecting the rate of transpiration." },
+            { "name": "Communicable disease and immunity", "description": "Pathogens such as bacteria, viruses, fungi and protists, how diseases spread, the immune system, vaccination, antibiotics, drug development, monoclonal antibodies and plant diseases." },
+            { "name": "Photosynthesis", "description": "The photosynthesis reaction, limiting factors such as light intensity, carbon dioxide and temperature, the inverse square law, and how plants use glucose." },
+            { "name": "Respiration and exercise", "description": "Aerobic and anaerobic respiration, fermentation, the body's response to exercise, oxygen debt, and metabolism." },
+            { "name": "The nervous system and homeostasis", "description": "Homeostasis, receptors, neurones, reflex arcs and reaction time, the brain and the eye, control of body temperature, and water balance and the kidneys." },
+            { "name": "Hormones", "description": "The endocrine system, blood glucose control and diabetes, the menstrual cycle, contraception and fertility treatment, adrenaline and thyroxine, and plant hormones." },
+            { "name": "DNA, reproduction and inheritance", "description": "Sexual and asexual reproduction, meiosis, DNA, genes and the genome, protein synthesis, genetic crosses and Punnett squares, inherited disorders and sex determination." },
+            { "name": "Variation, evolution and classification", "description": "Variation and mutation, natural selection and evolution, selective breeding, genetic engineering, fossils and extinction, antibiotic resistance, and classifying organisms." },
+            { "name": "Ecosystems and interdependence", "description": "Communities, abiotic and biotic factors, adaptations, food chains and webs, predator–prey cycles, sampling with quadrats and transects, and the carbon and water cycles." },
+            { "name": "Biodiversity and human impact", "description": "Biodiversity, pollution, deforestation, destruction of peat bogs, global warming, conservation, trophic levels and biomass, and food production and security." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Chemistry",
+      "modules": [
+        {
+          "name": "GCSE Chemistry",
+          "topics": [
+            { "name": "Atomic structure", "description": "Atoms, protons, neutrons and electrons, atomic and mass numbers, isotopes, electron configurations, relative atomic mass, and how the model of the atom developed." },
+            { "name": "The periodic table", "description": "Groups and periods, metals and non-metals, the alkali metals, the halogens and the noble gases, transition metals, and the development of the periodic table." },
+            { "name": "Bonding and structure", "description": "Ionic, covalent and metallic bonding, dot-and-cross diagrams, giant and simple molecular structures, states of matter, diamond, graphite, graphene, fullerenes and nanoparticles." },
+            { "name": "Quantitative chemistry", "description": "Conservation of mass, relative formula mass, moles, balancing equations, reacting masses, limiting reactants, concentrations of solutions, gas volumes, percentage yield and atom economy." },
+            { "name": "Reactivity and extracting metals", "description": "The reactivity series, displacement reactions, oxidation and reduction, extracting metals with carbon, and the reactions of metals with water and acids." },
+            { "name": "Acids, alkalis and salts", "description": "Acids and alkalis, the pH scale, neutralisation, making soluble salts, strong and weak acids, and titrations." },
+            { "name": "Electrolysis", "description": "Electrolysis of molten and aqueous ionic compounds, half equations, the products at each electrode, and extracting aluminium." },
+            { "name": "Energy changes", "description": "Exothermic and endothermic reactions, reaction profiles and activation energy, bond energy calculations, and chemical cells, batteries and fuel cells." },
+            { "name": "Rates of reaction", "description": "Measuring the rate of a reaction, the effects of temperature, concentration, pressure, surface area and catalysts, and collision theory." },
+            { "name": "Reversible reactions and equilibrium", "description": "Reversible reactions, dynamic equilibrium, Le Chatelier's principle, and industrial processes such as the Haber process." },
+            { "name": "Organic chemistry", "description": "Crude oil and fractional distillation, alkanes and alkenes, cracking, combustion, alcohols, carboxylic acids and esters, and addition and condensation polymers." },
+            { "name": "Chemical analysis", "description": "Pure substances and formulations, chromatography and Rf values, tests for gases, flame tests and tests for ions, and instrumental analysis." },
+            { "name": "The atmosphere and climate change", "description": "The evolution of the Earth's atmosphere, greenhouse gases, climate change, carbon footprints, and pollutants from burning fuels." },
+            { "name": "Using resources and water", "description": "Sustainable development, potable water, waste water treatment, life cycle assessment, recycling, corrosion, alloys, ceramics, polymers and composites, and fertilisers." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Physics",
+      "modules": [
+        {
+          "name": "GCSE Physics",
+          "topics": [
+            { "name": "Energy stores and transfers", "description": "Energy stores, kinetic, gravitational potential and elastic energy, work done, power, efficiency, specific heat capacity and insulation." },
+            { "name": "Energy resources", "description": "Renewable and non-renewable energy resources, their uses and environmental impact, and patterns of energy use." },
+            { "name": "Electric circuits", "description": "Current, potential difference and resistance, series and parallel circuits, I–V characteristics, thermistors, LDRs and diodes, and static electricity." },
+            { "name": "Mains electricity and power", "description": "Mains electricity, wiring and safety, power and energy transfers in appliances, and the National Grid and transformers." },
+            { "name": "Particle model of matter", "description": "Density, states of matter, changes of state, internal energy, specific latent heat, and gas pressure and temperature." },
+            { "name": "Atomic structure and radioactivity", "description": "The nuclear model of the atom, isotopes, alpha, beta and gamma radiation, nuclear equations, half-life, contamination and irradiation, and nuclear fission and fusion." },
+            { "name": "Motion", "description": "Distance and displacement, speed, velocity and acceleration, distance–time and velocity–time graphs, and the equations of motion." },
+            { "name": "Forces and Newton's laws", "description": "Scalars and vectors, resultant forces, Newton's laws, weight and mass, terminal velocity, stopping distances, and momentum." },
+            { "name": "Forces, moments and pressure", "description": "Elasticity and Hooke's law, moments, levers and gears, and pressure in fluids and the atmosphere." },
+            { "name": "Waves", "description": "Transverse and longitudinal waves, the wave equation, reflection and refraction, sound and ultrasound, and seismic waves." },
+            { "name": "Light and the electromagnetic spectrum", "description": "The electromagnetic spectrum, the uses and dangers of each part, lenses, visible light and colour, and black body radiation." },
+            { "name": "Magnetism and electromagnetism", "description": "Magnets and magnetic fields, electromagnets, the motor effect and Fleming's left-hand rule, induced potential, generators and transformers." },
+            { "name": "Space physics", "description": "The solar system, the life cycle of stars, the orbits of planets and satellites, red-shift, and the Big Bang theory." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Combined Science",
+      "modules": [
+        {
+          "name": "Biology",
+          "topics": [
+            { "name": "Cell structure and microscopy", "description": "Animal, plant and bacterial cells, organelles and their functions, eukaryotes and prokaryotes, specialised cells, and using microscopes and calculating magnification." },
+            { "name": "Cell division and stem cells", "description": "Chromosomes, the cell cycle and mitosis, cell differentiation, and the uses and ethics of stem cells." },
+            { "name": "Transport in cells", "description": "Diffusion, osmosis and active transport, surface area to volume ratio, and how exchange surfaces are adapted." },
+            { "name": "Enzymes and digestion", "description": "The digestive system, enzymes and the lock and key model, the effects of temperature and pH, and food tests." },
+            { "name": "The heart, lungs and blood", "description": "The heart and blood vessels, the components of blood, the lungs and gas exchange, and treating heart disease." },
+            { "name": "Non-communicable disease and lifestyle", "description": "Health and risk factors, coronary heart disease, cancer and tumours, and the effects of diet, smoking, alcohol and exercise." },
+            { "name": "Plant organisation and transport", "description": "Plant tissues and organs, leaf structure, xylem and phloem, stomata, transpiration and translocation." },
+            { "name": "Communicable disease and immunity", "description": "Pathogens such as bacteria, viruses, fungi and protists, how diseases spread, the immune system, vaccination, antibiotics and drug development." },
+            { "name": "Photosynthesis", "description": "The photosynthesis reaction, limiting factors such as light intensity, carbon dioxide and temperature, and how plants use glucose." },
+            { "name": "Respiration and exercise", "description": "Aerobic and anaerobic respiration, the body's response to exercise, oxygen debt, and metabolism." },
+            { "name": "The nervous system and homeostasis", "description": "Homeostasis, receptors, neurones, reflex arcs and reaction time." },
+            { "name": "Hormones", "description": "The endocrine system, blood glucose control and diabetes, the menstrual cycle, contraception and fertility treatment, adrenaline and thyroxine." },
+            { "name": "DNA, reproduction and inheritance", "description": "Sexual and asexual reproduction, meiosis, DNA, genes and the genome, genetic crosses and Punnett squares, inherited disorders and sex determination." },
+            { "name": "Variation, evolution and classification", "description": "Variation and mutation, natural selection and evolution, selective breeding, genetic engineering, fossils and extinction, antibiotic resistance, and classifying organisms." },
+            { "name": "Ecosystems and interdependence", "description": "Communities, abiotic and biotic factors, adaptations, food chains and webs, sampling with quadrats and transects, and the carbon and water cycles." },
+            { "name": "Biodiversity and human impact", "description": "Biodiversity, pollution, deforestation, peat bogs, global warming, conservation, and food security." }
+          ]
+        },
+        {
+          "name": "Chemistry",
+          "topics": [
+            { "name": "Atomic structure", "description": "Atoms, protons, neutrons and electrons, atomic and mass numbers, isotopes, electron configurations, relative atomic mass, and how the model of the atom developed." },
+            { "name": "The periodic table", "description": "Groups and periods, metals and non-metals, the alkali metals, the halogens and the noble gases, and the development of the periodic table." },
+            { "name": "Bonding and structure", "description": "Ionic, covalent and metallic bonding, dot-and-cross diagrams, giant and simple molecular structures, states of matter, diamond, graphite, graphene and fullerenes." },
+            { "name": "Quantitative chemistry", "description": "Conservation of mass, relative formula mass, moles, balancing equations, reacting masses, limiting reactants and concentrations of solutions." },
+            { "name": "Reactivity and extracting metals", "description": "The reactivity series, displacement reactions, oxidation and reduction, extracting metals with carbon, and the reactions of metals with water and acids." },
+            { "name": "Acids, alkalis and salts", "description": "Acids and alkalis, the pH scale, neutralisation, making soluble salts, and strong and weak acids." },
+            { "name": "Electrolysis", "description": "Electrolysis of molten and aqueous ionic compounds, half equations, the products at each electrode, and extracting aluminium." },
+            { "name": "Energy changes", "description": "Exothermic and endothermic reactions, reaction profiles and activation energy, and bond energy calculations." },
+            { "name": "Rates of reaction", "description": "Measuring the rate of a reaction, the effects of temperature, concentration, pressure, surface area and catalysts, and collision theory." },
+            { "name": "Reversible reactions and equilibrium", "description": "Reversible reactions, dynamic equilibrium and Le Chatelier's principle." },
+            { "name": "Organic chemistry", "description": "Crude oil and fractional distillation, alkanes and alkenes, cracking and combustion." },
+            { "name": "Chemical analysis", "description": "Pure substances and formulations, chromatography and Rf values, and tests for gases." },
+            { "name": "The atmosphere and climate change", "description": "The evolution of the Earth's atmosphere, greenhouse gases, climate change, carbon footprints, and pollutants from burning fuels." },
+            { "name": "Using resources and water", "description": "Sustainable development, potable water, waste water treatment, life cycle assessment and recycling." }
+          ]
+        },
+        {
+          "name": "Physics",
+          "topics": [
+            { "name": "Energy stores and transfers", "description": "Energy stores, kinetic, gravitational potential and elastic energy, work done, power, efficiency, specific heat capacity and insulation." },
+            { "name": "Energy resources", "description": "Renewable and non-renewable energy resources, their uses and environmental impact, and patterns of energy use." },
+            { "name": "Electric circuits", "description": "Current, potential difference and resistance, series and parallel circuits, I–V characteristics, thermistors, LDRs and diodes." },
+            { "name": "Mains electricity and power", "description": "Mains electricity, wiring and safety, power and energy transfers in appliances, and the National Grid." },
+            { "name": "Particle model of matter", "description": "Density, states of matter, changes of state, internal energy, specific latent heat, and gas pressure and temperature." },
+            { "name": "Atomic structure and radioactivity", "description": "The nuclear model of the atom, isotopes, alpha, beta and gamma radiation, nuclear equations, half-life, and contamination and irradiation." },
+            { "name": "Motion", "description": "Distance and displacement, speed, velocity and acceleration, distance–time and velocity–time graphs, and the equations of motion." },
+            { "name": "Forces and Newton's laws", "description": "Scalars and vectors, resultant forces, Newton's laws, weight and mass, terminal velocity, stopping distances and momentum." },
+            { "name": "Forces, moments and pressure", "description": "Elasticity and Hooke's law, work done by forces, and moments." },
+            { "name": "Waves", "description": "Transverse and longitudinal waves, the wave equation, reflection and refraction." },
+            { "name": "Light and the electromagnetic spectrum", "description": "The electromagnetic spectrum and the uses and dangers of each part." },
+            { "name": "Magnetism and electromagnetism", "description": "Magnets and magnetic fields, electromagnets, the motor effect and Fleming's left-hand rule." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Biology",
+      "modules": [
+        {
+          "name": "A Level Biology",
+          "topics": [
+            { "name": "Biological molecules", "description": "Carbohydrates, lipids and proteins, their structures, bonds and tests, water, inorganic ions and ATP." },
+            { "name": "Enzymes", "description": "Enzyme structure and action, the induced-fit model, factors affecting the rate of reaction, competitive and non-competitive inhibition, and rate calculations." },
+            { "name": "Nucleic acids and DNA replication", "description": "The structure of DNA and RNA, nucleotides, semi-conservative replication, and DNA in prokaryotes and eukaryotes." },
+            { "name": "Cell structure and microscopy", "description": "Eukaryotic and prokaryotic cell structure, organelles, viruses, optical and electron microscopes, magnification and resolution, and cell fractionation." },
+            { "name": "Cell membranes and transport", "description": "The fluid mosaic model, diffusion and facilitated diffusion, osmosis and water potential, active transport and co-transport." },
+            { "name": "Cell division", "description": "The cell cycle, mitosis and its control, cancer, binary fission, and meiosis." },
+            { "name": "The immune system", "description": "Antigens, phagocytosis, T and B lymphocytes, antibodies, vaccination and immunity, HIV, and monoclonal antibodies and the ELISA test." },
+            { "name": "Exchange surfaces and digestion", "description": "Surface area to volume ratio, gas exchange in insects, fish, plants and mammals, lung function and disease, and digestion and absorption in the gut." },
+            { "name": "Mass transport in animals", "description": "Haemoglobin and oxygen dissociation curves, the heart and the cardiac cycle, blood vessels, tissue fluid, and cardiovascular disease." },
+            { "name": "Transport in plants", "description": "Xylem and phloem, transpiration and the cohesion-tension theory, translocation and the mass flow hypothesis." },
+            { "name": "Genetic code and protein synthesis", "description": "Genes and the genetic code, transcription and translation, gene mutations, and chromosomes and the genome." },
+            { "name": "Genetic diversity, classification and biodiversity", "description": "Meiosis and genetic variation, natural selection and adaptation, species and taxonomy, biodiversity and its measurement, and investigating diversity." },
+            { "name": "Photosynthesis", "description": "The light-dependent and light-independent reactions, the Calvin cycle, chloroplast structure, and limiting factors." },
+            { "name": "Respiration", "description": "Glycolysis, the link reaction, the Krebs cycle, oxidative phosphorylation, anaerobic respiration, and respiratory substrates and quotients." },
+            { "name": "Energy transfer and nutrient cycles", "description": "Energy transfer through ecosystems, biomass, gross and net primary productivity, and the nitrogen and phosphorus cycles." },
+            { "name": "Nervous coordination and muscle", "description": "Receptors, nerve impulses and action potentials, synapses and neurotransmitters, and muscle structure and the sliding filament theory." },
+            { "name": "The brain and behaviour", "description": "Brain structure and imaging, visual development, learning and habituation, and the effects of drugs on synapses." },
+            { "name": "Homeostasis and hormones", "description": "Negative feedback, control of blood glucose and diabetes, osmoregulation and the kidney, the endocrine system, and plant responses and growth factors." },
+            { "name": "Inheritance", "description": "Monohybrid and dihybrid crosses, codominance and multiple alleles, sex linkage, autosomal linkage, epistasis, and the chi-squared test." },
+            { "name": "Populations, evolution and ecosystems", "description": "The Hardy–Weinberg principle, selection, genetic drift and speciation, population size, succession and conservation." },
+            { "name": "Gene expression and biotechnology", "description": "Control of gene expression, epigenetics, stem cells, cancer, genome sequencing, recombinant DNA, PCR, gene therapy and genetic fingerprinting." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Chemistry",
+      "modules": [
+        {
+          "name": "A Level Chemistry",
+          "topics": [
+            { "name": "Atomic structure", "description": "Fundamental particles, mass number and isotopes, mass spectrometry, electron configuration and ionisation energies." },
+            { "name": "Amount of substance", "description": "Moles and the Avogadro constant, the ideal gas equation, empirical and molecular formulae, balanced equations, yields, atom economy and titration calculations." },
+            { "name": "Bonding and structure", "description": "Ionic, covalent and metallic bonding, shapes of molecules, electronegativity and polarity, and intermolecular forces." },
+            { "name": "Energetics", "description": "Enthalpy changes, calorimetry, Hess's law, bond enthalpies, Born–Haber cycles, entropy and Gibbs free energy." },
+            { "name": "Kinetics", "description": "Collision theory, the Maxwell–Boltzmann distribution, catalysts, rate equations, orders of reaction, rate constants and the Arrhenius equation." },
+            { "name": "Equilibria", "description": "Dynamic equilibrium, Le Chatelier's principle, and the equilibrium constants Kc and Kp." },
+            { "name": "Redox and electrode potentials", "description": "Oxidation states, redox equations, electrode potentials and electrochemical cells." },
+            { "name": "Acids, bases and buffers", "description": "Brønsted–Lowry acids and bases, pH, Kw and Ka, titration curves, indicators and buffer solutions." },
+            { "name": "Periodicity", "description": "Trends in the properties of the period 3 elements and their oxides." },
+            { "name": "Group 2", "description": "Trends and reactions of the alkaline earth metals and their compounds." },
+            { "name": "The halogens", "description": "Properties and reactions of the group 7 elements and halide ions." },
+            { "name": "Transition metals", "description": "Complex ions and ligands, shapes, colour, variable oxidation states, catalysis, and reactions of metal ions in aqueous solution." },
+            { "name": "Organic nomenclature and isomerism", "description": "Naming organic compounds, structural isomerism, E/Z isomerism and optical isomerism." },
+            { "name": "Alkanes and halogenoalkanes", "description": "Fractional distillation, cracking and combustion of alkanes, free-radical substitution, and nucleophilic substitution and elimination of halogenoalkanes." },
+            { "name": "Alkenes and alcohols", "description": "Electrophilic addition to alkenes, addition polymers, the production of alcohols and their oxidation." },
+            { "name": "Carbonyl compounds and carboxylic acids", "description": "Aldehydes and ketones, carboxylic acids, esters and acyl chlorides, and their reactions." },
+            { "name": "Aromatic chemistry", "description": "The structure of benzene and electrophilic substitution." },
+            { "name": "Amines, amino acids and proteins", "description": "Amines, amino acids, proteins and enzymes, DNA, and anticancer drugs." },
+            { "name": "Polymers", "description": "Addition and condensation polymers, polyesters and polyamides, and their disposal and biodegradability." },
+            { "name": "Organic synthesis", "description": "Multi-step synthetic routes, reaction mechanisms, and practical techniques of preparation and purification." },
+            { "name": "Analytical techniques", "description": "Mass spectrometry, infrared spectroscopy, NMR spectroscopy and chromatography." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Physics",
+      "modules": [
+        {
+          "name": "A Level Physics",
+          "topics": [
+            { "name": "Measurements and uncertainties", "description": "SI units and prefixes, estimation, errors and uncertainties, and practical skills." },
+            { "name": "Particles and antiparticles", "description": "Constituents of the atom, specific charge, particles and antiparticles, the fundamental interactions, hadrons, leptons and quarks, and conservation laws." },
+            { "name": "Quantum phenomena", "description": "The photoelectric effect, energy levels and photon emission, and wave–particle duality and electron diffraction." },
+            { "name": "Waves", "description": "Progressive and stationary waves, superposition and interference, diffraction and diffraction gratings, refraction, total internal reflection and polarisation." },
+            { "name": "Kinematics and projectiles", "description": "Scalars and vectors, the equations of motion, motion graphs and projectile motion." },
+            { "name": "Forces, moments and Newton's laws", "description": "Newton's laws, resolving forces, moments, equilibrium, terminal velocity and drag." },
+            { "name": "Momentum, work, energy and power", "description": "Momentum and impulse, collisions, work, energy, power and efficiency." },
+            { "name": "Materials", "description": "Density, Hooke's law, stress, strain and the Young modulus, and elastic and plastic behaviour." },
+            { "name": "Electric circuits", "description": "Current, potential difference and resistance, resistivity, I–V characteristics, series and parallel circuits, potential dividers, and emf and internal resistance." },
+            { "name": "Circular motion", "description": "Angular speed, centripetal force and centripetal acceleration." },
+            { "name": "Simple harmonic motion", "description": "Simple harmonic motion, mass–spring systems and pendulums, energy in oscillations, damping, forced vibrations and resonance." },
+            { "name": "Thermal physics", "description": "Specific heat capacity, specific latent heat, the ideal gas laws, the kinetic theory of gases, and internal energy." },
+            { "name": "Gravitational fields", "description": "Newton's law of gravitation, gravitational field strength and potential, orbits of planets and satellites, and escape velocity." },
+            { "name": "Electric fields", "description": "Coulomb's law, electric field strength and potential, and uniform fields between charged plates." },
+            { "name": "Capacitors", "description": "Capacitance, energy stored, and charging and discharging a capacitor through a resistor with its time constant." },
+            { "name": "Magnetic fields and electromagnetic induction", "description": "Magnetic flux density, forces on currents and moving charges, Faraday's and Lenz's laws, alternating currents and transformers." },
+            { "name": "Nuclear physics and radioactivity", "description": "Rutherford scattering, alpha, beta and gamma radiation, radioactive decay and half-life, nuclear radius, mass defect and binding energy, and fission and fusion." },
+            { "name": "Astrophysics and cosmology", "description": "Telescopes, classification of stars, the Hertzsprung–Russell diagram, stellar evolution, the Doppler effect, Hubble's law and the Big Bang." },
+            { "name": "Medical physics", "description": "Physics of the eye and ear, ECGs, ultrasound, X-ray imaging, CT, MRI and radionuclide imaging." },
+            { "name": "Engineering physics", "description": "Rotational dynamics, moments of inertia, angular momentum, and thermodynamics and heat engines." },
+            { "name": "Turning points in physics", "description": "The discovery of the electron, wave–particle duality, and special relativity." },
+            { "name": "Electronics", "description": "Discrete semiconductor devices, operational amplifiers, digital signal processing and data communication." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE English Language",
+      "modules": [
+        {
+          "name": "GCSE English Language",
+          "topics": [
+            { "name": "Reading: retrieving information", "description": "Finding explicit and implicit information and ideas in a text, listing things from a set of lines, and choosing true statements." },
+            { "name": "Reading: analysing language", "description": "How writers use words, phrases, imagery, language features and sentence forms to describe, persuade or create effects." },
+            { "name": "Reading: analysing structure", "description": "How writers structure a text to interest the reader: openings, shifts of focus, sequencing, paragraphing and endings." },
+            { "name": "Reading: evaluating a text", "description": "Critically evaluating a text in response to a statement about it, judging how well the writer achieves their effects." },
+            { "name": "Reading: summarising and synthesising", "description": "Summarising the similarities or differences between two texts, drawing inferences from both." },
+            { "name": "Reading: comparing viewpoints", "description": "Comparing writers' ideas, viewpoints and perspectives across two texts, and how they are conveyed." },
+            { "name": "Creative writing", "description": "Writing a description, a story or the opening of a narrative, often from a picture or a title." },
+            { "name": "Writing to present a viewpoint", "description": "Writing to argue, persuade, advise or explain a viewpoint: articles, letters, speeches, talks, reviews and essays." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE English Literature",
+      "modules": [
+        {
+          "name": "GCSE English Literature",
+          "topics": [
+            { "name": "Macbeth", "description": "Shakespeare's tragedy of Macbeth and Lady Macbeth: ambition, guilt, the witches and the supernatural, kingship, violence and masculinity." },
+            { "name": "Romeo and Juliet", "description": "Shakespeare's tragedy of the young lovers: love and hate, the Montague and Capulet feud, fate, family and conflict, with Mercutio, Tybalt, the Nurse and Friar Lawrence." },
+            { "name": "The Merchant of Venice", "description": "Shakespeare's play of Shylock, Antonio, Bassanio and Portia: prejudice, money and mercy, the bond and the trial, and love and loyalty." },
+            { "name": "Much Ado About Nothing", "description": "Shakespeare's comedy of Beatrice and Benedick, Hero and Claudio, and Don John's deception: love, honour, gender, gossip and trickery." },
+            { "name": "The Tempest", "description": "Shakespeare's play of Prospero, Miranda, Ariel and Caliban: power, colonisation, magic, forgiveness and freedom on the island." },
+            { "name": "Julius Caesar", "description": "Shakespeare's play of Caesar, Brutus, Cassius and Mark Antony: power, ambition, loyalty, persuasion and conspiracy in Rome." },
+            { "name": "Twelfth Night", "description": "Shakespeare's comedy of Viola, Orsino, Olivia and Malvolio: love, disguise, gender, folly and festivity." },
+            { "name": "Othello", "description": "Shakespeare's tragedy of Othello, Iago, Desdemona and Cassio: jealousy, manipulation, race, reputation and trust." },
+            { "name": "Henry V", "description": "Shakespeare's history play of King Henry, the war with France and Agincourt: leadership, war, honour and national identity." },
+            { "name": "A Christmas Carol", "description": "Dickens's novella of Scrooge and the ghosts: redemption, poverty, social responsibility, family and Christmas, with the Cratchits and Tiny Tim." },
+            { "name": "The Strange Case of Dr Jekyll and Mr Hyde", "description": "Stevenson's novella of Jekyll, Hyde, Utterson and Lanyon: the duality of human nature, Victorian respectability, science, violence and secrecy." },
+            { "name": "Great Expectations", "description": "Dickens's novel of Pip, Estella, Miss Havisham, Magwitch and Joe: ambition, class, guilt and self-improvement." },
+            { "name": "Jane Eyre", "description": "Charlotte Brontë's novel of Jane, Rochester and Thornfield: independence, love, class, religion and the position of women." },
+            { "name": "Frankenstein", "description": "Mary Shelley's novel of Victor Frankenstein and the creature: ambition, science, isolation, responsibility and revenge." },
+            { "name": "Pride and Prejudice", "description": "Jane Austen's novel of Elizabeth Bennet and Mr Darcy: marriage, class, reputation, pride and family." },
+            { "name": "The Sign of Four", "description": "Conan Doyle's Sherlock Holmes novel of Holmes, Watson, Mary Morstan and the Agra treasure: crime, deduction, empire and greed." },
+            { "name": "Silas Marner", "description": "George Eliot's novel of Silas, Eppie and Godfrey Cass: community, faith, money, isolation and redemption." },
+            { "name": "The War of the Worlds", "description": "H. G. Wells's novel of the Martian invasion: science, imperialism, survival and human nature." },
+            { "name": "An Inspector Calls", "description": "J. B. Priestley's play of the Birlings, Inspector Goole and Eva Smith: social responsibility, class, age, gender and guilt." },
+            { "name": "Blood Brothers", "description": "Willy Russell's play of Mickey and Eddie, Mrs Johnstone and Mrs Lyons: class, fate, superstition and friendship." },
+            { "name": "Animal Farm", "description": "Orwell's allegorical novella of Napoleon, Snowball, Squealer and Boxer: power, corruption, propaganda and revolution." },
+            { "name": "Lord of the Flies", "description": "Golding's novel of boys stranded on an island, with Ralph, Jack, Piggy and Simon: civilisation and savagery, power and fear." },
+            { "name": "Never Let Me Go", "description": "Ishiguro's novel of Kathy, Ruth and Tommy at Hailsham: clones, memory, identity, love and mortality." },
+            { "name": "Anita and Me", "description": "Meera Syal's novel of Meena and Anita in Tollington: identity, race, growing up, friendship and family." },
+            { "name": "DNA", "description": "Dennis Kelly's play of a teenage group covering up Adam's apparent death, with Phil, Leah and John Tate: peer pressure, responsibility and morality." },
+            { "name": "The History Boys", "description": "Alan Bennett's play of Hector, Irwin and the boys preparing for Oxford: education, history, truth and sexuality." },
+            { "name": "Leave Taking", "description": "Winsome Pinnock's play of Enid and her daughters: the Caribbean immigrant experience, identity, family and belonging." },
+            { "name": "The Woman in Black", "description": "Susan Hill's ghost story of Arthur Kipps at Eel Marsh House: fear, the supernatural, isolation and grief." },
+            { "name": "Journey's End", "description": "R. C. Sherriff's play set in the First World War trenches, with Stanhope, Raleigh and Osborne: war, heroism, fear and class." },
+            { "name": "Hobson's Choice", "description": "Harold Brighouse's comedy of Henry Hobson, Maggie and Willie Mossop: class, gender roles and independence." },
+            { "name": "Poetry: love and relationships", "description": "Comparing poems from an anthology's love and relationships cluster: romantic and family love, loss, longing and memory." },
+            { "name": "Poetry: power and conflict", "description": "Comparing poems from an anthology's power or conflict cluster: war, violence, power, the forces of nature, identity and memory." },
+            { "name": "Poetry: time, place and identity", "description": "Comparing poems from an anthology cluster about places, nature, time, youth and age, belonging and identity." },
+            { "name": "Unseen poetry", "description": "Analysing a poem not studied before, and comparing two unseen poems." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level English Language",
+      "modules": [
+        {
+          "name": "A Level English Language",
+          "topics": [
+            { "name": "Textual variation and representation", "description": "Analysing how texts vary with mode, genre, audience and purpose, and how they represent people, places, events and ideas." },
+            { "name": "Spoken language and conversation", "description": "Features of spontaneous speech, turn-taking, politeness, transcripts and conversation analysis." },
+            { "name": "Language and gender", "description": "Gendered language use, representations of gender, and theories of gender and talk." },
+            { "name": "Language and power", "description": "Power in talk and texts, political and institutional language, persuasion and instrumental and influential power." },
+            { "name": "Language and occupation", "description": "Workplace language, jargon, and language in professional and institutional settings." },
+            { "name": "Language and social groups", "description": "Sociolects and the language of age, class, ethnicity and social groups, and identity." },
+            { "name": "Accent and dialect", "description": "Regional variation in accent and dialect, Standard English and attitudes to non-standard varieties." },
+            { "name": "World Englishes", "description": "English as a global language, varieties of English around the world, and attitudes to them." },
+            { "name": "Language change", "description": "Changes in English over time, causes of change, standardisation, and prescriptive and descriptive attitudes to change." },
+            { "name": "Child language acquisition", "description": "How children acquire spoken language: phonology, lexis, grammar and pragmatics, and theories such as those of Skinner, Chomsky, Piaget and Bruner." },
+            { "name": "Child literacy", "description": "How children learn to read and write: stages of development, spelling, and the roles of parents and schools." },
+            { "name": "Language discourses", "description": "How texts represent debates and attitudes about language, and writing opinion articles about language issues." },
+            { "name": "Language and technology", "description": "Language in electronic and online communication, social media and digital texts." },
+            { "name": "Language and the media", "description": "Language in journalism, broadcasting and advertising, and media representation." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level English Literature",
+      "modules": [
+        {
+          "name": "A Level English Literature",
+          "topics": [
+            { "name": "Shakespeare: tragedy", "description": "Shakespeare's tragedies and Roman and history plays, such as Othello, King Lear, Hamlet, Macbeth, Antony and Cleopatra, Coriolanus, Richard II and Richard III: tragic heroes, power, fate and downfall." },
+            { "name": "Shakespeare: comedy and late plays", "description": "Shakespeare's comedies, problem plays and romances, such as Twelfth Night, A Midsummer Night's Dream, The Taming of the Shrew, Much Ado About Nothing, Measure for Measure, The Tempest and The Winter's Tale." },
+            { "name": "Drama before 1900", "description": "Drama other than Shakespeare before 1900, such as Doctor Faustus, The Duchess of Malfi, The Rover, She Stoops to Conquer, A Doll's House and The Importance of Being Earnest." },
+            { "name": "Modern drama", "description": "Drama since 1900, such as A Streetcar Named Desire, Death of a Salesman, Waiting for Godot, The Home Place, The Pitmen Painters, Top Girls and Translations." },
+            { "name": "Poetry before 1900", "description": "Poetry before 1900, such as Chaucer, Milton, Donne and the Metaphysical poets, the Romantics, Tennyson, Browning and Christina Rossetti." },
+            { "name": "Modern and contemporary poetry", "description": "Poetry since 1900, such as war poetry, Eliot, Plath, Hughes, Larkin, Heaney, Duffy and anthologies of contemporary poems." },
+            { "name": "The novel before 1900", "description": "Prose before 1900, such as Wuthering Heights, Jane Eyre, Frankenstein, Dracula, Tess of the D'Urbervilles, Great Expectations and Middlemarch." },
+            { "name": "The modern novel", "description": "Prose since 1900, such as The Great Gatsby, The Handmaid's Tale, Atonement, The Color Purple, Never Let Me Go and A Thousand Splendid Suns." },
+            { "name": "Unseen texts", "description": "Analysing unseen poetry or prose extracts, and comparing them with studied texts." },
+            { "name": "Love and relationships", "description": "Literature of love through the ages: desire, courtship, marriage, loss, jealousy and gender in poetry, prose and drama." },
+            { "name": "Crime writing", "description": "Crime and detective writing: crimes, detectives, guilt, justice and punishment, such as Atonement, Brighton Rock, Oliver Twist and crime poetry." },
+            { "name": "Political and social protest writing", "description": "Writing that challenges power and injustice, such as The Handmaid's Tale, Hard Times, The Kite Runner, Harvest and Blake's poetry." },
+            { "name": "The Gothic and the supernatural", "description": "Gothic and supernatural writing: horror, the uncanny, transgression and monstrosity, such as Dracula, Frankenstein, The Bloody Chamber and The Turn of the Screw." },
+            { "name": "Dystopia and science fiction", "description": "Dystopian and science fiction: totalitarian states, technology and humanity, such as Nineteen Eighty-Four, Brave New World and The Handmaid's Tale." },
+            { "name": "War writing", "description": "Literature of war and its aftermath, such as First World War poetry, Regeneration, Birdsong and Journey's End." },
+            { "name": "Women and gender", "description": "The presentation of women and gender in literature, and feminist readings of texts." },
+            { "name": "Childhood and growing up", "description": "Childhood, innocence and experience in literature, such as What Maisie Knew, The Go-Between and Atonement." },
+            { "name": "Colonisation and its aftermath", "description": "Literature of empire and post-colonial writing, such as Heart of Darkness, A Passage to India, The Lonely Londoners and Wide Sargasso Sea." },
+            { "name": "American literature", "description": "American literature, such as The Great Gatsby, Of Mice and Men, The Grapes of Wrath, Beloved and The Scarlet Letter." },
+            { "name": "Literary criticism and theory", "description": "Critical approaches: Marxist, feminist, post-colonial, eco-critical and psychoanalytic readings, and critical anthologies." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE History",
+      "modules": [
+        {
+          "name": "GCSE History",
+          "topics": [
+            { "name": "Medicine and public health", "description": "Ideas about the causes of disease, treatments, surgery, hospitals and public health in Britain from medieval times to the present (health and the people, medicine through time)." },
+            { "name": "Crime and punishment", "description": "Crimes, law enforcement and punishments in Britain from c1000 to the present, including Whitechapel in the 1880s." },
+            { "name": "Power and the people", "description": "Challenges to authority and the growth of rights in Britain: Magna Carta, the Peasants' Revolt, the Chartists, the suffragettes and workers' rights." },
+            { "name": "Migration, empire and the people", "description": "Migration to and from Britain and the British Empire, from c790 to the present." },
+            { "name": "Warfare and British society", "description": "How warfare, armies and the impact of war on British society changed from medieval times to the present." },
+            { "name": "Germany 1890–1945", "description": "Kaiser Wilhelm's Germany, the First World War, the Weimar Republic, Hitler's rise to power and life in Nazi Germany." },
+            { "name": "Russia 1894–1945", "description": "Tsar Nicholas II, the revolutions of 1917, Lenin and the civil war, and Stalin's dictatorship, collectivisation and purges." },
+            { "name": "America 1840–1895", "description": "The expansion of America and the American West: Plains Indians, settlers, the Civil War and Reconstruction." },
+            { "name": "America 1920–1973", "description": "The boom and the Depression, the New Deal, post-war America, the civil rights movement, and opportunity and inequality." },
+            { "name": "The First World War and its causes", "description": "Conflict and tension 1894–1918: alliances, the causes of the First World War, the Western Front and the end of the war." },
+            { "name": "The inter-war years 1918–1939", "description": "The peace treaties, the League of Nations, Hitler's foreign policy, appeasement and the causes of the Second World War." },
+            { "name": "The Cold War", "description": "Superpower relations 1941–1991: the origins of the Cold War, Berlin, the Cuban Missile Crisis, détente and the end of the Cold War." },
+            { "name": "Conflict in Asia 1950–1975", "description": "The Korean War and the Vietnam War." },
+            { "name": "Conflict in the Middle East", "description": "The Arab–Israeli conflict, the Gulf wars and the war in Afghanistan." },
+            { "name": "Anglo-Saxon and Norman England", "description": "England before and after 1066: William I, the conquest, castles, the Domesday Book, the Church and Norman control." },
+            { "name": "Medieval England", "description": "Kingship, government, the Church and society in medieval England, such as the reigns of Richard I and John, or Edward I." },
+            { "name": "Tudor England", "description": "Henry VIII and his ministers, and Elizabethan England: government, religion, the Armada, exploration and society." },
+            { "name": "Restoration England", "description": "Charles II, the Restoration settlement, religion, the plague and the Great Fire, and society 1660–1685." },
+            { "name": "The historic environment", "description": "A study of a historic site in its historical context, such as a castle, a battlefield or a town." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level History",
+      "modules": [
+        {
+          "name": "A Level History",
+          "topics": [
+            { "name": "The Crusades", "description": "The age of the Crusades and the Crusader states, c1071–1204." },
+            { "name": "Medieval England", "description": "The Norman conquest and the Angevin kings Henry II, Richard I and John: royal authority, the Church and Magna Carta, c1066–1216." },
+            { "name": "The Wars of the Roses", "description": "Lancastrians and Yorkists, Henry VI, Edward IV, Richard III and Henry VII, c1399–1509." },
+            { "name": "The Tudors", "description": "Henry VII, Henry VIII, Edward VI, Mary I and Elizabeth I: government, the Reformation, rebellion and disorder, and foreign policy, 1485–1603." },
+            { "name": "The Stuarts and the English Revolution", "description": "James I and Charles I, the civil wars, the regicide, the Commonwealth and Protectorate, the Restoration and the Glorious Revolution, 1603–1702." },
+            { "name": "The Reformation in Europe", "description": "Luther, Calvin and the Reformation, the Catholic Reformation, and the wars of religion in Europe, c1500–1648." },
+            { "name": "Spain's Golden Age", "description": "Ferdinand and Isabella, Charles I (Charles V) and Philip II: the Inquisition, revolts, the conquest of the New World, and Spanish power, 1474–1598." },
+            { "name": "Absolutism in early modern Europe", "description": "Louis XIV's France, Peter the Great's Russia, and absolutism and warfare in Europe, c1643–1725." },
+            { "name": "The American Revolution", "description": "The thirteen colonies, the War of Independence and the birth of the USA, 1760–1801." },
+            { "name": "The French Revolution and Napoleon", "description": "The Ancien Régime and its crisis, the Revolution, the Terror, the Directory, and Napoleon's rule and empire, 1774–1815." },
+            { "name": "Britain: reform and protest 1780–1928", "description": "Parliamentary reform, Chartism, trade unions, the extension of the franchise and women's suffrage." },
+            { "name": "The British Empire", "description": "Gaining and losing an empire, the slave trade and abolition, India, Africa, and decolonisation, 1763–1997." },
+            { "name": "Ireland and the Union", "description": "The Act of Union, Catholic emancipation, the Famine, Home Rule and independence, c1774–1923." },
+            { "name": "German nationalism and unification 1789–1919", "description": "German nationalism, the 1848 revolutions, Bismarck and unification, and the Kaiserreich under Wilhelm II." },
+            { "name": "Weimar and Nazi Germany", "description": "The Weimar Republic, the rise of Hitler, the Nazi dictatorship and society, the Holocaust and the war, 1918–1945." },
+            { "name": "Russia under the Tsars", "description": "Alexander II, Alexander III and Nicholas II, reform and repression, and the revolutions of 1905 and 1917." },
+            { "name": "The Soviet Union", "description": "Lenin, Stalin, Khrushchev and Brezhnev, the communist state and economy, and the fall of the USSR, 1917–1991." },
+            { "name": "Italy and fascism", "description": "Liberal Italy, the First World War, Mussolini's rise and the fascist state, 1896–1945." },
+            { "name": "The USA: civil war and reconstruction", "description": "Sectional divisions over slavery and states' rights, the Civil War, Lincoln and Reconstruction, c1845–1877." },
+            { "name": "The USA in the twentieth century", "description": "Boom, Depression and the New Deal, the USA as a world power, and the American Dream, 1917–1980." },
+            { "name": "Civil rights in the USA", "description": "The rights of African Americans, Native Americans, women and other groups, from Reconstruction to the civil rights movement, c1850–2009." },
+            { "name": "The world wars and international relations", "description": "The causes, course and consequences of the First and Second World Wars, and international relations, c1890–1945." },
+            { "name": "The Cold War", "description": "The origins of the Cold War, superpower rivalry, Berlin, Korea, Cuba and Vietnam, détente and the end of the Cold War, 1945–1991." },
+            { "name": "China in the twentieth century", "description": "Nationalists and Communists, Mao's China, the Great Leap Forward and the Cultural Revolution, and reform under Deng, 1911–1997." },
+            { "name": "Britain 1900–1951", "description": "The Liberal reforms, the world wars, the inter-war years, Labour and the welfare state." },
+            { "name": "Britain since 1951", "description": "The post-war consensus, social change, Thatcherism and New Labour, 1951–2007." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Geography",
+      "modules": [
+        {
+          "name": "Physical geography",
+          "topics": [
+            { "name": "Tectonic hazards", "description": "Earthquakes and volcanoes, plate margins, their effects and responses in richer and poorer countries, and reducing the risk." },
+            { "name": "Weather hazards and climate change", "description": "Global atmospheric circulation, tropical storms, extreme weather and drought in the UK, and the causes, effects and management of climate change." },
+            { "name": "Ecosystems and tropical rainforests", "description": "Ecosystem components and nutrient cycling, global biomes, tropical rainforest adaptations, deforestation and sustainable management." },
+            { "name": "Hot deserts and cold environments", "description": "Hot desert and polar or tundra environments, adaptations, opportunities and challenges for development, and desertification." },
+            { "name": "UK landscapes", "description": "The UK's upland and lowland landscapes, rock types such as igneous, sedimentary and metamorphic, geology and weathering." },
+            { "name": "Coastal landscapes", "description": "Coastal erosion, transportation and deposition, landforms such as cliffs, arches, stacks, spits and bars, and coastal management." },
+            { "name": "River landscapes", "description": "River processes and the long profile, landforms such as waterfalls, meanders and floodplains, flood hydrographs, flooding and flood management." },
+            { "name": "Glaciated landscapes", "description": "Glacial erosion and deposition, landforms such as corries, arêtes, U-shaped valleys and drumlins, and land use in glaciated uplands." }
+          ]
+        },
+        {
+          "name": "Human geography",
+          "topics": [
+            { "name": "Urban issues and challenges", "description": "Urbanisation and megacities, opportunities and challenges in cities in richer and poorer countries, regeneration and sustainable urban living." },
+            { "name": "Development and the changing economic world", "description": "Measuring development, the development gap and ways to reduce it, aid, trade and tourism, economic development in an emerging economy, and the changing UK economy." },
+            { "name": "Resource management", "description": "Food, water and energy supply and demand in the world and the UK, resource insecurity, and sustainable resource use." },
+            { "name": "Population and migration", "description": "Population growth and structure, the demographic transition model, and the causes and impacts of migration." }
+          ]
+        },
+        {
+          "name": "Geographical skills and fieldwork",
+          "topics": [
+            { "name": "Fieldwork", "description": "Planning a physical or human geography enquiry, collecting, presenting and analysing data, and evaluating its conclusions." },
+            { "name": "Issue evaluation", "description": "Using a pre-release resource booklet to analyse a geographical issue and justify a decision about a proposal." },
+            { "name": "Geographical skills", "description": "Ordnance Survey maps and grid references, graphs and charts, statistics, photographs, and interpreting data." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Geography",
+      "modules": [
+        {
+          "name": "Physical geography",
+          "topics": [
+            { "name": "Water cycle and water insecurity", "description": "The hydrological cycle and drainage basins, water budgets, storm hydrographs, drought, flooding and water insecurity." },
+            { "name": "Carbon cycle and climate change", "description": "Carbon stores and fluxes, human impacts on the carbon cycle, energy security, and links with climate change and its management." },
+            { "name": "Hazards", "description": "Plate tectonics, earthquakes, volcanoes and tsunamis, storms and wildfires, hazard profiles, vulnerability and hazard management." },
+            { "name": "Coastal systems and landscapes", "description": "Coastal processes, sediment cells, landforms of erosion and deposition, sea level change, and coastal risk and management." },
+            { "name": "Glacial systems and landscapes", "description": "Glacier mass balance, glacial processes and landforms, periglacial features, and human use of fragile cold environments." },
+            { "name": "Hot desert systems and landscapes", "description": "Arid environments, aeolian and fluvial processes, desert landforms, and desertification." },
+            { "name": "Ecosystems under stress", "description": "Biomes, ecological succession, biodiversity, and ecosystems such as tropical rainforests and coral reefs under human pressure." }
+          ]
+        },
+        {
+          "name": "Human geography",
+          "topics": [
+            { "name": "Globalisation and global systems", "description": "Global flows of capital, labour, goods and information, transnational corporations, trade, global governance, and the global commons." },
+            { "name": "Changing places", "description": "Place meanings and identities, insider and outsider perspectives, and regeneration, rebranding and diverse places." },
+            { "name": "Contemporary urban environments", "description": "Urbanisation, urban form, social and economic issues in cities, urban climate, drainage, waste and sustainable cities." },
+            { "name": "Population and the environment", "description": "Population change, food and health, the demographic transition, international migration and population futures." },
+            { "name": "Resource security", "description": "Energy, water and mineral resources, their supply and demand, geopolitics and resource management." },
+            { "name": "Superpowers", "description": "Superpower status, hard and soft power, emerging powers, and global influence and spheres of influence." },
+            { "name": "Development, health and human rights", "description": "Global development, health and human rights, interventions, migration, identity and sovereignty." }
+          ]
+        },
+        {
+          "name": "Geographical skills and fieldwork",
+          "topics": [
+            { "name": "Fieldwork and the independent investigation", "description": "Planning, data collection, analysis and evaluation for fieldwork and the non-examined assessment." },
+            { "name": "Geographical skills", "description": "Statistical techniques such as Spearman's rank and chi-squared, maps, graphs and interpreting data." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Psychology",
+      "modules": [
+        {
+          "name": "GCSE Psychology",
+          "topics": [
+            { "name": "Memory", "description": "Types of memory, the multi-store model, the theory of reconstructive memory, factors affecting memory such as interference and context, and the serial position effect." },
+            { "name": "Perception", "description": "Sensation and perception, visual cues and illusions, Gibson's direct and Gregory's constructivist theories, and how culture, motivation, emotion and expectation affect perception." },
+            { "name": "Development and learning", "description": "Early brain development, Piaget's stage theory, education and intelligence, Dweck's mindset theory, learning styles and the effects of praise." },
+            { "name": "Research methods", "description": "Hypotheses and variables, experimental designs, sampling, ethics, interviews, questionnaires, observations, case studies, correlations and handling data." },
+            { "name": "Social influence", "description": "Conformity, obedience, prosocial behaviour and bystander intervention, and crowd and collective behaviour." },
+            { "name": "Language, thought and communication", "description": "The relationship between language and thought, human and animal communication, and non-verbal communication." },
+            { "name": "Brain and neuropsychology", "description": "The structure and function of the nervous system, neurons and synapses, localisation of function in the brain, and cognitive neuroscience." },
+            { "name": "Psychological problems", "description": "Mental health, depression and addiction: their characteristics, explanations and treatments." },
+            { "name": "Criminal psychology", "description": "Explanations of criminal behaviour, and the effects of punishment and rehabilitation." },
+            { "name": "Sleep and dreaming", "description": "The functions and features of sleep, sleep disorders, and theories of dreaming." },
+            { "name": "The self", "description": "Self-concept, identity, personality and free will." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Psychology",
+      "modules": [
+        {
+          "name": "A Level Psychology",
+          "topics": [
+            { "name": "Social influence", "description": "Conformity, obedience, resistance to social influence, minority influence and social change, prejudice and social identity." },
+            { "name": "Memory", "description": "The multi-store and working memory models, types of long-term memory, forgetting, eyewitness testimony and the cognitive interview." },
+            { "name": "Attachment", "description": "Caregiver–infant interactions, stages of attachment, animal studies, learning and Bowlby's theories, the Strange Situation, cultural variations, maternal deprivation and institutionalisation." },
+            { "name": "Psychopathology", "description": "Definitions of abnormality, and the characteristics, explanations and treatments of phobias, depression and OCD." },
+            { "name": "Approaches in psychology", "description": "The origins of psychology, behaviourism and classical and operant conditioning, social learning theory, and the cognitive, biological, psychodynamic and humanistic approaches." },
+            { "name": "Biopsychology", "description": "The nervous system, neurons and synaptic transmission, the endocrine system, fight or flight, localisation and lateralisation, plasticity, ways of studying the brain, and biological rhythms." },
+            { "name": "Research methods", "description": "Experiments and experimental designs, observations, self-report, correlations, case studies, content analysis, sampling, reliability, validity, ethics and peer review." },
+            { "name": "Data analysis and statistics", "description": "Quantitative and qualitative data, descriptive statistics and graphs, levels of measurement, standard deviation, and inferential tests such as the sign, Wilcoxon, Mann–Whitney, chi-squared and Spearman's tests." },
+            { "name": "Issues and debates", "description": "Gender and culture bias, free will and determinism, nature and nurture, holism and reductionism, idiographic and nomothetic approaches, and ethical implications of research." },
+            { "name": "Relationships", "description": "Evolutionary explanations of partner preference, attraction, theories of romantic relationships, virtual and parasocial relationships." },
+            { "name": "Gender", "description": "Sex and gender, androgyny, biological, cognitive, psychodynamic and social learning explanations of gender development, and atypical gender identity." },
+            { "name": "Cognition and development", "description": "Piaget's and Vygotsky's theories, Baillargeon on infant abilities, moral development, the development of social cognition and theory of mind." },
+            { "name": "Child psychology", "description": "Intelligence, brain and perceptual development, cognitive development and education, and the effects of advertising on children." },
+            { "name": "Schizophrenia", "description": "Classification and diagnosis of schizophrenia, biological and psychological explanations, drug therapy, CBT, family therapy and token economies." },
+            { "name": "Eating behaviour", "description": "Explanations of food preferences, the control of eating, and explanations of anorexia nervosa and obesity." },
+            { "name": "Stress", "description": "The physiology of stress, stress and illness, sources and measurement of stress, individual differences, and managing stress." },
+            { "name": "Aggression", "description": "Neural, hormonal and genetic factors, ethological and evolutionary explanations, social psychological explanations, institutional aggression and media influences." },
+            { "name": "Forensic psychology", "description": "Offender profiling, biological and psychological explanations of offending, and dealing with offending behaviour." },
+            { "name": "Addiction", "description": "Describing addiction, risk factors, explanations of nicotine and gambling addiction, and ways of reducing addiction." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Sociology",
+      "modules": [
+        {
+          "name": "GCSE Sociology",
+          "topics": [
+            { "name": "Families", "description": "Family types and functions, conjugal roles, changing patterns of marriage, divorce and family life, and functionalist, Marxist and feminist views of the family." },
+            { "name": "Education", "description": "The functions of education, types of school, processes within schools such as streaming and labelling, and differences in achievement by class, gender and ethnicity." },
+            { "name": "Crime and deviance", "description": "The social construction of crime, social control, explanations of crime and deviance, and patterns of crime by class, gender, ethnicity and age." },
+            { "name": "Social stratification", "description": "Social class, wealth, income and poverty, life chances, power and authority, and inequality by gender, ethnicity and age." },
+            { "name": "Research methods", "description": "Research design, sampling, questionnaires, interviews, observations, official statistics and documents, and practical and ethical issues in research." },
+            { "name": "Key concepts and theories", "description": "Culture, identity, socialisation, norms, values and social control, and functionalist, Marxist, feminist and interactionist approaches." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Sociology",
+      "modules": [
+        {
+          "name": "A Level Sociology",
+          "topics": [
+            { "name": "Education", "description": "The role and functions of education, differential achievement by class, gender and ethnicity, relationships and processes in schools, and education policy such as marketisation." },
+            { "name": "Families and households", "description": "Family diversity and change, couples and the domestic division of labour, childhood, demographic trends, and theories of the family and social policy." },
+            { "name": "Crime and deviance", "description": "Theories of crime and deviance, class, gender, ethnicity and crime, globalisation, green and state crime, the media and crime, and surveillance, crime control and punishment." },
+            { "name": "Beliefs in society", "description": "Ideology, science and religion, religion and social change, religious organisations, secularisation and globalisation." },
+            { "name": "The media", "description": "New media, ownership and control, the selection and presentation of news, media representations, and the effects of the media on audiences." },
+            { "name": "Global development", "description": "Theories of development, globalisation, aid, trade and transnational corporations, industrialisation and urbanisation, and health, education and gender in development." },
+            { "name": "Health", "description": "The social construction of health and illness, the unequal distribution of health, mental illness, and the role of health professionals." },
+            { "name": "Work, poverty and welfare", "description": "The nature and distribution of poverty, explanations of poverty, welfare provision, and the organisation and experience of work." },
+            { "name": "Culture and identity", "description": "Culture and socialisation, and identity by class, gender, ethnicity, sexuality, age, disability and nationality, leisure and consumption." },
+            { "name": "Stratification and differentiation", "description": "Theories of stratification, life chances by class, gender and ethnicity, social mobility, and power and inequality." },
+            { "name": "Research methods", "description": "Quantitative and qualitative methods, their practical, ethical and theoretical issues, and applying methods to research in education." },
+            { "name": "Sociological theory", "description": "Consensus, conflict and interactionist theories, modernity and postmodernity, sociology as a science, and sociology and social policy." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Business",
+      "modules": [
+        {
+          "name": "GCSE Business",
+          "topics": [
+            { "name": "Enterprise and business ownership", "description": "Entrepreneurs and enterprise, business aims and objectives, sole traders, partnerships and limited companies, franchising, and stakeholders." },
+            { "name": "Business location and planning", "description": "Factors affecting a business's location, business plans, and spotting and testing a business opportunity." },
+            { "name": "Business growth", "description": "Organic and external growth, mergers and takeovers, economies of scale, and sources of finance for growth." },
+            { "name": "External influences on business", "description": "Technology, ethics and the environment, economic factors such as interest rates, exchange rates and unemployment, legislation, globalisation and competition." },
+            { "name": "Operations", "description": "Production methods, efficiency, quality, procurement and supply chains, stock control, and customer service." },
+            { "name": "Human resources", "description": "Organisational structures, recruitment and selection, training, motivation, ways of working and employment law." },
+            { "name": "Marketing", "description": "Market research, market segmentation, the marketing mix of product, price, promotion and place, the product life cycle and branding." },
+            { "name": "Finance", "description": "Sources of finance, revenue, costs and profit, break-even, cash flow forecasts, income statements, balance sheets and financial ratios." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Business",
+      "modules": [
+        {
+          "name": "A Level Business",
+          "topics": [
+            { "name": "What is business?", "description": "Business objectives and mission, forms of business and ownership, shareholders and stakeholders, and the external environment." },
+            { "name": "Management, leadership and decision-making", "description": "Management and leadership styles, such as Blake Mouton's grid, scientific and intuitive decision-making, and stakeholder needs." },
+            { "name": "Marketing", "description": "Marketing objectives, market research, segmentation, targeting and positioning, price and income elasticity, the marketing mix, and portfolio analysis such as the Boston matrix." },
+            { "name": "Operations management", "description": "Operational objectives, capacity utilisation, efficiency and productivity, lean production and kaizen, quality management, inventory and supply chains." },
+            { "name": "Finance and accounting", "description": "Financial objectives, budgets and variances, cash flow, profit, break-even, sources of finance, and income statements and balance sheets." },
+            { "name": "Human resource management", "description": "Human resource objectives, workforce planning, organisational design, motivation theories, employer–employee relations, recruitment, training and labour productivity." },
+            { "name": "Financial ratio analysis", "description": "Profitability, liquidity, gearing and efficiency ratios, and assessing a business's financial performance." },
+            { "name": "Strategic analysis", "description": "SWOT and PESTLE analysis, Porter's five forces, and analysing a business's internal position and external environment." },
+            { "name": "Strategic direction and competitive advantage", "description": "Ansoff's matrix, Porter's generic strategies, Bowman's strategic clock, innovation, and choosing markets and products." },
+            { "name": "Growth, change and risk", "description": "Organic and external growth, mergers and takeovers, economies and diseconomies of scale, managing change and organisational culture, and contingency planning and risk." },
+            { "name": "Global business", "description": "Globalisation, emerging economies, international trade, multinational corporations, and entering and marketing in global markets." },
+            { "name": "Investment appraisal and decision tools", "description": "Payback, average rate of return and net present value, sales forecasting, critical path analysis, and decision trees." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Economics",
+      "modules": [
+        {
+          "name": "Microeconomics",
+          "topics": [
+            { "name": "The economic problem", "description": "Scarcity, choice and opportunity cost, factors of production, economic agents, and specialisation and the division of labour." },
+            { "name": "Demand, supply and markets", "description": "Demand and supply curves, price determination and equilibrium, price elasticity of demand and supply, and how markets allocate resources." },
+            { "name": "Production, costs and revenue", "description": "Costs, revenue and profit, productivity, and economies and diseconomies of scale." },
+            { "name": "Competition and market structures", "description": "Competitive and concentrated markets, monopoly and oligopoly, and their effects on consumers and firms." },
+            { "name": "The labour market", "description": "The demand for and supply of labour, wage determination, trade unions and the national minimum wage." },
+            { "name": "Market failure", "description": "Externalities, public and merit goods, information failure, and government intervention through taxes, subsidies and regulation." }
+          ]
+        },
+        {
+          "name": "Macroeconomics",
+          "topics": [
+            { "name": "Economic growth", "description": "Measuring growth with GDP, the causes, costs and benefits of growth, and the economic cycle." },
+            { "name": "Unemployment and inflation", "description": "Types and causes of unemployment, measuring inflation with the CPI, and their effects." },
+            { "name": "Government policy", "description": "Fiscal, monetary and supply-side policies, taxation and government spending, and government objectives." },
+            { "name": "Income distribution and poverty", "description": "The distribution of income and wealth, poverty, and redistribution." },
+            { "name": "International trade and globalisation", "description": "Trade and specialisation, exchange rates, the balance of payments and globalisation." },
+            { "name": "Money and financial markets", "description": "The role of money, financial markets and institutions, interest rates, saving and borrowing." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Economics",
+      "modules": [
+        {
+          "name": "Microeconomics",
+          "topics": [
+            { "name": "The economic problem", "description": "Scarcity, choice and opportunity cost, production possibility frontiers, specialisation and the division of labour, and positive and normative statements." },
+            { "name": "Demand, supply and markets", "description": "Demand and supply, price determination, price, income and cross elasticities, consumer and producer surplus, and the price mechanism." },
+            { "name": "Behavioural economics", "description": "Rational choice and utility, bounded rationality, biases and heuristics, nudges and choice architecture." },
+            { "name": "Production, costs and revenue", "description": "Production and productivity, short- and long-run costs, economies and diseconomies of scale, revenue and profit." },
+            { "name": "Market structures", "description": "Perfect competition, monopolistic competition, oligopoly and game theory, monopoly, price discrimination and contestable markets." },
+            { "name": "Business objectives and growth", "description": "Profit maximisation and other objectives, the growth of firms, mergers and integration, and the divorce of ownership and control." },
+            { "name": "The labour market", "description": "The demand for and supply of labour, wage determination, monopsony, trade unions, the national minimum wage and discrimination." },
+            { "name": "Market failure", "description": "Externalities, merit and demerit goods, public goods, information gaps, and the immobility of factors." },
+            { "name": "Government intervention", "description": "Indirect taxes, subsidies, price controls, regulation, state provision, tradable pollution permits, competition policy and government failure." },
+            { "name": "Income and wealth inequality", "description": "The distribution of income and wealth, poverty, the Lorenz curve and Gini coefficient, and policies to redistribute income." }
+          ]
+        },
+        {
+          "name": "Macroeconomics",
+          "topics": [
+            { "name": "Measuring economic performance", "description": "Real and nominal GDP, index numbers, national income, well-being and other macroeconomic indicators." },
+            { "name": "Aggregate demand and aggregate supply", "description": "The components of aggregate demand, short- and long-run aggregate supply, the circular flow of income, the multiplier, and macroeconomic equilibrium." },
+            { "name": "Economic growth and the economic cycle", "description": "Causes of economic growth, output gaps, the business cycle, and the costs and benefits of growth." },
+            { "name": "Unemployment", "description": "Types and causes of unemployment, measuring unemployment, and the Phillips curve." },
+            { "name": "Inflation and deflation", "description": "Causes and effects of inflation and deflation, measuring inflation with the CPI, and its relationship with unemployment." },
+            { "name": "Monetary policy and the financial sector", "description": "Interest rates, the central bank, quantitative easing, money and commercial banks, financial regulation and financial crises." },
+            { "name": "Fiscal policy and public finances", "description": "Government spending and taxation, budget deficits and national debt, and automatic stabilisers." },
+            { "name": "Supply-side policies", "description": "Market-based and interventionist supply-side policies to raise productivity and competitiveness." },
+            { "name": "International trade and globalisation", "description": "Comparative advantage, terms of trade, protectionism, trading blocs, the WTO, and globalisation." },
+            { "name": "Balance of payments and exchange rates", "description": "The current account, exchange rate systems, depreciation and appreciation, and the Marshall–Lerner condition." },
+            { "name": "Development economics", "description": "Measuring development, barriers to growth and development, aid and trade, and strategies for developing economies." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Religious Studies",
+      "modules": [
+        {
+          "name": "Religions: beliefs and practices",
+          "topics": [
+            { "name": "Buddhism: beliefs and teachings", "description": "The Buddha's life, the Dhamma, the Four Noble Truths, the three marks of existence, enlightenment and nibbana, anatta, sunyata and Buddha-nature." },
+            { "name": "Buddhism: practices", "description": "Meditation, worship and devotion, temples and shrines, festivals such as Wesak, the Five Precepts, karma and the six perfections." },
+            { "name": "Christianity: beliefs and teachings", "description": "The nature of God and the Trinity, creation, the afterlife, the incarnation, crucifixion, resurrection and ascension of Jesus, sin and salvation, including Catholic teachings." },
+            { "name": "Christianity: practices", "description": "Worship and prayer, sacraments such as baptism and the Eucharist, pilgrimage, festivals, the Church in the community, mission and evangelism." },
+            { "name": "Islam: beliefs and teachings", "description": "Tawhid and the nature of Allah, prophethood, angels, the holy books, predestination, life after death, and Sunni and Shi'a beliefs." },
+            { "name": "Islam: practices", "description": "The Five Pillars, salah, sawm, zakah and hajj, jihad, and festivals such as Id-ul-Fitr and Id-ul-Adha." },
+            { "name": "Judaism: beliefs and teachings", "description": "The nature of God, the covenants with Abraham and Moses, the Messiah, the Shekhinah, life after death, and the mitzvot." },
+            { "name": "Judaism: practices", "description": "Worship in the synagogue and the home, the Torah, Shabbat, rituals such as Brit Milah and Bar Mitzvah, festivals and dietary laws." },
+            { "name": "Hinduism: beliefs and teachings", "description": "Brahman and the Trimurti, atman, karma, samsara and moksha, dharma and the varnas." },
+            { "name": "Hinduism: practices", "description": "Puja and worship in the mandir and the home, pilgrimage, festivals such as Diwali and Holi, and samskaras." },
+            { "name": "Sikhism: beliefs and teachings", "description": "The nature of God, the Gurus, the Guru Granth Sahib, mukti, sewa, equality and the Khalsa." },
+            { "name": "Sikhism: practices", "description": "Worship in the gurdwara, the langar, the five Ks, festivals, ceremonies and sewa." }
+          ]
+        },
+        {
+          "name": "Thematic studies",
+          "topics": [
+            { "name": "Relationships and families", "description": "Sex, marriage and cohabitation, divorce and remarriage, families, contraception, gender equality, and religious teachings about them." },
+            { "name": "Religion and life", "description": "The origins of the universe and of life, the value of the world, the environment, the use of animals, abortion, euthanasia, and death and the afterlife." },
+            { "name": "The existence of God and revelation", "description": "The design and first cause arguments, miracles, evil and suffering, and special and general revelation." },
+            { "name": "Religion, peace and conflict", "description": "Peace, justice, forgiveness and reconciliation, violence and terrorism, reasons for war, holy war and just war, weapons of mass destruction, and pacifism." },
+            { "name": "Religion, crime and punishment", "description": "Reasons for crime, the aims of punishment, forgiveness, the treatment of criminals, and the death penalty." },
+            { "name": "Religion, human rights and social justice", "description": "Human rights, prejudice and discrimination, religious freedom, wealth, poverty and exploitation." },
+            { "name": "St Mark's Gospel", "description": "The life of Jesus in Mark's Gospel: its key events, teachings, parables and miracles, and their meaning." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Religious Studies",
+      "modules": [
+        {
+          "name": "Philosophy of religion",
+          "topics": [
+            { "name": "Arguments for the existence of God", "description": "The design, cosmological and ontological arguments and their critics, such as Paley, Aquinas, Anselm, Descartes, Hume and Kant." },
+            { "name": "Evil and suffering", "description": "The logical and evidential problems of evil, and the theodicies of Augustine, Irenaeus, Hick and process theology." },
+            { "name": "Religious experience", "description": "Types of religious experience, mystical and conversion experiences, and whether experience is evidence for God." },
+            { "name": "Religious language", "description": "Verification and falsification, analogy, symbol, myth and language games, from Ayer, Flew, Hare, Aquinas and Wittgenstein." },
+            { "name": "Miracles", "description": "Definitions of miracles and the challenges of Hume and Wiles." },
+            { "name": "Self, death and the afterlife", "description": "Body and soul, dualism and materialism, resurrection, reincarnation and rebirth." },
+            { "name": "The nature of God", "description": "Omnipotence, omniscience, omnibenevolence, eternity and divine freedom." },
+            { "name": "Ancient philosophical influences", "description": "Plato's forms and the cave, and Aristotle's four causes and the prime mover." }
+          ]
+        },
+        {
+          "name": "Religion and ethics",
+          "topics": [
+            { "name": "Normative ethical theories", "description": "Natural moral law, situation ethics, virtue ethics, utilitarianism (Bentham and Mill) and Kantian ethics, applied to moral decisions." },
+            { "name": "Meta-ethics", "description": "Naturalism, intuitionism and emotivism, and the meaning of ethical language." },
+            { "name": "Issues of life and death", "description": "Abortion, euthanasia, capital punishment, embryo research, and the sanctity and quality of life." },
+            { "name": "Issues of animal life and death", "description": "Using animals for food and in experiments, intensive farming and blood sports, and the moral status of animals." },
+            { "name": "Free will and moral responsibility", "description": "Determinism, libertarianism and compatibilism, predestination, and moral responsibility." },
+            { "name": "Conscience", "description": "Accounts of conscience from Aquinas, Freud, Butler and Fromm." },
+            { "name": "Sexual ethics", "description": "Premarital, extramarital and same-sex relationships, and religious and secular approaches to them." },
+            { "name": "Business ethics", "description": "Corporate social responsibility, whistle-blowing, good ethics as good business, and globalisation." }
+          ]
+        },
+        {
+          "name": "Study of religion",
+          "topics": [
+            { "name": "Buddhism", "description": "Buddhist teachings and practice: the Pali Canon, the Buddha, the Dhamma, ahimsa, rebirth, meditation, the sangha, and Buddhist responses to modern issues." },
+            { "name": "Christianity", "description": "Christian teachings and practice: the Bible, the Trinity, Jesus, salvation, the Church, and Christian responses to modern issues." },
+            { "name": "Hinduism", "description": "Hindu teachings and practice: the Vedas and the Bhagavad Gita, Brahman, atman, karma and moksha, dharma, and Hindu responses to modern issues." },
+            { "name": "Islam", "description": "Islamic teachings and practice: the Qur'an and hadith, tawhid, the Prophet, sharia, the Five Pillars, and Muslim responses to modern issues." },
+            { "name": "Judaism", "description": "Jewish teachings and practice: the Torah and Talmud, the covenant, halakhah, the synagogue, and Jewish responses to modern issues." },
+            { "name": "Sikhism", "description": "Sikh teachings and practice: the Guru Granth Sahib, the Gurus, the Khalsa, sewa and equality, and Sikh responses to modern issues." },
+            { "name": "Sources of wisdom and authority", "description": "Sacred texts and religious authority, and their interpretation and significance." },
+            { "name": "Religion, gender and sexuality", "description": "Gender roles, feminist theology, and religious views on sexuality, celibacy and marriage." },
+            { "name": "Religion and science", "description": "Creation and evolution, cosmology, and the relationship between religion and science." },
+            { "name": "Religion, secularisation and pluralism", "description": "Secularisation, the challenge of secular and materialistic values, religious pluralism and inter-faith dialogue." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Computer Science",
+      "modules": [
+        {
+          "name": "GCSE Computer Science",
+          "topics": [
+            { "name": "Algorithms", "description": "Decomposition and abstraction, pseudo-code and flowcharts, searching with linear and binary search, sorting with bubble, merge and insertion sorts, and trace tables." },
+            { "name": "Programming", "description": "Variables and data types, selection and iteration, arrays and records, subroutines, string handling, file handling and random numbers." },
+            { "name": "Robust programs and testing", "description": "Validation and authentication, defensive design, test data and testing, and syntax and logic errors." },
+            { "name": "Boolean logic", "description": "The logic gates AND, OR, NOT and XOR, truth tables and logic circuits." },
+            { "name": "Data representation", "description": "Binary, denary and hexadecimal, binary addition and shifts, units of storage, character sets such as ASCII and Unicode, images, sound and compression." },
+            { "name": "Computer systems and architecture", "description": "The CPU and the fetch–execute cycle, von Neumann architecture, registers, clock speed, cores and cache, and embedded systems." },
+            { "name": "Memory and storage", "description": "RAM, ROM and virtual memory, and magnetic, optical and solid-state secondary storage." },
+            { "name": "Software and languages", "description": "Operating systems and utility software, high- and low-level languages, compilers, interpreters and assemblers, and IDEs." },
+            { "name": "Networks", "description": "LANs and WANs, network topologies, protocols and layers, network hardware, the internet, and wired and wireless connections." },
+            { "name": "Cyber security", "description": "Threats such as malware, phishing, social engineering, brute-force attacks and SQL injection, and methods of protecting networks." },
+            { "name": "Databases and SQL", "description": "Relational databases, tables, records, fields and keys, and SQL queries to select, insert, update and delete data." },
+            { "name": "Ethical, legal and environmental impacts", "description": "Ethical, legal, cultural, privacy and environmental issues of digital technology, and laws such as the Data Protection Act and the Computer Misuse Act." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Computer Science",
+      "modules": [
+        {
+          "name": "A Level Computer Science",
+          "topics": [
+            { "name": "Programming", "description": "Data types, control structures, subroutines and parameters, recursion, exception handling, and object-oriented programming with classes, inheritance and polymorphism." },
+            { "name": "Data structures", "description": "Arrays, records, lists, stacks, queues, trees, graphs, hash tables and dictionaries." },
+            { "name": "Algorithms", "description": "Searching and sorting algorithms, graph and tree traversal, Dijkstra's and A* algorithms, and Big O complexity." },
+            { "name": "Theory of computation", "description": "Abstraction and computational thinking, finite state machines, regular expressions, BNF, Turing machines, and the limits of computation." },
+            { "name": "Data representation", "description": "Number systems, signed and floating-point binary, two's complement, character encoding, images, sound, compression and encryption." },
+            { "name": "Boolean algebra and logic", "description": "Logic gates, Boolean algebra and De Morgan's laws, Karnaugh maps, and adders and flip-flops." },
+            { "name": "Computer architecture", "description": "Processor components, the fetch–execute cycle, registers and buses, pipelining, RISC and CISC, GPUs, multicore processors and assembly language." },
+            { "name": "Operating systems and translators", "description": "Operating systems, scheduling, memory management and interrupts, and compilers, interpreters, assemblers and the stages of compilation." },
+            { "name": "Networking and the internet", "description": "Network topologies, protocols and TCP/IP, IP addressing, packet switching, client–server and peer-to-peer networks, web technologies and network security." },
+            { "name": "Databases", "description": "Relational databases, entity relationships, normalisation, SQL, transaction processing and ACID." },
+            { "name": "Big Data", "description": "The volume, velocity and variety of Big Data, and distributed processing." },
+            { "name": "Functional programming", "description": "Functional programming, higher-order functions, map, filter and fold, and lists in functional languages." },
+            { "name": "Software development", "description": "Software development methodologies, systems analysis and design, testing and evaluation." },
+            { "name": "Legal, moral and ethical issues", "description": "The consequences of computing for individuals and society, and computer law such as the Data Protection Act, the Computer Misuse Act and copyright." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE French",
+      "modules": [
+        {
+          "name": "GCSE French",
+          "topics": [
+            { "name": "Me, my family and friends", "description": "Describing yourself, family members, friends, relationships and marriage (la famille, les amis, les rapports)." },
+            { "name": "Technology and social media", "description": "Mobile phones, the internet and social media, and their advantages and dangers (la technologie, le portable, les réseaux sociaux)." },
+            { "name": "Free-time activities", "description": "Hobbies, music, cinema and television, reading, sport, food and eating out (les loisirs, la musique, le cinéma, le sport, manger au restaurant)." },
+            { "name": "Customs and festivals", "description": "Festivals, celebrations, customs and traditions in French-speaking countries (les fêtes, les traditions)." },
+            { "name": "Celebrity culture", "description": "Celebrities, role models, influencers and stars of film, TV, music and sport (les célébrités, les vedettes)." },
+            { "name": "Home, town and region", "description": "Where you live, your home, local area, town and region, and the weather (la maison, la ville, la région, le temps)." },
+            { "name": "Healthy living", "description": "Healthy and unhealthy lifestyles, diet, exercise, sleep, smoking, alcohol and drugs (la santé, la vie saine)." },
+            { "name": "Charity and voluntary work", "description": "Volunteering, charity work and helping others (le bénévolat, les associations caritatives)." },
+            { "name": "The environment", "description": "Pollution, recycling, climate change and protecting the planet (l'environnement, la pollution, le recyclage)." },
+            { "name": "Poverty and homelessness", "description": "Poverty, homelessness and other social problems (la pauvreté, les sans-abri, les SDF)." },
+            { "name": "Travel and tourism", "description": "Holidays, transport, accommodation, visiting places and tourist information (les vacances, le voyage, le tourisme)." },
+            { "name": "School and studies", "description": "School subjects, school life, rules, the school day, uniform and exchanges (le collège, les matières, l'école)." },
+            { "name": "Future plans and work", "description": "Further education, university, apprenticeships, jobs, careers and ambitions (les projets, le travail, les métiers)." },
+            { "name": "Literary texts", "description": "Extracts from French literature, stories and poems, and what they show about characters and feelings (la littérature, le roman, le poème)." },
+            { "name": "Translation", "description": "Translating a passage from French into English, or sentences and a passage from English into French." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Spanish",
+      "modules": [
+        {
+          "name": "GCSE Spanish",
+          "topics": [
+            { "name": "Me, my family and friends", "description": "Describing yourself, family members, friends, relationships and marriage (la familia, los amigos, las relaciones)." },
+            { "name": "Technology and social media", "description": "Mobile phones, the internet and social media, and their advantages and dangers (la tecnología, el móvil, las redes sociales)." },
+            { "name": "Free-time activities", "description": "Hobbies, music, cinema and television, reading, sport, food and eating out (el tiempo libre, la música, el cine, el deporte, comer fuera)." },
+            { "name": "Customs and festivals", "description": "Festivals, celebrations, customs and traditions in Spanish-speaking countries (las fiestas, las tradiciones)." },
+            { "name": "Celebrity culture", "description": "Celebrities, role models, influencers and stars of film, TV, music and sport (los famosos, los ídolos)." },
+            { "name": "Home, town and region", "description": "Where you live, your home, local area, town and region, and the weather (la casa, la ciudad, la región, el tiempo)." },
+            { "name": "Healthy living", "description": "Healthy and unhealthy lifestyles, diet, exercise, sleep, smoking, alcohol and drugs (la salud, la vida sana)." },
+            { "name": "Charity and voluntary work", "description": "Volunteering, charity work and helping others (el voluntariado, las organizaciones benéficas)." },
+            { "name": "The environment", "description": "Pollution, recycling, climate change and protecting the planet (el medio ambiente, la contaminación, el reciclaje)." },
+            { "name": "Poverty and homelessness", "description": "Poverty, homelessness and other social problems (la pobreza, las personas sin hogar)." },
+            { "name": "Travel and tourism", "description": "Holidays, transport, accommodation, visiting places and tourist information (las vacaciones, los viajes, el turismo)." },
+            { "name": "School and studies", "description": "School subjects, school life, rules, the school day, uniform and exchanges (el instituto, las asignaturas, el colegio)." },
+            { "name": "Future plans and work", "description": "Further education, university, apprenticeships, jobs, careers and ambitions (los planes, el trabajo, las profesiones)." },
+            { "name": "Literary texts", "description": "Extracts from Spanish and Latin American literature, stories and poems, and what they show about characters and feelings (la literatura, la novela, el poema)." },
+            { "name": "Translation", "description": "Translating a passage from Spanish into English, or sentences and a passage from English into Spanish." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE German",
+      "modules": [
+        {
+          "name": "GCSE German",
+          "topics": [
+            { "name": "Me, my family and friends", "description": "Describing yourself, family members, friends, relationships and marriage (die Familie, Freunde, Beziehungen)." },
+            { "name": "Technology and social media", "description": "Mobile phones, the internet and social media, and their advantages and dangers (die Technologie, das Handy, soziale Medien)." },
+            { "name": "Free-time activities", "description": "Hobbies, music, cinema and television, reading, sport, food and eating out (die Freizeit, Musik, Kino, Sport, Essen gehen)." },
+            { "name": "Customs and festivals", "description": "Festivals, celebrations, customs and traditions in German-speaking countries (Feste, Traditionen)." },
+            { "name": "Celebrity culture", "description": "Celebrities, role models, influencers and stars of film, TV, music and sport (Promis, Vorbilder)." },
+            { "name": "Home, town and region", "description": "Where you live, your home, local area, town and region, and the weather (das Haus, die Stadt, die Gegend, das Wetter)." },
+            { "name": "Healthy living", "description": "Healthy and unhealthy lifestyles, diet, exercise, sleep, smoking, alcohol and drugs (die Gesundheit, gesund leben)." },
+            { "name": "Charity and voluntary work", "description": "Volunteering, charity work and helping others (die Freiwilligenarbeit, Wohltätigkeit)." },
+            { "name": "The environment", "description": "Pollution, recycling, climate change and protecting the planet (die Umwelt, die Verschmutzung, das Recycling)." },
+            { "name": "Poverty and homelessness", "description": "Poverty, homelessness and other social problems (die Armut, die Obdachlosigkeit)." },
+            { "name": "Travel and tourism", "description": "Holidays, transport, accommodation, visiting places and tourist information (der Urlaub, die Reise, der Tourismus)." },
+            { "name": "School and studies", "description": "School subjects, school life, rules, the school day, uniform and exchanges (die Schule, die Fächer)." },
+            { "name": "Future plans and work", "description": "Further education, university, apprenticeships, jobs, careers and ambitions (die Zukunft, die Arbeit, die Berufe)." },
+            { "name": "Literary texts", "description": "Extracts from German literature, stories and poems, and what they show about characters and feelings (die Literatur, die Geschichte, das Gedicht)." },
+            { "name": "Translation", "description": "Translating a passage from German into English, or sentences and a passage from English into German." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level French",
+      "modules": [
+        {
+          "name": "A Level French",
+          "topics": [
+            { "name": "The changing nature of the family", "description": "Attitudes to marriage, partnerships and family structures, and families in crisis (la famille en voie de changement)." },
+            { "name": "The cyber-society", "description": "Technology, the internet and social media in everyday life, and their benefits and dangers (la cybersociété)." },
+            { "name": "Voluntary work", "description": "The role of volunteering and charities, and who benefits from them (le bénévolat)." },
+            { "name": "A diverse society", "description": "The positive features of a diverse society, multiculturalism, tolerance and living together (une société diverse)." },
+            { "name": "Life for the marginalised", "description": "Poverty, homelessness, disability and social exclusion, and help for the marginalised (les marginalisés, la pauvreté)." },
+            { "name": "Crime and punishment", "description": "How criminals are treated: prison, alternative sentences, youth crime and reoffending (la criminalité, la prison)." },
+            { "name": "Heritage and culture", "description": "A culture proud of its heritage: monuments, traditions, comics and cultural heritage (le patrimoine)." },
+            { "name": "Contemporary francophone music", "description": "Music in French-speaking countries, artists, genres and the music industry (la musique francophone)." },
+            { "name": "Cinema", "description": "French and francophone cinema, films, directors and the film industry (le cinéma)." },
+            { "name": "Young people and politics", "description": "Teenagers, the right to vote and political engagement (les ados, le droit de vote, l'engagement politique)." },
+            { "name": "Demonstrations and strikes", "description": "Protests, strikes, trade unions and who holds power, including May 1968 (les manifestations, les grèves)." },
+            { "name": "Politics and immigration", "description": "Immigration, integration, political parties and debates about immigration (l'immigration, la politique)." },
+            { "name": "The Occupation and the Resistance", "description": "France under German occupation, Vichy and the Resistance in the Second World War (l'Occupation, la Résistance)." },
+            { "name": "Literature and film", "description": "Studied French books and films: their characters, themes and techniques." },
+            { "name": "Translation", "description": "Translating passages from French into English and from English into French." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Spanish",
+      "modules": [
+        {
+          "name": "A Level Spanish",
+          "topics": [
+            { "name": "Modern and traditional values", "description": "Changes in the family, marriage, religion and traditional values in Hispanic society (los valores tradicionales y modernos)." },
+            { "name": "Cyberspace", "description": "The internet, social media and smartphones, and their influence on society (el ciberespacio)." },
+            { "name": "Equal rights", "description": "Gender equality, women's rights and LGBT rights (la igualdad de los sexos)." },
+            { "name": "Modern-day idols", "description": "Singers, actors, sports stars and influencers, and their influence (la influencia de los ídolos)." },
+            { "name": "Spanish regional identity", "description": "Regional identities, languages and nationalism in Spain (la identidad regional en España)." },
+            { "name": "Cultural heritage", "description": "Hispanic cultural heritage, monuments, archaeology, festivals and traditions (el patrimonio cultural)." },
+            { "name": "Immigration", "description": "The causes and effects of immigration in Spain and Latin America (la inmigración)." },
+            { "name": "Racism", "description": "Racism and discrimination, and measures against them (el racismo)." },
+            { "name": "Integration", "description": "Living together, integration and multiculturalism (la convivencia, la integración)." },
+            { "name": "Young people and politics", "description": "Today's youth, tomorrow's citizens: young people's political engagement and attitudes (jóvenes de hoy, ciudadanos del mañana)." },
+            { "name": "Monarchies, republics and dictatorships", "description": "The Spanish monarchy, Franco's dictatorship, Latin American dictatorships and the transition to democracy (monarquías, repúblicas y dictaduras)." },
+            { "name": "Popular movements", "description": "Protests, strikes and popular movements in Spain and Latin America (movimientos populares)." },
+            { "name": "Literature and film", "description": "Studied Spanish and Latin American books and films: their characters, themes and techniques." },
+            { "name": "Translation", "description": "Translating passages from Spanish into English and from English into Spanish." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level German",
+      "modules": [
+        {
+          "name": "A Level German",
+          "topics": [
+            { "name": "The changing state of the family", "description": "Marriage, partnerships and family structures, and how they are changing (Familie im Wandel)." },
+            { "name": "The digital world", "description": "The internet, social media and technology in society, and their benefits and dangers (die digitale Welt)." },
+            { "name": "Youth culture", "description": "Young people's fashion and trends, music and television (Jugendkultur: Mode, Musik und Fernsehen)." },
+            { "name": "Festivals and traditions", "description": "Festivals, customs and traditions in German-speaking countries (Feste und Traditionen)." },
+            { "name": "Art and architecture", "description": "Art, artists, architecture and design in German-speaking countries (Kunst und Architektur)." },
+            { "name": "Cultural life in Berlin", "description": "Cultural life in Berlin, past and present (das Berliner Kulturleben damals und heute)." },
+            { "name": "Immigration", "description": "Immigration to Germany, its causes and effects (die Einwanderung)." },
+            { "name": "Integration", "description": "Integration and living together in a multicultural society (die Integration)." },
+            { "name": "Racism", "description": "Racism and discrimination, and measures against them (der Rassismus)." },
+            { "name": "Germany and the European Union", "description": "Germany's role in the European Union, and its benefits and challenges (Deutschland und die Europäische Union)." },
+            { "name": "Politics and youth", "description": "Young people and politics, political engagement and the right to vote (die Politik und die Jugend)." },
+            { "name": "German reunification", "description": "The division of Germany, the fall of the Berlin Wall, reunification and its consequences (die Wiedervereinigung und ihre Folgen)." },
+            { "name": "Literature and film", "description": "Studied German books and films: their characters, themes and techniques." },
+            { "name": "Translation", "description": "Translating passages from German into English and from English into German." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Physical Education",
+      "modules": [
+        {
+          "name": "GCSE Physical Education",
+          "topics": [
+            { "name": "Applied anatomy and physiology", "description": "The skeletal and muscular systems, joints and movements, the cardio-respiratory system, aerobic and anaerobic exercise, and the short- and long-term effects of exercise." },
+            { "name": "Movement analysis", "description": "Lever systems and mechanical advantage, planes of movement and axes of rotation." },
+            { "name": "Physical training", "description": "Components of fitness, fitness tests, the principles and methods of training, warming up and cooling down, and preventing injury." },
+            { "name": "Sports psychology", "description": "Classifying skills, SMART goal setting, information processing, guidance and feedback, mental preparation, and arousal and the inverted-U theory." },
+            { "name": "Socio-cultural influences", "description": "Factors affecting participation, commercialisation, sponsorship and the media, sportsmanship, gamesmanship and deviance, and spectator behaviour." },
+            { "name": "Health, fitness and well-being", "description": "Physical, emotional and social health, sedentary lifestyles and obesity, somatotypes, energy use, a balanced diet and hydration." },
+            { "name": "Use of data", "description": "Collecting, presenting and analysing quantitative and qualitative data in sport." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Physical Education",
+      "modules": [
+        {
+          "name": "A Level Physical Education",
+          "topics": [
+            { "name": "Applied anatomy and physiology", "description": "The cardiovascular, respiratory and neuromuscular systems, the musculoskeletal system and movement, energy systems, oxygen deficit and EPOC." },
+            { "name": "Exercise physiology", "description": "Diet and nutrition, supplements and ergogenic aids, training methods and periodisation, altitude and heat, and injury prevention and rehabilitation." },
+            { "name": "Biomechanics", "description": "Newton's laws, force, velocity and acceleration, levers, projectile motion, angular motion, fluid mechanics and drag." },
+            { "name": "Skill acquisition", "description": "Classifying skills, transfer, theories and stages of learning, methods of guidance and feedback, and memory and information processing." },
+            { "name": "Sport psychology", "description": "Personality, attitudes, motivation, arousal and anxiety, aggression, social facilitation, group dynamics, goal setting, attribution, self-efficacy and leadership." },
+            { "name": "Sport and society", "description": "The emergence and evolution of modern sport, social class, amateurism and professionalism, and participation and equal opportunities." },
+            { "name": "Ethics and deviance in sport", "description": "Drugs and doping, violence, gamesmanship and sportsmanship, and sport and the law." },
+            { "name": "Commercialisation and technology in sport", "description": "Commercialisation, the media and sponsorship, and technology for performance, officiating, spectators and data analysis." },
+            { "name": "Talent development and elite sport", "description": "Talent identification and development, national institutes of sport, UK Sport, and the support of elite performers." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Law",
+      "modules": [
+        {
+          "name": "A Level Law",
+          "topics": [
+            { "name": "The nature of law", "description": "Law and morality, law and justice, law and society, the meaning and significance of fault, and balancing competing interests." },
+            { "name": "Parliamentary law-making", "description": "How Acts of Parliament are made, the roles of the Commons and the Lords, influences on Parliament such as pressure groups and lobbying, and parliamentary sovereignty." },
+            { "name": "Delegated legislation", "description": "Statutory instruments, by-laws and Orders in Council, and their parliamentary and judicial control." },
+            { "name": "Statutory interpretation", "description": "The literal, golden and mischief rules, the purposive approach, and intrinsic and extrinsic aids to interpretation." },
+            { "name": "Judicial precedent", "description": "Stare decisis, the hierarchy of the courts, ratio decidendi and obiter dicta, and distinguishing, overruling and reversing." },
+            { "name": "Law reform", "description": "The Law Commission, judicial law reform and other influences on reform of the law." },
+            { "name": "European Union law", "description": "The institutions and sources of EU law, and its effect on the law of the UK." },
+            { "name": "The courts and civil and criminal procedure", "description": "The civil courts, tribunals and alternative dispute resolution, the criminal courts, bail, sentencing and appeals." },
+            { "name": "Juries and magistrates", "description": "The selection, role, advantages and disadvantages of juries and lay magistrates." },
+            { "name": "Legal personnel and the judiciary", "description": "Barristers, solicitors and legal executives, judges, their appointment and the independence of the judiciary." },
+            { "name": "Access to justice and funding", "description": "Legal aid, conditional fee agreements (no win, no fee), advice agencies and paying for legal advice and representation." },
+            { "name": "Elements of criminal liability", "description": "Actus reus and mens rea, omissions, causation, strict liability, and transferred malice." },
+            { "name": "Fatal offences against the person", "description": "Murder, voluntary manslaughter by loss of control or diminished responsibility, and involuntary manslaughter." },
+            { "name": "Non-fatal offences against the person", "description": "Assault, battery, assault occasioning actual bodily harm, wounding and grievous bodily harm." },
+            { "name": "Property offences", "description": "Theft, robbery, burglary and fraud." },
+            { "name": "Criminal defences", "description": "Insanity, automatism, intoxication, self-defence, duress, necessity and consent." },
+            { "name": "Attempts and accessories", "description": "Attempted crimes and secondary participation in crime." },
+            { "name": "Negligence", "description": "Duty of care, breach of duty, causation and remoteness of damage, and liability for psychiatric injury and economic loss." },
+            { "name": "Occupiers' liability", "description": "Liability to visitors and trespassers under the Occupiers' Liability Acts 1957 and 1984." },
+            { "name": "Nuisance and Rylands v Fletcher", "description": "Private nuisance and the rule in Rylands v Fletcher, and their defences." },
+            { "name": "Vicarious liability", "description": "An employer's liability for torts committed by employees in the course of employment." },
+            { "name": "Tort defences and remedies", "description": "Contributory negligence, consent (volenti), damages and injunctions." },
+            { "name": "Contract law", "description": "Offer and acceptance, consideration, intention to create legal relations, terms, misrepresentation, discharge and remedies." },
+            { "name": "Human rights law", "description": "The European Convention on Human Rights, the Human Rights Act 1998, rights to liberty, privacy, freedom of expression and assembly, and their restrictions." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Politics",
+      "modules": [
+        {
+          "name": "UK government and politics",
+          "topics": [
+            { "name": "The UK constitution", "description": "The sources and principles of the constitution, codified and uncodified constitutions, parliamentary sovereignty and constitutional reform since 1997." },
+            { "name": "Parliament", "description": "The House of Commons and the House of Lords, passing legislation, scrutiny of the executive, select committees, the Opposition and backbenchers." },
+            { "name": "The Prime Minister and cabinet", "description": "The power of the Prime Minister, cabinet government, ministerial responsibility, and the core executive." },
+            { "name": "The judiciary", "description": "The Supreme Court, judicial independence and neutrality, judicial review, and the judiciary's relations with Parliament and government." },
+            { "name": "Devolution", "description": "Devolved government in Scotland, Wales and Northern Ireland, its powers, and its effects on the UK." },
+            { "name": "Democracy and participation", "description": "Direct and representative democracy, political participation, the franchise and suffrage, and rights in the UK." },
+            { "name": "Elections and electoral systems", "description": "First past the post, AMS, STV and the supplementary vote, referendums, and the effects of electoral systems on government." },
+            { "name": "Voting behaviour and the media", "description": "Social factors, issues and leaders in voting, the influence of the media and polls, and case-study elections." },
+            { "name": "Political parties", "description": "Party ideas and policies, funding, the selection of leaders, and the party system." },
+            { "name": "Pressure groups", "description": "Types of pressure groups, their methods and influence, lobbying and think tanks." },
+            { "name": "The UK and the European Union", "description": "The EU's aims and institutions, and the effects of membership and Brexit on UK politics." }
+          ]
+        },
+        {
+          "name": "US government and politics",
+          "topics": [
+            { "name": "The US Constitution and federalism", "description": "The principles of the Constitution, amendments, the separation of powers, checks and balances, and federalism." },
+            { "name": "Congress", "description": "The structure, powers and functions of the House of Representatives and the Senate, and representation." },
+            { "name": "The US presidency", "description": "The formal and informal powers of the president, the cabinet and the Executive Office, and limits on presidential power." },
+            { "name": "The US Supreme Court and civil rights", "description": "Judicial review, appointments to the Court, landmark cases, and civil rights and liberties." },
+            { "name": "US elections and parties", "description": "Primaries, the electoral college, campaign finance, the two-party system, interest groups and voting behaviour." },
+            { "name": "Comparative politics", "description": "Comparing UK and US institutions and politics, using rational, cultural and structural approaches." }
+          ]
+        },
+        {
+          "name": "Political ideas",
+          "topics": [
+            { "name": "Liberalism", "description": "Individualism, freedom, the state, rationalism, classical and modern liberalism, and thinkers such as Locke, Mill and Rawls." },
+            { "name": "Conservatism", "description": "Pragmatism, tradition, human imperfection, the organic society, paternalism and the New Right, and thinkers such as Burke, Hobbes and Oakeshott." },
+            { "name": "Socialism", "description": "Collectivism, common humanity, equality, social class, revolutionary and evolutionary socialism, and thinkers such as Marx, Engels and Webb." },
+            { "name": "Nationalism", "description": "Nations and self-determination, and liberal, conservative, anti-colonial and expansionist nationalism." },
+            { "name": "Feminism", "description": "Sex and gender, patriarchy, and liberal, socialist, radical and post-modern feminism." },
+            { "name": "Multiculturalism", "description": "Diversity, identity and minority rights, and liberal, pluralist and conservative multiculturalism." },
+            { "name": "Anarchism", "description": "Opposition to the state, liberty and economic freedom, and collectivist and individualist anarchism." },
+            { "name": "Ecologism", "description": "Ecology, holism, environmental ethics, and deep and shallow ecologism." }
+          ]
+        },
+        {
+          "name": "Global politics",
+          "topics": [
+            { "name": "Sovereignty and globalisation", "description": "The state and national sovereignty, and economic, political and cultural globalisation." },
+            { "name": "Global governance", "description": "The UN, NATO, the IMF, the World Bank, the WTO and the G7 and G20, and political, economic, human rights and environmental governance." },
+            { "name": "Power and developments", "description": "Hard, soft and smart power, polarity and the balance of power, and different systems of government." },
+            { "name": "Regionalism and the European Union", "description": "Regionalism and regional organisations, and the European Union as a global actor." },
+            { "name": "Theories of global politics", "description": "Realism and liberalism in international relations." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Media Studies",
+      "modules": [
+        {
+          "name": "GCSE Media Studies",
+          "topics": [
+            { "name": "Media language", "description": "How media products use codes and conventions, genre, narrative, enigmas, semiotics and technology such as CGI to make meaning." },
+            { "name": "Media representation", "description": "How the media represent gender, ethnicity, age, places, events and issues, stereotypes, and selection and construction." },
+            { "name": "Media industries", "description": "Ownership, conglomerates and convergence, funding, regulation, and production and distribution." },
+            { "name": "Media audiences", "description": "Audience categories, targeting, uses and gratifications, and how audiences use, respond to and interpret the media." },
+            { "name": "Media contexts", "description": "The social, cultural, historical, political and economic contexts of media products." },
+            { "name": "Television", "description": "Television drama, crime and science fiction series, sitcoms and other television forms, and their close study products." },
+            { "name": "Film", "description": "The film industry, film marketing, posters and trailers." },
+            { "name": "Newspapers", "description": "Print and online newspapers, news values, front pages, ownership, bias and fake news." },
+            { "name": "Magazines", "description": "Magazines, their covers, audiences and representations." },
+            { "name": "Advertising and marketing", "description": "Advertisements and marketing campaigns, in print, on screen and online." },
+            { "name": "Online media and video games", "description": "Websites, social and participatory media, influencers, and video games." },
+            { "name": "Music videos and radio", "description": "Music videos, radio programmes and podcasts." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Media Studies",
+      "modules": [
+        {
+          "name": "A Level Media Studies",
+          "topics": [
+            { "name": "Media language", "description": "How media products make meaning through codes and conventions, genre, narrative and semiotics, with theories such as Barthes, Todorov, Neale and Lévi-Strauss." },
+            { "name": "Media representation", "description": "How the media construct representations of gender, ethnicity, identity, places and events, with theories such as Hall, Gauntlett, Gilroy, hooks, van Zoonen and Butler." },
+            { "name": "Media industries", "description": "Ownership and control, conglomerates and convergence, funding, regulation and the cultural industries, with theories such as Curran and Seaton, Livingstone and Lunt, and Hesmondhalgh." },
+            { "name": "Media audiences", "description": "Audience targeting, effects, reception, fandom and participatory culture, with theories such as Bandura, Gerbner, Hall, Jenkins and Shirky." },
+            { "name": "Media contexts", "description": "The social, cultural, political, economic and historical contexts of media products, and postmodernism." },
+            { "name": "Television", "description": "Television drama and other television forms, their close study products, and the television industry." },
+            { "name": "Film", "description": "The film industry, film marketing and distribution." },
+            { "name": "Newspapers", "description": "Print and online newspapers, news values, ownership, regulation and political bias." },
+            { "name": "Magazines", "description": "Magazines, their audiences and representations, and the magazine industry." },
+            { "name": "Advertising and marketing", "description": "Advertising and marketing campaigns, including charity and public information campaigns." },
+            { "name": "Online media and video games", "description": "Websites, social and participatory media, blogs, vlogs and influencers, and video games." },
+            { "name": "Music videos and radio", "description": "Music videos, radio and podcasts." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Design and Technology",
+      "modules": [
+        {
+          "name": "GCSE Design and Technology",
+          "topics": [
+            { "name": "New and emerging technologies", "description": "Industry and enterprise, automation and robotics, sustainability, people and culture, and the impact of new technologies on society and the environment." },
+            { "name": "Energy generation and storage", "description": "Fossil fuels, nuclear power and renewable energy, and batteries and other ways of storing energy." },
+            { "name": "Smart and modern materials", "description": "Smart materials, modern and composite materials, and technical textiles." },
+            { "name": "Electronic and mechanical systems", "description": "Sensors, control devices and outputs, and mechanisms such as levers, linkages, gears, cams and pulleys." },
+            { "name": "Materials and their properties", "description": "Papers and boards, natural and manufactured timbers, metals and alloys, polymers and textiles, and their working properties." },
+            { "name": "Forces and material choice", "description": "Tension, compression, bending, torsion and shear, reinforcing materials, and selecting materials for a product." },
+            { "name": "Ecological and social footprint", "description": "Sustainability, the six Rs, life cycle analysis, ethical sourcing, and social and environmental issues in design." },
+            { "name": "Manufacturing and scales of production", "description": "Stock forms and standard components, one-off, batch and mass production, specialist tools and processes, quality control and tolerances." },
+            { "name": "Surface treatments and finishes", "description": "Finishes and surface treatments for timbers, metals, polymers, papers and textiles." },
+            { "name": "Designing principles", "description": "Investigating needs, design strategies, the work of other designers, communicating ideas with sketches, CAD and models, and developing prototypes." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Design and Technology",
+      "modules": [
+        {
+          "name": "A Level Design and Technology",
+          "topics": [
+            { "name": "Materials and their properties", "description": "Woods, metals, polymers, composites, smart and modern materials, papers, boards and textiles, and their performance characteristics." },
+            { "name": "Enhancing materials and finishes", "description": "Heat treatment and other ways of enhancing materials, surface treatments and finishes." },
+            { "name": "Manufacturing processes", "description": "Forming, wasting and additive processes such as casting, moulding, machining and 3D printing, and joining methods." },
+            { "name": "Industrial and commercial practice", "description": "One-off, batch and mass production, lean manufacturing and just-in-time, quality control and assurance, and modern industrial practice." },
+            { "name": "Digital design and manufacture", "description": "CAD, CAM and CNC, rapid prototyping, and digital modelling and data exchange." },
+            { "name": "Design methods and processes", "description": "Iterative and user-centred design, systems thinking, feasibility studies, prototyping, testing and evaluation." },
+            { "name": "Design communication", "description": "Sketching, technical drawing, CAD modelling, presentations and design specifications." },
+            { "name": "Design history and influences", "description": "Design movements such as Arts and Crafts, Art Nouveau, Art Deco, the Bauhaus, Modernism and Postmodernism, and influential designers." },
+            { "name": "Responsible and sustainable design", "description": "Environmental impact, life cycle assessment, sustainability, social and ethical issues, and inclusive design." },
+            { "name": "Health, safety and legislation", "description": "Health and safety, risk assessment, product safety standards, consumer law, and protecting designs with patents, copyright and trademarks." },
+            { "name": "Product development and marketing", "description": "Enterprise, marketing and branding, the product life cycle, and product analysis." },
+            { "name": "Mathematical and scientific skills", "description": "Calculations in design, scales and ratios, tolerances, forces and stresses, and testing materials." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GCSE Citizenship Studies",
+      "modules": [
+        {
+          "name": "GCSE Citizenship Studies",
+          "topics": [
+            { "name": "Identity and diversity in the UK", "description": "Identity, society, diversity, migration, and shared values such as tolerance, democracy and the rule of law in modern Britain." },
+            { "name": "The media and a free press", "description": "Traditional and new media, freedom of the press, regulation, and the media's role in democracy." },
+            { "name": "The UK's role in the world", "description": "International organisations such as the UN, the EU, NATO and the Commonwealth, and the UK's part in global issues." },
+            { "name": "Democracy and government", "description": "Parliamentary democracy, Parliament, government and the monarchy, devolution, and local government." },
+            { "name": "Elections and participation", "description": "Elections and voting systems, political parties, pressure groups, trade unions, and ways citizens take part." },
+            { "name": "Law and the justice system", "description": "The rule of law, civil and criminal law, the courts, the police, legal systems of the UK, crime and punishment." },
+            { "name": "Rights and responsibilities", "description": "Human rights, equality and discrimination law, rights at work, and the balance between rights and responsibilities." },
+            { "name": "Active citizenship", "description": "Planning, taking and evaluating citizenship action and campaigns, and volunteering." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A Level Philosophy",
+      "modules": [
+        {
+          "name": "Epistemology",
+          "topics": [
+            { "name": "What is knowledge?", "description": "Definitions of knowledge, the tripartite view of knowledge as justified true belief, Gettier cases and responses to them." },
+            { "name": "Perception", "description": "Direct realism, indirect realism and idealism, and the issues each faces." },
+            { "name": "Reason and the origins of knowledge", "description": "Rationalism and empiricism, innate ideas, concept empiricism, and a priori intuition and deduction." },
+            { "name": "Scepticism", "description": "Philosophical scepticism and the responses of Descartes, empiricism and reliabilism." }
+          ]
+        },
+        {
+          "name": "Moral philosophy",
+          "topics": [
+            { "name": "Normative ethics", "description": "Utilitarianism, Kantian deontological ethics and Aristotle's virtue ethics, and their objections." },
+            { "name": "Applied ethics", "description": "Applying ethical theories to stealing, simulated killing, eating animals and telling lies." },
+            { "name": "Meta-ethics", "description": "Moral realism and anti-realism, naturalism, intuitionism, error theory, emotivism and prescriptivism." }
+          ]
+        },
+        {
+          "name": "Metaphysics of God",
+          "topics": [
+            { "name": "The concept and nature of God", "description": "Omnipotence, omniscience, supreme goodness and eternity, their coherence, and the Euthyphro dilemma." },
+            { "name": "Arguments for the existence of God", "description": "The ontological, teleological (design) and cosmological arguments and their critics, such as Anselm, Descartes, Malcolm, Paley, Hume, Swinburne, Aquinas and Russell." },
+            { "name": "The problem of evil", "description": "The logical and evidential problems of evil, and responses such as the free will defence and soul-making." },
+            { "name": "Religious language", "description": "Cognitivism and non-cognitivism, the verification principle, falsification, and responses from Ayer, Flew, Hare, Mitchell and Hick." }
+          ]
+        },
+        {
+          "name": "Metaphysics of mind",
+          "topics": [
+            { "name": "Dualism", "description": "Substance and property dualism, the indivisibility and conceivability arguments, qualia and the knowledge argument, philosophical zombies, and the problem of other minds." },
+            { "name": "Behaviourism and physicalism", "description": "Hard and soft behaviourism, mind–brain type identity theory, and eliminative materialism, with their objections." },
+            { "name": "Functionalism", "description": "Functionalism and multiple realisability, and objections such as inverted qualia and the China brain." }
+          ]
+        }
+      ]
+    }
+  ]
+}

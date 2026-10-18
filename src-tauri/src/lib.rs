@@ -22,6 +22,7 @@ mod pdf_decrypt;
 mod source_pages;
 pub(crate) mod stroke_census;
 mod taxonomy;
+pub mod topic_lists;
 #[cfg(test)]
 mod test_support;
 pub mod validate;
