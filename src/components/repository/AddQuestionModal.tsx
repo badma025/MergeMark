@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { RichTextEditor } from "./RichTextEditor";
 import { useTaxonomy } from "@/lib/TaxonomyContext";
-import { Plus } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { type SuggestedTopic, pickerTopics } from "@/lib/topics";
 
 export interface AddQuestionModalProps {
   open: boolean;
@@ -25,6 +26,31 @@ export function AddQuestionModal({ open, onOpenChange, onSuccess }: AddQuestionM
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const { subjects, topicsBySubject } = useTaxonomy();
   const subjectNames = subjects.map(s => s.name);
+  // Topics suggested for the question as it is written, and those its writer turned down
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+
+  // Asked a moment after typing stops: the model runs on this computer
+  useEffect(() => {
+    if (!open || !subject) {
+      setSuggestions([]);
+      return;
+    }
+    let current = true;
+    const timer = window.setTimeout(() => {
+      invoke<SuggestedTopic[]>("suggest_topics_for_text", { subject, module: module || null, text: content })
+        .then((found) => {
+          if (current) setSuggestions(found.map((t) => t.name));
+        })
+        .catch(() => {
+          if (current) setSuggestions([]);
+        });
+    }, 600);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [open, subject, module, content]);
 
   // On opening, start from a subject that exists: the select shows its first
   // option when the state names no subject, so a question would otherwise save
@@ -92,6 +118,7 @@ export function AddQuestionModal({ open, onOpenChange, onSuccess }: AddQuestionM
       // Reset the form, keeping the subject and module for the next question
       setMarks(1);
       setTopics([]);
+      setDismissed([]);
       setContent("");
       setAnswerContent("");
     } catch (err) {
@@ -102,7 +129,9 @@ export function AddQuestionModal({ open, onOpenChange, onSuccess }: AddQuestionM
   }
 
   const subjectMods = topicsBySubject[subject] || {};
-  const availableTopics = module ? subjectMods[module] || [] : Object.values(subjectMods).flat();
+  // Topics chosen from a suggestion stay in view (to be taken off) when the module does not list them
+  const availableTopics = pickerTopics(module ? subjectMods[module] || [] : Object.values(subjectMods).flat(), [], topics);
+  const shownSuggestions = suggestions.filter((t) => !topics.includes(t) && !dismissed.includes(t));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -162,6 +191,35 @@ export function AddQuestionModal({ open, onOpenChange, onSuccess }: AddQuestionM
           {/* Topics selection */}
           <div className="flex flex-col gap-2 shrink-0">
             <label className="text-sm font-semibold text-foreground">Topics:</label>
+            {shownSuggestions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-muted-foreground">Suggested:</span>
+                {shownSuggestions.map((topic) => (
+                  <span
+                    key={topic}
+                    className="inline-flex h-5 max-w-full shrink-0 items-center overflow-hidden rounded-4xl border border-dashed border-blue-700 text-xs font-medium text-blue-300"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setTopics((prev) => (prev.includes(topic) ? prev : [...prev, topic]))}
+                      className="h-full truncate pl-2 pr-1 hover:bg-blue-900/40 hover:text-blue-200 transition-colors"
+                      title={`Suggested by MergeMark: click to tag this question "${topic}"`}
+                    >
+                      + {topic}?
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDismissed((prev) => [...prev, topic])}
+                      className="flex h-full items-center pl-0.5 pr-1.5 text-blue-400/70 hover:bg-blue-900/40 hover:text-blue-200 transition-colors"
+                      title="Not this topic"
+                      aria-label={`Dismiss the suggestion ${topic}`}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-1.5">
               {availableTopics.length === 0 && (
                 <span className="text-xs text-muted-foreground italic">No topics available for this selection</span>

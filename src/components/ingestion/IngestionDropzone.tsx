@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { useTaxonomy } from "@/lib/TaxonomyContext";
 import { batchSummary, importablePaths, paperNameOf, type PaperResult } from "@/lib/import-batch";
+import { importTopicsLine } from "@/lib/topics";
 
 export interface Quarantine { scope: string; page?: number; questionNumber?: number; reason: string }
 export interface TimingEntry {
@@ -37,6 +38,11 @@ export interface ImportReport {
   anomalies: string[];
   timings: TimingEntry[];
   totalElapsedMs?: number;
+  /** Cards given a topic, and cards given suggestions, by the topic model */
+  topicsAssigned?: number;
+  topicsSuggested?: number;
+  /** Why the cards got no topics: the subject has none, or the model could not run */
+  topicsNote?: string | null;
 }
 
 // ── IngestionDropzone ─────────────────────────────────────────────────────────
@@ -70,6 +76,8 @@ export function IngestionDropzone({ isActive = false, onSuccess }: IngestionDrop
   const batchRef = useRef(0);
   const isBatchRef = useRef(false);
   const flaggedRef = useRef(0);
+  // The last paper's report, for the toast that ends a one-paper import
+  const lastReportRef = useRef<ImportReport | null>(null);
   const [batchPosition, setBatchPosition] = useState<{ index: number; total: number } | null>(null);
   
   const activeSubject = subjects.find(s => s.id === subject);
@@ -99,6 +107,7 @@ export function IngestionDropzone({ isActive = false, onSuccess }: IngestionDrop
   useEffect(() => {
     const unlisten = listen('import-report', (event: any) => {
       const r = event.payload as ImportReport;
+      lastReportRef.current = r;
       setReports(prev => [r, ...prev]);
       flaggedRef.current += r.quarantined.length;
       // A batch reports once, at its end; an import that read nothing fails with its own message.
@@ -188,9 +197,11 @@ export function IngestionDropzone({ isActive = false, onSuccess }: IngestionDrop
         results.push({ path: filePath, ok: true, questions: questions.length });
         if (!isBatch) {
           const count = questions.length;
+          const report = lastReportRef.current;
+          const topicsLine = report && report.paperName === paperName ? importTopicsLine(report) : null;
           toast.success(
             count === 1 ? "1 question extracted!" : `${count} questions extracted!`,
-            { description: `Paper: ${paperName}`, duration: 6000 }
+            { description: topicsLine ? `Paper: ${paperName}. ${topicsLine}` : `Paper: ${paperName}`, duration: topicsLine ? 9000 : 6000 }
           );
         }
       } catch (err) {
@@ -570,6 +581,7 @@ export function IngestionDropzone({ isActive = false, onSuccess }: IngestionDrop
                         {r.questionsSkipped > 0 && ` (${r.questionsSkipped} skipped because they were already extracted).`}
                         {r.marksChecksumOk === false && " Marks don't match the printed paper total."}
                       </p>
+                      {importTopicsLine(r) && <p className="text-sm text-muted-foreground -mt-2 mb-4">{importTopicsLine(r)}</p>}
 
                       {r.quarantined.length > 0 && (
                         <div className="mb-4">

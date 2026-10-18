@@ -16,6 +16,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { TaxonomyManager } from "./TaxonomyManager";
 import { UpdatesCard } from "./UpdatesCard";
+import { TopicsCard } from "./TopicsCard";
 import { SplashScreen } from "@/components/common/SplashScreen";
 import { cn } from "@/lib/utils";
 
@@ -193,8 +194,11 @@ export function Settings() {
       <div className="w-full max-w-4xl flex flex-col gap-6 mb-12">
         {/* ════════════════ TAB 1: CURRICULUM TAXONOMY ════════════════ */}
         {activeTab === "taxonomy" && (
-          <div className="rounded-xl border border-border/70 bg-card p-6 shadow-xs animate-in fade-in-50 duration-150">
-            <TaxonomyManager />
+          <div className="flex flex-col gap-6 animate-in fade-in-50 duration-150">
+            <TopicsCard />
+            <div className="rounded-xl border border-border/70 bg-card p-6 shadow-xs">
+              <TaxonomyManager />
+            </div>
           </div>
         )}
 

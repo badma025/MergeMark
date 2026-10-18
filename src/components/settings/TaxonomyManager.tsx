@@ -14,7 +14,8 @@ import {
   Folder,
   Tag,
   Check,
-  X
+  X,
+  AlignLeft
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +26,8 @@ export interface Topic {
   id: string;
   moduleId: string;
   name: string;
+  /** What a question on the topic asks about: MergeMark compares cards with it to suggest the topic */
+  description?: string | null;
 }
 
 export interface Module {
@@ -57,6 +60,8 @@ export function TaxonomyManager() {
 
   const [addingTopicFor, setAddingTopicFor] = useState<string | null>(null);
   const [newTopicName, setNewTopicName] = useState("");
+
+  const [describing, setDescribing] = useState<{ id: string; name: string; description: string } | null>(null);
 
   const [editingItem, setEditingItem] = useState<{
     type: "subject" | "module" | "topic";
@@ -165,6 +170,18 @@ export function TaxonomyManager() {
       loadTaxonomy();
     } catch (err) {
       toast.error("Failed to rename item", { description: String(err) });
+    }
+  };
+
+  const handleSaveDescription = async () => {
+    if (!describing) return;
+    try {
+      await invoke("set_topic_description", { id: describing.id, description: describing.description.trim() });
+      toast.success("Description saved");
+      setDescribing(null);
+      loadTaxonomy();
+    } catch (err) {
+      toast.error("Failed to save the description", { description: String(err) });
     }
   };
 
@@ -599,6 +616,7 @@ export function TaxonomyManager() {
                                     <div
                                       key={topic.id}
                                       className="group/topic inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-muted/40 hover:bg-muted/70 border border-border/60 text-xs text-foreground transition-all"
+                                      title={topic.description || undefined}
                                     >
                                       {editingItem?.id === topic.id ? (
                                         <div className="flex items-center gap-1">
@@ -626,6 +644,14 @@ export function TaxonomyManager() {
                                           <div className="flex items-center opacity-0 group-hover/topic:opacity-100 transition-opacity ml-1 gap-0.5">
                                             <button
                                               type="button"
+                                              onClick={() => setDescribing({ id: topic.id, name: topic.name, description: topic.description ?? "" })}
+                                              className="p-0.5 text-muted-foreground hover:text-foreground rounded"
+                                              title="Describe topic"
+                                            >
+                                              <AlignLeft className="size-2.5" />
+                                            </button>
+                                            <button
+                                              type="button"
                                               onClick={() => setEditingItem({ type: "topic", id: topic.id, name: topic.name })}
                                               className="p-0.5 text-muted-foreground hover:text-foreground rounded"
                                               title="Rename topic"
@@ -645,6 +671,41 @@ export function TaxonomyManager() {
                                       )}
                                     </div>
                                   ))}
+                                </div>
+                              )}
+
+                              {describing && module.topics?.some((t) => t.id === describing.id) && (
+                                <div className="flex flex-col gap-1.5 p-2 rounded-lg bg-background border border-border/80 animate-in fade-in-50">
+                                  <label htmlFor={`describe-${describing.id}`} className="text-xs font-medium text-foreground">
+                                    Description of “{describing.name}”
+                                  </label>
+                                  <textarea
+                                    id={`describe-${describing.id}`}
+                                    value={describing.description}
+                                    onChange={(e) => setDescribing({ ...describing, description: e.target.value })}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter" && !e.shiftKey) {
+                                        e.preventDefault();
+                                        handleSaveDescription();
+                                      }
+                                      if (e.key === "Escape") setDescribing(null);
+                                    }}
+                                    rows={2}
+                                    placeholder="What a question on this topic asks about, in a line"
+                                    className="w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary/50"
+                                    autoFocus
+                                  />
+                                  <div className="flex items-center justify-between gap-2">
+                                    <p className="text-[11px] text-muted-foreground">Helps MergeMark suggest this topic for your cards.</p>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <Button size="sm" variant="default" className="h-6 text-xs px-2" onClick={handleSaveDescription}>
+                                        Save
+                                      </Button>
+                                      <Button size="sm" variant="ghost" className="h-6 text-xs px-1.5 text-muted-foreground" onClick={() => setDescribing(null)}>
+                                        Cancel
+                                      </Button>
+                                    </div>
+                                  </div>
                                 </div>
                               )}
                             </div>

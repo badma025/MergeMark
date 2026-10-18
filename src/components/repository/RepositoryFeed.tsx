@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { QuestionCard, type QuestionCardProps } from "./QuestionCard";
+import type { CardTopics } from "@/lib/topics";
 import { AddQuestionModal } from "./AddQuestionModal";
 import { ManagePapersModal } from "./ManagePapersModal";
 import { useTaxonomy } from "@/lib/TaxonomyContext";
@@ -87,7 +88,6 @@ export function RepositoryFeed({
   const cardsMountedRef = useRef(false);
   const { subjects, topicsBySubject, loading: taxonomyLoading } = useTaxonomy();
 
-  const subjectNames = useMemo(() => (subjects || []).map(s => s?.name).filter(Boolean), [subjects]);
 
 
   const availablePapers = useMemo(() => {
@@ -135,6 +135,14 @@ export function RepositoryFeed({
       };
     });
   }, [questions, subjects]);
+
+  // The subjects with cards (and the one chosen): MergeMark lists dozens of subjects, most empty in any one library
+  const subjectNames = useMemo(() => {
+    const withCards = new Set(indexedQuestions.map((q) => q.resolvedSubject));
+    return (subjects || [])
+      .map((s) => s?.name)
+      .filter((name): name is string => !!name && (withCards.has(name) || name === selectedSubject));
+  }, [subjects, indexedQuestions, selectedSubject]);
 
   useEffect(() => {
     if (isActive) {
@@ -189,14 +197,19 @@ export function RepositoryFeed({
   const handleUpdate = useCallback(async (id: string, newContent: string, newMarks: number, newAnswerContent?: string, newTopics?: string[], newModule?: string) => {
     try {
       const newTopicsStr = newTopics ? JSON.stringify(newTopics) : undefined;
-      await invoke("update_question", { id, newContent, newMarks, newAnswerContent, newTopics: newTopicsStr, newModule });
+      // Topics chosen here settle the card's suggestions: the library says what it shows now
+      const shown = await invoke<CardTopics>("update_question", { id, newContent, newMarks, newAnswerContent, newTopics: newTopicsStr, newModule });
       setQuestions((prev) => 
-        prev.map(q => q.id === id ? { ...q, content: newContent, marks: newMarks, answerContent: newAnswerContent, topics: newTopicsStr ?? q.topics, module: newModule ?? (q as any).module } : q)
+        prev.map(q => q.id === id ? { ...q, content: newContent, marks: newMarks, answerContent: newAnswerContent, topics: shown.topics, suggestedTopics: shown.suggestedTopics, module: newModule ?? (q as any).module } : q)
       );
       toast.success("Question updated successfully");
     } catch (err) {
       toast.error("Failed to update question", { description: String(err) });
     }
+  }, []);
+
+  const handleTopicsChange = useCallback((id: string, shown: CardTopics) => {
+    setQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, topics: shown.topics, suggestedTopics: shown.suggestedTopics } : q)));
   }, []);
 
   const handleClearFilters = useCallback(() => {
@@ -713,6 +726,7 @@ export function RepositoryFeed({
                     onAddToWorksheet={handleAdd}
                     onDelete={handleDelete}
                     onUpdate={handleUpdate}
+                    onTopicsChange={handleTopicsChange}
                     data-question-card="true"
                   />
                 </li>

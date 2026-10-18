@@ -15,6 +15,7 @@ import { preprocessExamMarkdown } from "@/lib/preprocess-math";
 import { pagesLabel } from "@/lib/source-pages";
 import { resolveImageSrc } from "@/lib/image-src";
 import { SourcePagesDialog } from "./SourcePagesDialog";
+import { type CardTopics, pickerTopics, subjectHasTopics, topicNames } from "@/lib/topics";
 
 /**
  * Interactive Diagram Lightbox Modal with zoom, copy, and download controls.
@@ -183,6 +184,8 @@ export interface QuestionCardProps {
   subject: string;
   subtopic: string;
   topics?: string;
+  /** Topics MergeMark suggests for the card (a JSON list), shown as chips to accept or dismiss */
+  suggestedTopics?: string;
   marks: number;
   content: string;
   mathSnippet: string;
@@ -206,6 +209,8 @@ export interface QuestionCardProps {
   onAddToWorksheet?: (id: string) => void;
   onDelete?: (id: string) => void;
   onUpdate?: (id: string, newContent: string, newMarks: number, newAnswerContent?: string, newTopics?: string[], newModule?: string) => void;
+  /** A suggestion was accepted or dismissed: the card's topics and suggestions now */
+  onTopicsChange?: (id: string, shown: CardTopics) => void;
 }
 
 export const QuestionCard = memo(function QuestionCard(props: QuestionCardProps) {
@@ -216,6 +221,7 @@ export const QuestionCard = memo(function QuestionCard(props: QuestionCardProps)
     marks,
     content,
     topics,
+    suggestedTopics,
     answerContent,
     className,
     needsReview: initialNeedsReview,
@@ -229,8 +235,9 @@ export const QuestionCard = memo(function QuestionCard(props: QuestionCardProps)
     onAddToWorksheet,
     onUpdate,
     onDelete,
+    onTopicsChange,
   } = props;
-  const { subjects, topicsBySubject } = useTaxonomy();
+  const { subjects, topicsBySubject, loading: taxonomyLoading } = useTaxonomy();
   const displaySubject = subjects.find(s => s.id === subject)?.name || subject;
   const [isEditing, setIsEditing] = useState(false);
   const [isShowingAnswer, setIsShowingAnswer] = useState(false);
@@ -241,15 +248,10 @@ export const QuestionCard = memo(function QuestionCard(props: QuestionCardProps)
   // Delete asks twice: the first click arms it, the menu closing disarms it
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const sourcePages = sourcePath && sourceFirstPage != null && sourceLastPage != null ? pagesLabel(sourceFirstPage, sourceLastPage) : null;
-  let parsedTopics: string[] = [];
-  try {
-    if (topics) {
-      parsedTopics = JSON.parse(topics);
-      if (!Array.isArray(parsedTopics)) parsedTopics = [];
-    }
-  } catch (e) {
-    console.error("Failed to parse topics:", e);
-  }
+  const parsedTopics = topicNames(topics);
+  const suggested = topicNames(suggestedTopics);
+  // A subject with no topics: the card says where to add them, since there is nothing to suggest.
+  const noTopicsHint = !taxonomyLoading && parsedTopics.length === 0 && suggested.length === 0 && !subjectHasTopics(topicsBySubject[displaySubject]);
 
   let displayContent = preprocessExamMarkdown(stripAnswerSpaces(content ?? ""));
   const strippedAnswerContent = preprocessExamMarkdown(stripAnswerSpaces(answerContent ?? ""));
@@ -269,6 +271,16 @@ export const QuestionCard = memo(function QuestionCard(props: QuestionCardProps)
     onUpdate?.(id, editContent, editMarks, editAnswerContent || undefined, editTopics, module);
     lastCloseTime.current = Date.now();
     setIsEditing(false);
+  }
+
+  async function changeSuggestion(e: React.MouseEvent, topic: string, accept: boolean) {
+    e.stopPropagation();
+    try {
+      const shown = await invoke<CardTopics>(accept ? "accept_topic_suggestion" : "dismiss_topic_suggestion", { id, topic });
+      onTopicsChange?.(id, shown);
+    } catch (err) {
+      toast.error(accept ? "Could not add the topic" : "Could not dismiss the suggestion", { description: String(err) });
+    }
   }
 
   function handleCancel(e?: React.MouseEvent) {
@@ -333,6 +345,39 @@ export const QuestionCard = memo(function QuestionCard(props: QuestionCardProps)
               <span className="truncate">{topic}</span>
             </Badge>
           ))}
+          {suggested.map((topic) => (
+            <span
+              key={`suggested-${topic}`}
+              className="inline-flex h-5 max-w-full shrink-0 items-center overflow-hidden rounded-4xl border border-dashed border-blue-700 text-xs font-medium text-blue-300"
+            >
+              <button
+                type="button"
+                onClick={(e) => changeSuggestion(e, topic, true)}
+                className="h-full truncate pl-2 pr-1 hover:bg-blue-900/40 hover:text-blue-200 transition-colors"
+                title={`Suggested by MergeMark: click to tag this card "${topic}"`}
+              >
+                + {topic}?
+              </button>
+              <button
+                type="button"
+                onClick={(e) => changeSuggestion(e, topic, false)}
+                className="flex h-full items-center pl-0.5 pr-1.5 text-blue-400/70 hover:bg-blue-900/40 hover:text-blue-200 transition-colors"
+                title="Not this topic"
+                aria-label={`Dismiss the suggestion ${topic}`}
+              >
+                <X className="size-3" />
+              </button>
+            </span>
+          ))}
+          {noTopicsHint && (
+            <Badge
+              variant="outline"
+              className="text-xs font-normal border-dashed text-muted-foreground cursor-help"
+              title="This subject has no topics yet: add some in Settings → Curriculum Taxonomy and MergeMark will suggest them."
+            >
+              No topics yet
+            </Badge>
+          )}
           {(() => {
             const diffMatch = displayContent.match(/(?:\*{0,2}\[Difficulty:\s*([^*\]\)]+)\*{0,2}\]|\(([★*]{1,5}\+?)\))/i);
             if (diffMatch) {
@@ -515,20 +560,26 @@ export const QuestionCard = memo(function QuestionCard(props: QuestionCardProps)
             <div className="flex flex-col gap-2 shrink-0">
               <label className="text-sm font-semibold text-foreground">Topics:</label>
               <div className="flex flex-wrap items-center gap-1.5">
-                {(() => {
-                  if (displaySubject === "All") return [];
-                  const subjectMods = topicsBySubject[displaySubject] || {};
-                  return Object.values(subjectMods).flat();
-                })().map((topic) => {
+                {pickerTopics(
+                  displaySubject === "All" ? [] : Object.values(topicsBySubject[displaySubject] || {}).flat(),
+                  suggested,
+                  parsedTopics,
+                ).map((topic) => {
                   const isSelected = editTopics.includes(topic);
+                  const isSuggested = suggested.includes(topic);
                   return (
                     <Badge
                       key={topic}
                       variant={isSelected ? "default" : "outline"}
                       className={cn(
                         "cursor-pointer transition-colors text-xs font-medium py-0.5",
-                        isSelected ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-600" : "hover:bg-accent border-border"
+                        isSelected
+                          ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-600"
+                          : isSuggested
+                            ? "border-dashed border-blue-700 text-blue-300 hover:bg-blue-900/40"
+                            : "hover:bg-accent border-border"
                       )}
+                      title={isSuggested && !isSelected ? "Suggested by MergeMark" : undefined}
                       onClick={(e) => {
                         e.stopPropagation();
                         setEditTopics(prev =>
