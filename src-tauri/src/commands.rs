@@ -557,6 +557,7 @@ pub struct WorksheetCompileOptions {
     pub calculator: Option<String>,
     pub you_must_have: Option<String>,
     pub branding: Option<bool>,
+    pub paper_reference: Option<String>,
 }
 
 #[tauri::command]
@@ -645,6 +646,7 @@ pub async fn compile_worksheet(
         calculator: crate::worksheet::Calculator::from_name(opts.calculator.as_deref()),
         you_must_have: opts.you_must_have.clone().unwrap_or_default(),
         branding: opts.branding.unwrap_or(false),
+        paper_reference: opts.paper_reference.clone().unwrap_or_default(),
     };
     let latex = crate::worksheet::question_paper_latex(&questions, &paper)?;
 
@@ -667,7 +669,7 @@ pub async fn compile_worksheet(
 }
 
 /// The instructions a paper prints when the worksheet screen sends none.
-const DEFAULT_INSTRUCTIONS: &str = "Use black ink or ball-point pen.\nAnswer all questions.\nAnswer the questions in the spaces provided.\nYou must show all your working.";
+const DEFAULT_INSTRUCTIONS: &str = "Use black ink or ball-point pen.\nFill in the boxes at the top of this page with your name, centre number and candidate number.\nAnswer all questions.\nAnswer the questions in the spaces provided - there may be more space than you need.\nYou must show all your working.";
 
 /// What compiling answers when no pdflatex can run: the worksheet screen
 /// then offers to install MiKTeX.

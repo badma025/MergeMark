@@ -38,12 +38,13 @@ fn main() -> Result<(), String> {
         subject: "GCSE Combined Science".into(),
         school: "Sutton Grammar School".into(),
         minutes: None,
-        instructions: vec!["Use black ink or ball-point pen.".into(), "Answer all questions.".into(), "Answer the questions in the spaces provided.".into(), "You must show all your working.".into()],
+        instructions: vec!["Use black ink or ball-point pen.".into(), "Fill in the boxes at the top of this page with your name, centre number and candidate number.".into(), "Answer all questions.".into(), "Answer the questions in the spaces provided.".into(), "You must show all your working.".into()],
         cover: cover == "cover",
         layout: Layout::from_name(Some(layout)),
         calculator: Calculator::Allowed,
         you_must_have: "Ruler, protractor, calculator.".into(),
         branding: false,
+        paper_reference: "9MA0/01".into(),
     };
     std::fs::write(out, question_paper_latex(&questions, &opts)?).map_err(|e| e.to_string())
 }

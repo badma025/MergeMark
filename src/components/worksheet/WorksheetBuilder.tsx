@@ -93,9 +93,10 @@ export function WorksheetBuilder({ selectedQuestions, onRemove, onReorder, onCle
     chosenLayout ?? (selectedQuestions.some((q) => /a[ -]?level/i.test(q.subject)) ? "aLevel" : "gcse");
   const [calculator, setCalculator] = useState<"allowed" | "notAllowed" | "unstated">("allowed");
   const [youMustHave, setYouMustHave] = useState("");
+  const [paperReference, setPaperReference] = useState("");
   const [branding, setBranding] = useState(false);
   const [instructions, setInstructions] = useState(
-    "Use black ink or ball-point pen.\nAnswer all questions.\nAnswer the questions in the spaces provided.\nYou must show all your working."
+    "Use black ink or ball-point pen.\nFill in the boxes at the top of this page with your name, centre number and candidate number.\nAnswer all questions.\nAnswer the questions in the spaces provided - there may be more space than you need.\nYou must show all your working."
   );
 
   const progressPercent = Math.min(Math.round((totalMarks / (targetMarks || 1)) * 100), 100);
@@ -133,6 +134,7 @@ export function WorksheetBuilder({ selectedQuestions, onRemove, onReorder, onCle
           answerLayout,
           calculator,
           youMustHave: youMustHave.trim(),
+          paperReference: paperReference.trim(),
           branding,
         },
       });
@@ -466,6 +468,18 @@ export function WorksheetBuilder({ selectedQuestions, onRemove, onReorder, onCle
               </div>
             </div>
 
+            {/* Paper reference, printed in the cover's dark box */}
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-semibold text-foreground">Paper reference (optional)</label>
+              <input
+                type="text"
+                value={paperReference}
+                onChange={(e) => setPaperReference(e.target.value)}
+                placeholder="e.g. 9MA0/01 or Mock 1"
+                className="w-full rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-all"
+              />
+            </div>
+
             {/* Calculators and equipment */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="flex flex-col gap-1.5">
@@ -502,7 +516,7 @@ export function WorksheetBuilder({ selectedQuestions, onRemove, onReorder, onCle
                 className="rounded border-border text-primary focus:ring-primary size-4 cursor-pointer"
               />
               <label htmlFor="include-cover-page-cb" className="text-xs font-medium text-foreground cursor-pointer select-none">
-                Include a cover page (candidate details, instructions, examiner's grid)
+                Include a cover page (candidate details, instructions, information and advice)
               </label>
             </div>
             <div className="flex items-center gap-2">

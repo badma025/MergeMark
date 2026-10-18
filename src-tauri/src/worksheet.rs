@@ -71,6 +71,8 @@ pub struct PaperOptions {
     pub you_must_have: String,
     /// MergeMark's name in the footer and its logo on the cover.
     pub branding: bool,
+    /// A reference printed in the cover's dark box ("9FM0/01"); empty: no box.
+    pub paper_reference: String,
 }
 
 /// A question as the paper prints it.
@@ -217,19 +219,19 @@ pub fn question_paper_latex(questions: &[PaperQuestion], opts: &PaperOptions) ->
         Layout::ALevel => A_LEVEL_SPACE,
         Layout::QuestionSheet => SHEET_SPACE,
     });
-    t.push_str("\\pagestyle{fancy}\n\\fancyhf{}\n");
-    t.push_str(&format!("\\lhead{{\\footnotesize\\textcolor{{brandgray}}{{\\textbf{{{header_title}}}}}}}\n"));
+    // The pages as Edexcel's: no running title; a page a question runs on to
+    // is headed "Question N continued"; the page number and "Turn over" at the foot.
+    let _ = header_title;
+    t.push_str("\\pagestyle{fancy}\n\\fancyhf{}\n\\renewcommand{\\headrulewidth}{0pt}\n");
     if opts.layout == Layout::ALevel {
-        t.push_str("\\chead{\\small\\textbf{\\ifnum\\value{page}>\\value{qstart}\\ifx\\currentq\\empty\\else Question \\currentq\\ continued\\fi\\fi}}\n");
+        t.push_str("\\lhead{\\ifnum\\value{page}>\\value{qstart}\\ifx\\currentq\\empty\\else\\textbf{Question \\currentq\\ continued}\\fi\\fi}\n");
     }
-    t.push_str("\\rhead{\\footnotesize\\textcolor{brandgray}{\\textbf{Page \\thepage\\ of \\pageref{LastPage}}}}\n");
-    t.push_str("\\renewcommand{\\headrulewidth}{0.5pt}\n");
-    t.push_str("\\renewcommand{\\headrule}{\\hbox to\\headwidth{\\color{lightborder}\\leaders\\hrule height \\headrulewidth\\hfill}}\n");
+    t.push_str("\\lfoot{\\small\\thepage}\n");
     if opts.branding {
-        t.push_str("\\lfoot{\\scriptsize\\textcolor{gray!60}{Made with MergeMark}}\n");
+        t.push_str("\\cfoot{\\scriptsize\\textcolor{gray!60}{Made with MergeMark}}\n");
     }
-    t.push_str("\\rfoot{\\footnotesize\\textbf{Turn over}}\n");
-    t.push_str("\\fancypagestyle{cover}{\\fancyhf{}\\renewcommand{\\headrulewidth}{0pt}\\rfoot{\\footnotesize\\textbf{Turn over}}}\n");
+    t.push_str("\\rfoot{\\small\\textbf{\\textit{Turn over}} $\\blacktriangleright$}\n");
+    t.push_str("\\fancypagestyle{cover}{\\fancyhf{}\\renewcommand{\\headrulewidth}{0pt}}\n");
     t.push_str("\\begin{document}\n");
 
     let calculator_line = match opts.calculator {
@@ -300,75 +302,83 @@ pub fn question_paper_latex(questions: &[PaperQuestion], opts: &PaperOptions) ->
     Ok(t)
 }
 
+/// The cover, set out as Edexcel's: a frame holding the candidate's
+/// details (names, centre and candidate numbers), the school, the title,
+/// the time, the reference, the subject, the equipment and the box the total
+/// is written in; below it the calculator rule, instructions, information
+/// and advice.
 #[allow(clippy::too_many_arguments)]
 fn cover(t: &mut String, questions: &[PaperQuestion], opts: &PaperOptions, title: &str, subject: &str, school: &str, minutes: u32, total: i32, calculator_line: Option<&str>) {
-    t.push_str("\\begin{titlepage}\n\\thispagestyle{cover}\n\\noindent\n");
-    // Who the paper is for: the candidate's names and numbers.
-    t.push_str("\\begin{mdframed}[linewidth=0.8pt, linecolor=branddark, innertopmargin=8pt, innerbottommargin=10pt, innerleftmargin=10pt, innerrightmargin=10pt]\n");
-    t.push_str("{\\footnotesize Please write clearly in block capitals.}\\\\[0.3cm]\n");
-    t.push_str("\\begin{tabularx}{\\linewidth}{@{}l X l X@{}}\n\\textbf{Surname} & \\makebox[\\linewidth]{\\hrulefill} & \\textbf{Other names} & \\makebox[\\linewidth]{\\hrulefill} \\\\[0.5cm]\n\\end{tabularx}\n");
-    t.push_str("\\textbf{Centre number} \\ \\centreboxes \\hfill \\textbf{Candidate number} \\ \\candidateboxes\n\\end{mdframed}\n\\vspace{0.5cm}\n\n");
-    // What the paper is.
-    t.push_str("\\noindent\\begin{minipage}[t]{0.68\\linewidth}\n");
-    if !school.is_empty() {
-        t.push_str(&format!("{{\\large\\textbf{{{school}}}}}\\\\[0.2cm]\n"));
+    let school_node = if school.is_empty() { String::new() } else { format!("\\node[anchor=west] at (0.6,-4.05) {{\\LARGE\\bfseries {school}}};\n") };
+    let reference = latex_text(opts.paper_reference.trim());
+    let reference_box = if reference.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\\fill[black!70, rounded corners=4pt] (9.2,-5.82) rectangle (16.4,-6.95);\n\\fill[white] (9.32,-5.94) rectangle (11.5,-6.83);\n\\node[anchor=west, align=left] at (9.45,-6.38) {{\\small\\bfseries Paper\\\\[-1pt]reference}};\n\\node at (13.95,-6.38) {{\\color{{white}}\\fontsize{{24}}{{26}}\\selectfont\\bfseries {reference}}};\n"
+        )
+    };
+    let subject_line = if subject.is_empty() { title } else { subject };
+    let must_have = latex_text(opts.you_must_have.trim());
+    let frame = COVER_FRAME
+        .replace("@SCHOOL@", &school_node)
+        .replace("@TITLE@", title)
+        .replace("@TIME@", &time_in_words(minutes))
+        .replace("@REFERENCE@", &reference_box)
+        .replace("@SUBJECT@", subject_line)
+        .replace("@MUSTHAVE@", &must_have);
+    t.push_str("\\thispagestyle{cover}\n");
+    t.push_str(&frame);
+    t.push_str("\n\\vspace{0.3cm}\n");
+    if let Some(line) = calculator_line {
+        t.push_str(&format!("{{\\noindent\\hspace*{{0.9cm}}\\parbox{{15cm}}{{\\bfseries {line}}}\\par}}\n\\vspace{{0.2cm}}\n"));
     }
-    if !subject.is_empty() {
-        t.push_str(&format!("{{\\LARGE\\textbf{{{subject}}}}}\\\\[0.15cm]\n"));
-    }
-    t.push_str(&format!("{{\\Large {title}}}\\\\[0.4cm]\n"));
-    t.push_str(&format!("\\textbf{{Time}} \\quad {}\n", time_in_words(minutes)));
-    t.push_str("\\end{minipage}\\hfill\n");
-    if opts.branding {
-        t.push_str("\\begin{minipage}[t]{0.28\\linewidth}\\raggedleft\\includegraphics[height=1.2cm]{mergemark_logo.png}\\end{minipage}\n");
-    }
-    t.push_str("\n\\vspace{0.5cm}\n\\noindent\n");
-    // The equipment line, beside the box the total is written in.
-    t.push_str("\\begin{minipage}[t]{0.78\\linewidth}\n");
-    if !opts.you_must_have.trim().is_empty() {
-        t.push_str(&format!(
-            "\\fbox{{\\parbox{{\\dimexpr\\linewidth-2\\fboxsep-2\\fboxrule}}{{\\small\\textbf{{You must have:}} {}}}}}\n",
-            latex_text(opts.you_must_have.trim())
-        ));
-    }
-    t.push_str("\\end{minipage}\\hfill\n");
-    t.push_str("\\fbox{\\parbox[t][1.6cm]{2.6cm}{\\centering\\footnotesize Total Marks}}\n\n\\vspace{0.6cm}\n");
-    // Instructions, information and advice, as the boards set them out.
-    t.push_str("\\noindent\\textbf{\\large Instructions}\n\\begin{itemize}\n");
+    t.push_str("{\\noindent\\Large\\bfseries Instructions}\\par\n\\begin{itemize}[label={\\raisebox{-0.12em}{\\Large\\textbullet}}, leftmargin=0.8cm, itemsep=0.05cm, topsep=0.1cm]\n");
     for line in &opts.instructions {
         if !line.trim().is_empty() {
             t.push_str(&format!("\\item\\relax {}\n", latex_text(line.trim())));
         }
     }
-    if let Some(line) = calculator_line {
-        t.push_str(&format!("\\item\\relax {line}\n"));
+    t.push_str("\\end{itemize}\n{\\noindent\\Large\\bfseries Information}\\par\n\\begin{itemize}[label={\\raisebox{-0.12em}{\\Large\\textbullet}}, leftmargin=0.8cm, itemsep=0.05cm, topsep=0.1cm]\n");
+    let count = questions.len();
+    t.push_str(&format!(
+        "\\item There {} {count} question{} in this question paper. The total mark for this paper is {total}.\n",
+        if count == 1 { "is" } else { "are" },
+        if count == 1 { "" } else { "s" }
+    ));
+    t.push_str("\\item The marks for \\textbf{each} question are shown in brackets\\\\ -- \\textit{use this as a guide as to how much time to spend on each question.}\n\\end{itemize}\n");
+    t.push_str("{\\noindent\\Large\\bfseries Advice}\\par\n\\begin{itemize}[label={\\raisebox{-0.12em}{\\Large\\textbullet}}, leftmargin=0.8cm, itemsep=0.05cm, topsep=0.1cm]\n\\item Read each question carefully before you start to answer it.\n\\item Try to answer every question.\n\\item Check your answers if you have time at the end.\n\\end{itemize}\n\\vfill\n");
+    t.push_str("\\noindent\\hfill{\\large\\textbf{\\textit{Turn over}}} $\\blacktriangleright$");
+    if opts.branding {
+        t.push_str("\\\\[0.3cm]\n\\noindent\\hfill\\includegraphics[height=1.1cm]{mergemark_logo.png}");
     }
-    t.push_str("\\end{itemize}\n\\noindent\\textbf{\\large Information}\n\\begin{itemize}\n");
-    t.push_str(&format!("\\item The total mark for this paper is {total}.\n"));
-    t.push_str("\\item The marks for \\textbf{each} question are shown in brackets -- use this as a guide as to how much time to spend on each question.\n\\end{itemize}\n");
-    t.push_str("\\noindent\\textbf{\\large Advice}\n\\begin{itemize}\n\\item Read each question carefully before you start to answer it.\n\\item Try to answer every question.\n\\item Check your answers if you have time at the end.\n\\end{itemize}\n\\vfill\n");
-    // The examiner's grid, where it fits across the page.
-    if questions.len() <= 20 {
-        t.push_str("\\begin{center}\n\\footnotesize\\textbf{For examiner's use}\\\\[0.15cm]\n\\begin{tabular}{|l|");
-        for _ in questions {
-            t.push_str(">{\\centering\\arraybackslash}p{0.55cm}|");
-        }
-        t.push_str(">{\\centering\\arraybackslash}p{1.0cm}|}\n\\hline\nQuestion & ");
-        for i in 1..=questions.len() {
-            t.push_str(&format!("{i} & "));
-        }
-        t.push_str("Total \\\\\n\\hline\nMarks & ");
-        for q in questions {
-            t.push_str(&format!("{} & ", q.marks));
-        }
-        t.push_str(&format!("{total} \\\\\n\\hline\nScore & "));
-        for _ in questions {
-            t.push_str(" & ");
-        }
-        t.push_str(" \\\\\n\\hline\n\\end{tabular}\n\\end{center}\n");
-    }
-    t.push_str("\\end{titlepage}\n");
+    t.push_str("\n\\clearpage\n");
 }
+
+/// Edexcel's cover frame, drawn: @-names are filled in by `cover`.
+const COVER_FRAME: &str = r"\noindent\begin{tikzpicture}[x=1cm, y=1cm, every node/.style={inner sep=0pt}]
+\useasboundingbox (0,0.1) rectangle (17,-12.0);
+\draw[rounded corners=7pt, line width=1.3pt, black!55] (0.2,0) rectangle (16.8,-11.85);
+\node[anchor=north] at (8.5,-0.2) {\footnotesize\bfseries Please check the examination details below before entering your candidate information};
+\draw[rounded corners=7pt, line width=1.1pt, black!55] (0.6,-0.6) rectangle (16.4,-1.75);
+\draw[line width=1.1pt, black!55] (10.3,-0.6) -- (10.3,-1.75);
+\node[anchor=north west] at (0.8,-0.72) {\footnotesize Candidate surname};
+\node[anchor=north west] at (10.5,-0.72) {\footnotesize Other names};
+\node[anchor=north west] at (0.6,-2.0) {\small Centre Number};
+\node[anchor=north west] at (5.4,-2.0) {\small Candidate Number};
+\foreach \i in {0,...,4} \draw[line width=1.1pt, black!55] (0.6+0.9*\i,-2.5) rectangle (1.5+0.9*\i,-3.45);
+\foreach \i in {0,...,3} \draw[line width=1.1pt, black!55] (5.4+0.9*\i,-2.5) rectangle (6.3+0.9*\i,-3.45);
+@SCHOOL@\draw[rounded corners=7pt, line width=1.1pt, black!55] (0.6,-4.55) rectangle (16.4,-5.6);
+\node[anchor=west] at (0.8,-5.08) {\LARGE\bfseries @TITLE@};
+\node[anchor=north west] at (0.6,-5.95) {\small (Time: @TIME@)};
+@REFERENCE@\draw[rounded corners=7pt, line width=1.1pt, black!55] (0.6,-6.95) rectangle (16.4,-9.35);
+\node[anchor=north west, text width=15.3cm, align=left] at (0.85,-7.25) {\huge\bfseries @SUBJECT@};
+\draw[rounded corners=7pt, line width=1.1pt, black!55] (0.6,-9.65) rectangle (13.7,-11.45);
+\node[anchor=north west, text width=12.7cm, align=left] at (0.8,-9.82) {\bfseries You must have:\\ \mdseries @MUSTHAVE@};
+\draw[rounded corners=7pt, line width=1.1pt, black!55] (13.95,-9.65) rectangle (16.4,-11.45);
+\node[anchor=north] at (15.175,-9.82) {\footnotesize Total Marks};
+\end{tikzpicture}
+";
 
 #[allow(clippy::too_many_arguments)]
 fn heading(t: &mut String, opts: &PaperOptions, title: &str, subject: &str, school: &str, minutes: u32, total: i32, calculator_line: Option<&str>) {
@@ -398,6 +408,7 @@ const PREAMBLE: &str = r"\documentclass[11pt,a4paper]{article}
 \usepackage[scaled=0.92]{helvet}
 \renewcommand{\familydefault}{\sfdefault}
 \usepackage{fancyhdr}
+\usepackage{tikz}
 \definecolor{branddark}{HTML}{0F172A}
 \definecolor{brandgray}{HTML}{475569}
 \definecolor{lightborder}{HTML}{CBD5E1}
@@ -448,15 +459,20 @@ const GCSE_SPACE: &str = r"% Writing lines: two a mark, from two to twenty-four.
 /// A level: the parts' marks beside them; ruled lines after the question.
 const A_LEVEL_SPACE: &str = r"\newcommand{\partmark}[1]{\markonly{#1}}
 \newcommand{\partmarkworking}[1]{\markonly{#1}}
-% Two ruled lines a mark (at least eight), then lines to the foot of the
-% page. The last two lines go with the total, so it never stands alone on
-% a page; the filling lines start where the question's text does.
+% Lines as Edexcel rules them: 7.05 mm apart, evenly to the foot of the
+% page, from where the question's text starts. A question gets two lines a
+% mark (at least eight): its page filled, and more pages while it needs
+% them, with room kept for the total on the last.
 \makeatletter
 \newcommand{\fillline}{\hbox to\textwidth{\hskip\@totalleftmargin\hbox to\linewidth{\ruledline}\hss}}
 \makeatother
-\newcommand{\questionlines}[1]{\answerlines{\ifnum#1<5 6\else\numexpr2*#1-2\relax\fi}{\ruledline}%
-  \needspace{3.8cm}\answerlines{2}{\ruledline}%
-  \leaders\vbox to 8mm{\vfill\fillline}\vfill}
+\newdimen\linesneeded
+\newdimen\linesroom
+\newcommand{\filllines}{\par\hrule height 0pt\relax\xleaders\vbox to 7.05mm{\vfill\fillline}\vfill}
+\newcommand{\questionlines}[1]{\par\linesneeded=\dimexpr7.05mm*\ifnum#1<4 8\else\numexpr2*#1\relax\fi\relax
+  \loop\linesroom=\dimexpr\pagegoal-\pagetotal-2.4cm\relax
+  \ifdim\linesneeded>\linesroom\advance\linesneeded by -\linesroom\filllines\newpage\repeat
+  \filllines}
 ";
 
 /// A question sheet: the marks, no space.
@@ -481,6 +497,7 @@ mod tests {
             calculator: Calculator::Allowed,
             you_must_have: String::new(),
             branding: false,
+            paper_reference: String::new(),
         }
     }
 
@@ -548,7 +565,7 @@ mod tests {
         assert!(tex.contains("\\markonly{1}"), "multiple choice gets none: {tex}");
         assert!(tex.contains("Describe the method.\\partmark{6}"), "a question with no printed mark gets its total: {tex}");
         assert!(tex.contains("\\questiontotal{4}{6}{marks}"), "{tex}");
-        assert!(!tex.contains("\\clearpage"), "GCSE questions follow one another: {tex}");
+        assert_eq!(tex.matches("\\clearpage").count(), 1, "GCSE questions follow one another, after the cover: {tex}");
     }
 
     /// The A level layout starts each question on a page, heads a page it
@@ -557,7 +574,7 @@ mod tests {
     fn an_a_level_paper_gives_each_question_its_pages() {
         let qs = [question("Find $x$. **[3 marks]**", 3, "A Level Mathematics (Edexcel)"), question("Prove it. **[11 marks]**", 11, "A Level Mathematics (Edexcel)")];
         let tex = question_paper_latex(&qs, &options(Layout::ALevel)).unwrap();
-        assert_eq!(tex.matches("\\clearpage").count(), 2, "{tex}");
+        assert_eq!(tex.matches("\\clearpage").count(), 3, "the cover's, then each question's: {tex}");
         assert!(tex.contains("\\gdef\\currentq{2}") && tex.contains("Question \\currentq\\ continued"), "{tex}");
         assert!(tex.contains("\\questionlines{11}"), "{tex}");
         assert!(!tex.contains("Question 2 continued"), "no fixed blank continuation pages: {tex}");
@@ -599,7 +616,7 @@ mod tests {
         let tex = question_paper_latex(&qs, &opts).unwrap();
         assert!(!tex.to_lowercase().contains("official"), "{tex}");
         assert!(tex.contains("Calculators must \\textbf{not} be used.") && !tex.contains("Permitted"), "{tex}");
-        assert!(tex.contains("\\textbf{You must have:} Ruler, protractor"), "{tex}");
+        assert!(tex.contains("You must have:\\\\ \\mdseries Ruler, protractor"), "{tex}");
         assert!(tex.contains("1 hour 30 minutes") && tex.contains("Advice") && tex.contains("Total Marks"), "{tex}");
         assert!(!tex.contains("MergeMark") && !tex.contains("mergemark_logo"), "no branding unless asked: {tex}");
         opts.calculator = Calculator::Unstated;
@@ -607,6 +624,40 @@ mod tests {
         let tex = question_paper_latex(&qs, &opts).unwrap();
         assert!(!tex.contains("Calculators"), "{tex}");
         assert!(tex.contains("Made with MergeMark") && tex.contains("mergemark_logo"), "{tex}");
+    }
+
+    /// The cover is set out as Edexcel's: the details box with the
+    /// candidate's names and numbers, the paper's title, time, reference and
+    /// subject, "You must have" and the Total Marks box; then instructions,
+    /// information and advice. No examiner's grid (Edexcel prints none).
+    #[test]
+    fn the_cover_is_set_out_as_edexcels() {
+        let qs = [question("Find $x$. **[3 marks]**", 3, "Maths"), question("Find $y$. **[4 marks]**", 4, "Maths")];
+        let mut opts = options(Layout::ALevel);
+        opts.paper_reference = "9FM0/01".into();
+        opts.school = "Sutton Grammar School".into();
+        let tex = question_paper_latex(&qs, &opts).unwrap();
+        for part in ["Please check the examination details below before entering your candidate information", "Candidate surname", "Other names", "Centre Number", "Candidate Number", "Paper\\\\[-1pt]reference", "9FM0/01", "Sutton Grammar School", "You must have:", "Total Marks", "There are 2 questions in this question paper. The total mark for this paper is 7."] {
+            assert!(tex.contains(part), "{part}: {tex}");
+        }
+        assert!(!tex.contains("examiner"), "{tex}");
+        opts.paper_reference.clear();
+        let tex = question_paper_latex(&qs, &opts).unwrap();
+        assert!(!tex.contains("reference}"), "no reference box without a reference: {tex}");
+    }
+
+    /// A level answer lines are ruled as Edexcel rules them, 7.05 mm apart,
+    /// evenly to the foot of each page; pages are added for the marks, and
+    /// only a continuation page is headed.
+    #[test]
+    fn a_level_lines_are_ruled_as_edexcels() {
+        let tex = question_paper_latex(&[question("Prove it. **[11 marks]**", 11, "Maths")], &options(Layout::ALevel)).unwrap();
+        assert!(tex.contains("\\xleaders\\vbox to 7.05mm") && tex.contains("\\pagegoal"), "{tex}");
+        assert!(!tex.contains("\\leaders\\vbox to 8mm"), "{tex}");
+        // A page of lines a question runs on to keeps them: glue at the top of a
+        // page is dropped, so the fill starts with a rule of no height.
+        assert!(tex.contains("\\newcommand{\\filllines}{\\par\\hrule height 0pt\\relax\\xleaders"), "{tex}");
+        assert!(tex.contains("\\lhead{\\ifnum\\value{page}>\\value{qstart}"), "only continuation pages are headed: {tex}");
     }
 
     /// A question that opens with its figure keeps its number, beside the

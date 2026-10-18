@@ -1525,6 +1525,85 @@ pub fn relocate_misplaced_marks(raw_content: &str) -> String {
     result
 }
 
+fn table_token(i: usize) -> String {
+    format!("MMTABLE{i}MM")
+}
+
+/// A Markdown table (a `| ... |` row, a `| --- |` separator, more rows) as
+/// a boxed LaTeX table, as the boards print theirs: header bold, an empty
+/// header dropped, shrunk to the line if it is wider. Each table in `text`
+/// becomes a token in a paragraph of its own (`table_token`), so the rest of
+/// the conversion leaves it alone; the tables come back in order.
+fn take_markdown_tables(text: &str) -> (String, Vec<String>) {
+    let is_row = |l: &str| {
+        let t = l.trim();
+        t.len() >= 2 && t.starts_with('|') && t.ends_with('|')
+    };
+    let cells = |l: &str| -> Vec<String> {
+        let t = l.trim();
+        t[1..t.len() - 1].split('|').map(|c| c.trim().to_string()).collect()
+    };
+    let is_separator = |l: &str| {
+        is_row(l) && cells(l).iter().all(|c| {
+            let c = c.trim_matches(':');
+            c.len() >= 3 && c.chars().all(|ch| ch == '-')
+        })
+    };
+    let escape = |c: &str| {
+        let mut out = String::with_capacity(c.len());
+        let mut prev = '\0';
+        for ch in c.chars() {
+            if ch == '&' && prev != '\\' {
+                out.push('\\');
+            }
+            out.push(ch);
+            prev = ch;
+        }
+        out
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut tables = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if is_row(lines[i]) && i + 1 < lines.len() && is_separator(lines[i + 1]) {
+            let header = cells(lines[i]);
+            let mut rows: Vec<Vec<String>> = Vec::new();
+            let mut j = i + 2;
+            while j < lines.len() && is_row(lines[j]) {
+                rows.push(cells(lines[j]));
+                j += 1;
+            }
+            let columns = rows.iter().map(Vec::len).chain([header.len()]).max().unwrap_or(1);
+            let row = |r: &[String], bold: bool| {
+                let mut cs: Vec<String> = r.iter().map(|c| if bold && !c.is_empty() { format!("\\textbf{{{}}}", escape(c)) } else { escape(c) }).collect();
+                cs.resize(columns, String::new());
+                format!("{} \\\\ \\hline\n", cs.join(" & "))
+            };
+            let mut t = format!(
+                "\\par\\medskip{{\\renewcommand{{\\arraystretch}}{{1.4}}\\centering\\resizebox{{\\ifdim\\width>\\linewidth\\linewidth\\else\\width\\fi}}{{!}}{{\\begin{{tabular}}{{|l|{}}}\\hline\n",
+                "c|".repeat(columns.saturating_sub(1))
+            );
+            if header.iter().any(|c| !c.is_empty()) {
+                t.push_str(&row(&header, true));
+            }
+            for r in &rows {
+                t.push_str(&row(r, false));
+            }
+            t.push_str("\\end{tabular}}\\par}\\medskip\n");
+            out.push(String::new());
+            out.push(table_token(tables.len()));
+            out.push(String::new());
+            tables.push(t);
+            i = j;
+        } else {
+            out.push(lines[i].to_string());
+            i += 1;
+        }
+    }
+    (out.join("\n"), tables)
+}
+
 /// Every percent sign as `\%`: unescaped, LaTeX reads it as the start of a
 /// comment and drops the rest of its line. One already escaped is kept.
 fn escape_percent(text: &str) -> String {
@@ -1544,7 +1623,7 @@ fn escape_percent(text: &str) -> String {
 pub fn format_markdown_for_latex(raw_content: &str) -> String {
     let relocated = relocate_misplaced_marks(raw_content);
     let sanitized = sanitize_for_latex(&relocated);
-    let mut text = escape_percent(&sanitized.replace("\r\n", "\n"));
+    let (mut text, tables) = take_markdown_tables(&escape_percent(&sanitized.replace("\r\n", "\n")));
 
     // A part's marks become \partmark{N}: the paper (worksheet.rs) prints
     // them "(N)" at the right and gives the part its answer space.
@@ -1573,6 +1652,9 @@ pub fn format_markdown_for_latex(raw_content: &str) -> String {
     }
 
     let mut result = RE_LATEX_MULTIPLE_NL_SAFE.replace_all(&processed, "\n\n").to_string();
+    for (i, table) in tables.iter().enumerate() {
+        result = result.replace(&table_token(i), table);
+    }
     result = RE_LATEX_LEADING_NUM_SAFE.replace(&result, "").to_string();
     // A question that opens with a list keeps its number on the first item's line
     if let Some(rest) = result.trim_start().strip_prefix("\\par") {
@@ -3044,6 +3126,24 @@ mod tests {
         assert!(marks_output.contains("[5 marks]"));
         assert!(marks_output.contains("[1 marks]"));
         assert!(marks_output.contains("[3 marks]"));
+    }
+
+    /// A table prints as a table, boxed as the boards print theirs: OCR MEI
+    /// Further Jun 2024's probability table printed as a row of pipes. An
+    /// empty header row is dropped; a header row with text is bold.
+    #[test]
+    fn a_markdown_table_prints_as_a_table() {
+        let raw = "The distribution is given in the table below.\n\n|  |  |  |  |  |\n| --- | --- | --- | --- | --- |\n| $x$ | 0 | 1 | 2 | 3 |\n| $\\mathrm{P}(X = x)$ | $2c$ | $3c$ | $0.5 - c$ | $c$ |\n\n(a) Find the value of $c$.\n\n**[2 marks]**";
+        let print = format_markdown_for_latex(raw);
+        assert!(!print.contains("| ---") && !print.contains("| $x$"), "{print}");
+        assert!(print.contains("\\begin{tabular}{|l|c|c|c|c|}"), "{print}");
+        assert!(print.contains("$x$ & 0 & 1 & 2 & 3 \\\\ \\hline"), "{print}");
+        assert!(print.contains("$\\mathrm{P}(X = x)$ & $2c$ & $3c$ & $0.5 - c$ & $c$ \\\\ \\hline"), "{print}");
+        assert!(!print.contains(" &  &  & "), "the empty header row is dropped: {print}");
+        assert!(print.contains("table below.") && print.contains("Find the value of $c$.") && print.contains("\\partmark{2}"), "{print}");
+        let headed = format_markdown_for_latex("| Coefficient | Effect size |\n| --- | --- |\n| 0.1 | Small |\n| R&D | 50% |");
+        assert!(headed.contains("\\textbf{Coefficient} & \\textbf{Effect size} \\\\ \\hline"), "{headed}");
+        assert!(headed.contains("R\\&D & 50\\% \\\\ \\hline"), "{headed}");
     }
 
     /// A percent sign prints: in LaTeX it would start a comment, and the
