@@ -2,7 +2,11 @@
 
 ## Current work
 
-The active plan is [docs/RELEASE_1_0_PLAN.md](docs/RELEASE_1_0_PLAN.md) — MergeMark 1.0,
+**Start with [docs/TOPICS_1_0_PLAN.md](docs/TOPICS_1_0_PLAN.md)** (decided 18 Oct 2026): topic
+classification with a local embedding model, for every subject, is the work that now stands
+between MergeMark and v1.0.0. It extends the release plan below and says where things stand.
+
+The release plan is [docs/RELEASE_1_0_PLAN.md](docs/RELEASE_1_0_PLAN.md) — MergeMark 1.0,
 approved 5 October 2026. Read it before starting work on the import engine, the
 desktop app or the release. It records the scope decisions already taken, so do
 not re-litigate them; it also corrects two things `ROUND2_HANDOFF.md` and

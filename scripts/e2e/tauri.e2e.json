@@ -1,0 +1,12 @@
+{
+  "identifier": "com.mergemark.e2e",
+  "productName": "MergeMark E2E",
+  "app": {
+    "security": {
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["$APPDATA/**/*", "$RESOURCE/**/*", "C:/Users/alimb/AppData/Local/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/com.mergemark.e2e/**/*"]
+      }
+    }
+  }
+}

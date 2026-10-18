@@ -67,3 +67,4 @@ papers/
 
 # PDFium for macOS, fetched by scripts/fetch-pdfium-macos.sh (not committed)
 src-tauri/libpdfium.dylib
+scripts/e2e/events.jsonl
