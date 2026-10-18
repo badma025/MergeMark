@@ -68,8 +68,10 @@ export function TopicsCard() {
         </h2>
         <p className="text-xs text-muted-foreground mt-0.5">
           MergeMark gives each imported card topics from its subject's list below, with a model that runs on this computer and
-          sends nothing anywhere. A topic it is confident of is tagged; otherwise the card suggests up to three, to accept or
-          dismiss with a click. Your choices, and a description for each topic, help it suggest better.
+          sends nothing anywhere. A topic it is confident of is tagged (only a topic with a description, in a subject of 6
+          topics or more); otherwise the card suggests up to three, to accept or dismiss with a click. Your choices, and a
+          description for each topic, help it suggest better. After changing a subject's topics, suggest again to refresh
+          the cards that have none.
         </p>
         {settings?.unavailable && (
           <p className="text-xs text-amber-600 dark:text-amber-400 mt-2">

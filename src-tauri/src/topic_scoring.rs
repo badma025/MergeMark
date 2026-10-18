@@ -9,11 +9,13 @@ use crate::topic_model::similarity;
 use regex::Regex;
 use std::sync::LazyLock;
 
-/// A topic a card may get, with its vector.
+/// A topic a card may get, with its vector, and whether it has a
+/// description (a bare name is only ever suggested: see [`decide`]).
 #[derive(Debug, Clone)]
 pub struct TopicVector {
     pub name: String,
     pub vector: Vec<f32>,
+    pub described: bool,
 }
 
 /// A card the user has tagged (or accepted topics for), with its vector.
@@ -42,6 +44,7 @@ pub struct ScoringParams {
 pub struct ScoredTopic {
     pub name: String,
     pub probability: f32,
+    pub described: bool,
 }
 
 /// The topics' probabilities for a card, most probable first. `words` is
@@ -83,7 +86,7 @@ pub fn score_topics(card: &[f32], words: &str, topics: &[TopicVector], tagged: &
     }
     let probability: Vec<f32> = mass.into_iter().map(|m| m / total).collect();
 
-    let mut scored: Vec<ScoredTopic> = topics.iter().zip(probability).map(|(t, p)| ScoredTopic { name: t.name.clone(), probability: p }).collect();
+    let mut scored: Vec<ScoredTopic> = topics.iter().zip(probability).map(|(t, p)| ScoredTopic { name: t.name.clone(), probability: p, described: t.described }).collect();
     scored.sort_by(|a, b| b.probability.total_cmp(&a.probability));
     scored
 }
@@ -98,11 +101,25 @@ pub struct Decision {
 
 pub const SUGGESTIONS: usize = 3;
 
-pub fn decide(scored: &[ScoredTopic], threshold: f32) -> Decision {
-    match scored.first() {
-        Some(best) if best.probability >= threshold => Decision { assigned: vec![best.name.clone()], suggested: Vec::new() },
-        Some(_) => Decision { assigned: Vec::new(), suggested: scored.iter().take(SUGGESTIONS).map(|s| s.name.clone()).collect() },
-        None => Decision::default(),
+/// The fewest topics a card is scored among for the model to assign one:
+/// over a short list the probabilities run high whatever the card (a
+/// subject of one topic gives it all), and the threshold was measured on
+/// lists of 6 topics and more (examples/topic_eval.rs).
+pub const MIN_TOPICS_TO_ASSIGN: usize = 6;
+
+/// What a card gets from its topics as scored (`candidates` of them, the
+/// most probable first, less any the card has or its user dismissed): the
+/// most probable assigned when it reaches `threshold`, has a description and
+/// was scored among enough topics; otherwise the best few suggested. A bare
+/// topic name is only ever suggested: on bare names the model is right too
+/// seldom to tag a card by itself. No threshold: suggestions only.
+pub fn decide(scored: &[ScoredTopic], candidates: usize, threshold: Option<f32>) -> Decision {
+    match (scored.first(), threshold) {
+        (Some(best), Some(threshold)) if best.probability >= threshold && best.described && candidates >= MIN_TOPICS_TO_ASSIGN => {
+            Decision { assigned: vec![best.name.clone()], suggested: Vec::new() }
+        }
+        (Some(_), _) => Decision { assigned: Vec::new(), suggested: scored.iter().take(SUGGESTIONS).map(|s| s.name.clone()).collect() },
+        (None, _) => Decision::default(),
     }
 }
 
@@ -200,7 +217,7 @@ mod tests {
     }
 
     fn topic(name: &str, vector: [f32; 2]) -> TopicVector {
-        TopicVector { name: name.into(), vector: vector.to_vec() }
+        TopicVector { name: name.into(), vector: vector.to_vec(), described: true }
     }
 
     const PARAMS: ScoringParams = ScoringParams { temperature: 0.1, neighbours: 3, neighbour_offset: 0.0, name_bonus: 0.0 };
@@ -212,6 +229,10 @@ mod tests {
         assert_eq!(scored[0].name, "Waves");
         assert!((scored.iter().map(|s| s.probability).sum::<f32>() - 1.0).abs() < 1e-5);
         assert!(scored[0].probability > 0.8);
+        // Whether a topic has a description goes with its score.
+        assert!(scored[0].described);
+        let bare = TopicVector { name: "Bare".into(), vector: vec![1.0, 0.0], described: false };
+        assert!(!score_topics(&[1.0, 0.0], "", &[bare], &[], &PARAMS)[0].described);
     }
 
     #[test]
@@ -254,9 +275,23 @@ mod tests {
 
     #[test]
     fn a_confident_topic_is_assigned_and_otherwise_three_are_suggested() {
-        let scored = |p: [f32; 4]| -> Vec<ScoredTopic> { ["A", "B", "C", "D"].iter().zip(p).map(|(n, p)| ScoredTopic { name: n.to_string(), probability: p }).collect() };
-        assert_eq!(decide(&scored([0.7, 0.2, 0.05, 0.05]), 0.6), Decision { assigned: vec!["A".into()], suggested: vec![] });
-        assert_eq!(decide(&scored([0.5, 0.3, 0.1, 0.1]), 0.6), Decision { assigned: vec![], suggested: vec!["A".into(), "B".into(), "C".into()] });
-        assert_eq!(decide(&[], 0.6), Decision::default());
+        let scored = |p: [f32; 4]| -> Vec<ScoredTopic> { ["A", "B", "C", "D"].iter().zip(p).map(|(n, p)| ScoredTopic { name: n.to_string(), probability: p, described: true }).collect() };
+        let enough = MIN_TOPICS_TO_ASSIGN;
+        assert_eq!(decide(&scored([0.7, 0.2, 0.05, 0.05]), enough, Some(0.6)), Decision { assigned: vec!["A".into()], suggested: vec![] });
+        assert_eq!(decide(&scored([0.5, 0.3, 0.1, 0.1]), enough, Some(0.6)), Decision { assigned: vec![], suggested: vec!["A".into(), "B".into(), "C".into()] });
+        // No threshold (automatic tagging off, or a card with topics): suggestions only.
+        assert_eq!(decide(&scored([0.7, 0.2, 0.05, 0.05]), enough, None), Decision { assigned: vec![], suggested: vec!["A".into(), "B".into(), "C".into()] });
+        assert_eq!(decide(&[], enough, Some(0.6)), Decision::default());
+    }
+
+    /// The model is right too seldom on a bare topic name, or among a few
+    /// topics, to tag a card by itself: those are only suggested.
+    #[test]
+    fn a_bare_name_or_a_short_list_is_only_suggested() {
+        let bare = [ScoredTopic { name: "A".into(), probability: 0.99, described: false }, ScoredTopic { name: "B".into(), probability: 0.01, described: true }];
+        assert_eq!(decide(&bare, MIN_TOPICS_TO_ASSIGN, Some(0.6)), Decision { assigned: vec![], suggested: vec!["A".into(), "B".into()] });
+        let described = [ScoredTopic { name: "A".into(), probability: 0.99, described: true }];
+        assert_eq!(decide(&described, MIN_TOPICS_TO_ASSIGN - 1, Some(0.6)), Decision { assigned: vec![], suggested: vec!["A".into()] });
+        assert_eq!(decide(&described, MIN_TOPICS_TO_ASSIGN, Some(0.6)), Decision { assigned: vec!["A".into()], suggested: vec![] });
     }
 }

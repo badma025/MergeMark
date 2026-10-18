@@ -21,7 +21,7 @@
 
 use mergemark_lib::topic_lists::shipped;
 use mergemark_lib::topic_model::{self, ModelFile, ModelSpec, Pooling, Scope, TopicModel};
-use mergemark_lib::topic_scoring::{card_text, score_topics, topic_text, ScoringParams, TaggedCard, TopicVector};
+use mergemark_lib::topic_scoring::{card_text, decide, score_topics, topic_text, ScoredTopic, ScoringParams, TaggedCard, TopicVector};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -153,10 +153,11 @@ fn main() -> Result<(), String> {
             }
         }
         use rayon::prelude::*;
+        let labels: Vec<Vec<String>> = cards.iter().map(|c| c.labels.clone()).collect();
         let measured: Vec<Measure> = grid
             .par_iter()
             .map(|(topic_form, topic_vectors, scope, params)| {
-                let scored = score_all(&cards, &card_vectors, &topics, topic_vectors, scope, params);
+                let scored = score_all(&cards, &card_vectors, &topics, topic_vectors, *topic_form == "names+descriptions", scope, params, &labels);
                 Measure::of(&embedding, topic_form, scope, *params, seconds, &cards, &scored)
             })
             .collect();
@@ -314,9 +315,12 @@ fn write_vectors(file: &Path, vectors: &[Vec<f32>]) -> Result<(), String> {
 }
 
 /// Each card's topics, most probable first, scored against its subject's
-/// topics (or its module's, for scope "module"); with neighbours, the
-/// labelled cards of the subject's other papers stand for the user's tags.
-fn score_all(cards: &[Card], vectors: &[Vec<f32>], topics: &[Topic], topic_vectors: &[Vec<f32>], scope: &str, params: &ScoringParams) -> Vec<Vec<(String, f32)>> {
+/// topics (or its module's, for scope "module"; `described`: the topic
+/// vectors are of names with descriptions); with neighbours, the cards of
+/// the subject's other papers stand as tagged cards, with `examples` (by
+/// card) as their topics: the labels for a user's tags, or the model's own.
+#[allow(clippy::too_many_arguments)]
+fn score_all(cards: &[Card], vectors: &[Vec<f32>], topics: &[Topic], topic_vectors: &[Vec<f32>], described: bool, scope: &str, params: &ScoringParams, examples: &[Vec<String>]) -> Vec<Vec<ScoredTopic>> {
     cards
         .iter()
         .enumerate()
@@ -325,7 +329,7 @@ fn score_all(cards: &[Card], vectors: &[Vec<f32>], topics: &[Topic], topic_vecto
                 .iter()
                 .zip(topic_vectors)
                 .filter(|(t, _)| t.subject == card.subject && (scope == "subject" || t.module == card.module))
-                .map(|(t, v)| TopicVector { name: t.name.clone(), vector: v.clone() })
+                .map(|(t, v)| TopicVector { name: t.name.clone(), vector: v.clone(), described: described && !t.description.trim().is_empty() })
                 .collect();
             // Two modules of a subject can share a topic name: one candidate a name.
             let mut seen = std::collections::HashSet::new();
@@ -334,13 +338,14 @@ fn score_all(cards: &[Card], vectors: &[Vec<f32>], topics: &[Topic], topic_vecto
                 cards
                     .iter()
                     .zip(vectors)
-                    .filter(|(c, _)| c.subject == card.subject && c.paper != card.paper && !c.labels.is_empty())
-                    .map(|(c, v)| TaggedCard { vector: v.clone(), topics: c.labels.clone() })
+                    .zip(examples)
+                    .filter(|((c, _), topics)| c.subject == card.subject && c.paper != card.paper && !topics.is_empty())
+                    .map(|((_, v), topics)| TaggedCard { vector: v.clone(), topics: topics.clone() })
                     .collect()
             } else {
                 Vec::new()
             };
-            score_topics(&vectors[i], &card.text, &candidates, &tagged, params).into_iter().map(|s| (s.name, s.probability)).collect()
+            score_topics(&vectors[i], &card.text, &candidates, &tagged, params)
         })
         .collect()
 }
@@ -414,8 +419,8 @@ fn threshold(decided: &[(f32, bool)], precision: f32) -> Option<f32> {
 }
 
 impl Measure {
-    fn of(embedding: &Embedding, topics: &str, scope: &str, params: ScoringParams, embed_seconds: f32, cards: &[Card], scored: &[Vec<(String, f32)>]) -> Self {
-        let decided: Vec<(f32, bool)> = cards.iter().zip(scored).map(|(c, s)| s.first().map_or((0.0, false), |(name, p)| (*p, c.labels.contains(name)))).collect();
+    fn of(embedding: &Embedding, topics: &str, scope: &str, params: ScoringParams, embed_seconds: f32, cards: &[Card], scored: &[Vec<ScoredTopic>]) -> Self {
+        let decided: Vec<(f32, bool)> = cards.iter().zip(scored).map(|(c, s)| s.first().map_or((0.0, false), |t| (t.probability, c.labels.contains(&t.name)))).collect();
         let subjects: std::collections::BTreeSet<&str> = cards.iter().map(|c| c.subject.as_str()).collect();
         let targets: Vec<Target> = PRECISIONS
             .iter()
@@ -445,8 +450,8 @@ impl Measure {
             m.cards += 1;
             if !card.labels.is_empty() {
                 m.labelled += 1;
-                m.top1 += s.first().is_some_and(|(n, _)| card.labels.contains(n)) as usize;
-                m.top3 += s.iter().take(3).any(|(n, _)| card.labels.contains(n)) as usize;
+                m.top1 += s.first().is_some_and(|t| card.labels.contains(&t.name)) as usize;
+                m.top3 += s.iter().take(3).any(|t| card.labels.contains(&t.name)) as usize;
             }
             if at95.is_some_and(|t| *p >= t) {
                 m.assigned += 1;
@@ -575,26 +580,30 @@ struct Tally {
 }
 
 impl Tally {
-    fn add(&mut self, labels: &[String], scored: &[(String, f32)], threshold: f32) {
-        let top1 = scored.first().is_some_and(|(n, _)| labels.contains(n));
-        let top3 = scored.iter().take(3).any(|(n, _)| labels.contains(n));
+    /// A card's topics as scored, decided as the app decides them.
+    fn add(&mut self, labels: &[String], scored: &[ScoredTopic], threshold: f32) {
+        let top1 = scored.first().is_some_and(|t| labels.contains(&t.name));
+        let top3 = scored.iter().take(3).any(|t| labels.contains(&t.name));
         self.cards += 1;
         self.top1 += top1 as usize;
         self.top3 += top3 as usize;
-        if scored.first().is_some_and(|(_, p)| *p >= threshold) {
-            self.assigned += 1;
-            self.right += top1 as usize;
-        } else {
+        let decision = decide(scored, scored.len(), Some(threshold));
+        if decision.assigned.is_empty() {
             self.suggested += 1;
-            self.suggested_right += top3 as usize;
+            self.suggested_right += decision.suggested.iter().any(|t| labels.contains(t)) as usize;
+        } else {
+            self.assigned += 1;
+            self.right += decision.assigned.iter().all(|t| labels.contains(t)) as usize;
         }
     }
 }
 
 /// The model in `dir` as the app runs it (its weights, spec and calibration
-/// from `topic-model.json`), on the labelled cards: in a library whose
-/// subject has tagged cards (the labelled cards of its other papers), and in
-/// a new one (none). Written to `out`/shipped.md.
+/// from `topic-model.json`, and the app's own decision), on the labelled
+/// cards: in a library whose subject has tagged cards (the labelled cards of
+/// its other papers), in one whose tagged cards carry the model's own tags
+/// (papers imported and left as tagged), in a new one (none), and with bare
+/// topic names (no descriptions). Written to `out`/shipped.md.
 fn measure_shipped(dir: &Path, cards: &[Card], topics: &[Topic], out: &Path) -> Result<(), String> {
     let file = ModelFile::read(dir)?;
     let c = file.calibration;
@@ -603,19 +612,31 @@ fn measure_shipped(dir: &Path, cards: &[Card], topics: &[Topic], out: &Path) -> 
     let card_vectors = model.embed_queries(&cards.iter().map(|c| c.text.as_str()).collect::<Vec<_>>())?;
     let topic_texts: Vec<String> = topics.iter().map(|t| topic_text(&t.name, Some(&t.description))).collect();
     let topic_vectors = model.embed_passages(&topic_texts.iter().map(String::as_str).collect::<Vec<_>>())?;
+    let name_texts: Vec<String> = topics.iter().map(|t| topic_text(&t.name, None)).collect();
+    let name_vectors = model.embed_passages(&name_texts.iter().map(String::as_str).collect::<Vec<_>>())?;
     let seconds = started.elapsed().as_secs_f32();
     let scope = match c.scope {
         Scope::Subject => "subject",
         Scope::Module => "module",
     };
-    let libraries = [("tagged cards (the subject's other papers)", c.neighbours), ("a new library (no tagged cards)", 0)];
+    let params = |neighbours: usize| ScoringParams { temperature: c.temperature, neighbours, neighbour_offset: c.neighbour_offset, name_bonus: c.name_bonus };
+    let labels: Vec<Vec<String>> = cards.iter().map(|c| c.labels.clone()).collect();
+    // The tags the model gives each card by itself, in a new library.
+    let own: Vec<Vec<String>> = score_all(cards, &card_vectors, topics, &topic_vectors, true, scope, &params(0), &labels)
+        .iter()
+        .map(|s| decide(s, s.len(), Some(c.threshold)).assigned)
+        .collect();
+    let libraries: [(&str, Vec<Vec<ScoredTopic>>); 4] = [
+        ("tagged cards (the subject's other papers, as labelled)", score_all(cards, &card_vectors, topics, &topic_vectors, true, scope, &params(c.neighbours), &labels)),
+        ("tagged cards carrying the model's own tags", score_all(cards, &card_vectors, topics, &topic_vectors, true, scope, &params(c.neighbours), &own)),
+        ("a new library (no tagged cards)", score_all(cards, &card_vectors, topics, &topic_vectors, true, scope, &params(0), &labels)),
+        ("bare topic names (no descriptions), new library", score_all(cards, &card_vectors, topics, &name_vectors, false, scope, &params(0), &labels)),
+    ];
     let mut overall = Vec::new();
     let mut by_subject: BTreeMap<String, Vec<Tally>> = BTreeMap::new();
-    for (i, (_, neighbours)) in libraries.iter().enumerate() {
-        let params = ScoringParams { temperature: c.temperature, neighbours: *neighbours, neighbour_offset: c.neighbour_offset, name_bonus: c.name_bonus };
-        let scored = score_all(cards, &card_vectors, topics, &topic_vectors, scope, &params);
+    for (i, (_, scored)) in libraries.iter().enumerate() {
         let mut all = Tally::default();
-        for (card, s) in cards.iter().zip(&scored) {
+        for (card, s) in cards.iter().zip(scored.iter()) {
             all.add(&card.labels, s, c.threshold);
             by_subject.entry(card.subject.clone()).or_insert_with(|| vec![Tally::default(); libraries.len()])[i].add(&card.labels, s, c.threshold);
         }
@@ -646,9 +667,20 @@ fn measure_shipped(dir: &Path, cards: &[Card], topics: &[Topic], out: &Path) -> 
             share(t.suggested_right, t.suggested)
         ));
     }
-    md.push_str("\n## By subject\n\n| subject | cards | top-1 | top-3 | assigned, right (tagged cards) | assigned, right (new library) |\n|---|---|---|---|---|---|\n");
+    md.push_str("\n## By subject\n\n| subject | cards | top-1 | top-3 | assigned, right (tagged cards) | assigned, right (the model's own tags) | assigned, right (new library) |\n|---|---|---|---|---|---|---|\n");
     for (subject, t) in &by_subject {
-        md.push_str(&format!("| {subject} | {} | {} | {} | {}, {} | {}, {} |\n", t[0].cards, share(t[0].top1, t[0].cards), share(t[0].top3, t[0].cards), t[0].assigned, t[0].right, t[1].assigned, t[1].right));
+        md.push_str(&format!(
+            "| {subject} | {} | {} | {} | {}, {} | {}, {} | {}, {} |\n",
+            t[0].cards,
+            share(t[0].top1, t[0].cards),
+            share(t[0].top3, t[0].cards),
+            t[0].assigned,
+            t[0].right,
+            t[1].assigned,
+            t[1].right,
+            t[2].assigned,
+            t[2].right
+        ));
     }
     std::fs::write(out.join("shipped.md"), &md).map_err(|e| e.to_string())?;
     for ((label, _), t) in libraries.iter().zip(&overall) {

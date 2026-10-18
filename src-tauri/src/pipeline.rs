@@ -3185,17 +3185,14 @@ mod tests {
     /// page 0 as a cover).
     fn two_questions() -> Vec<PageInput> {
         vec![
-            PageInput { kind: PageInputKind::TextOnly, text: "Physics Paper 1
-Answer ALL questions".into() },
+            PageInput { kind: PageInputKind::TextOnly, text: "Physics Paper 1\nAnswer ALL questions".into() },
             PageInput {
                 kind: PageInputKind::TextOnly,
-                text: "1 Explain why the resistance of a filament lamp increases as its temperature rises during operation. [3 marks]
-(Total for Question 1 is 3 marks)".into(),
+                text: "1 Explain why the resistance of a filament lamp increases as its temperature rises during operation. [3 marks]\n(Total for Question 1 is 3 marks)".into(),
             },
             PageInput {
                 kind: PageInputKind::TextOnly,
-                text: "2 State one advantage of using a data logger rather than a manual stopwatch when measuring this experiment carefully. [2 marks]
-(Total for Question 2 is 2 marks)".into(),
+                text: "2 State one advantage of using a data logger rather than a manual stopwatch when measuring this experiment carefully. [2 marks]\n(Total for Question 2 is 2 marks)".into(),
             },
         ]
     }

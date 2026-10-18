@@ -42,11 +42,11 @@ Each imported card's ⋯ menu (top right of the card) has **Compare with the pap
 ## Topics
 MergeMark gives each imported question topics from its subject's list, with a small model that runs on your computer and sends nothing anywhere. It compares the question's text with each topic's name and description, and with the cards you have already tagged in that subject.
 
-- **A topic MergeMark is confident of is tagged.** On the questions it was tested on, these tags were right at least 19 times in 20. Otherwise the card shows up to three **suggestions** with a dashed outline: click one to tag the card with it, or its × to dismiss it. A dismissed topic is not suggested for that card again, nor is a topic you take off a card in its editor.
+- **A topic MergeMark is confident of is tagged.** On the questions it was tested on, these tags were right at least 19 times in 20. Only a topic with a description is tagged this way, and only in a subject with at least 6 topics; otherwise MergeMark suggests. Otherwise the card shows up to three **suggestions** with a dashed outline: click one to tag the card with it, or its × to dismiss it. A dismissed topic is not suggested for that card again, nor is a topic you take off a card in its editor.
 - **Your choices teach it.** Each card you tag helps it suggest topics for the next questions in that subject.
-- **Cards imported before 1.0**, or before their subject had topics, have none: **Settings → Curriculum Taxonomy → Suggest topics for untagged cards** gives them topics or suggestions.
+- **Cards imported before 1.0**, or before their subject had topics, have none: **Settings → Curriculum Taxonomy → Suggest topics for untagged cards** gives them topics or suggestions. Run it again after changing a subject's topics: the cards with no topic get fresh suggestions.
 - **Suggestions only:** in the same place, turn off **Tag cards when MergeMark is confident**, and every topic is suggested, none tagged for you.
-- **Your own subjects work too.** Give a subject topics in **Settings → Curriculum Taxonomy**, and give each a one-line description (point at a topic and choose **Describe topic**): MergeMark compares questions with it. A subject with no topics imports its questions untagged, and their cards say "No topics yet".
+- **Your own subjects work too.** Give a subject topics in **Settings → Curriculum Taxonomy**, and give each a one-line description (point at a topic and choose **Describe topic**): MergeMark compares questions with it, and tags cards with a topic by itself only when the topic has a description. A subject with no topics imports its questions untagged, and their cards say "No topics yet".
 - The model only suggests topics. A question's text, marks and diagrams are always the import's.
 
 ## Mark schemes

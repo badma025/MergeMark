@@ -1,5 +1,5 @@
 {
-  "about": "The right topics for the cards of labelled papers, by question number: the measure of MergeMark's topic suggestions (src-tauri/examples/topic_eval.rs). Topics are names from src-tauri/src/topic_lists.json; a card may have several, or none when no topic of its subject fits. Card texts are not kept here (exam papers are copyright): the evaluation reads them from an import run's cards JSON, found by slug.",
+  "about": "The right topics for the cards of labelled papers, by question number: the measure of MergeMark's topic suggestions (src-tauri/examples/topic_eval.rs). Topics are names from src-tauri/src/topic_lists.json; a card may have several, or none when no topic of its subject fits. Card texts are not kept here (exam papers are copyright): the evaluation reads them from an import run's cards JSON, found by slug. Labelled by an AI assistant (Claude) during development, from the cards' text, and not yet checked by a person.",
   "papers": [
     {
       "paper": "papers/used/Biology_A-level_Past-Papers_Edexcel-A__June_2021_QP_-_Paper_1_Edexcel_(A)_Biology_AS-level.pdf",

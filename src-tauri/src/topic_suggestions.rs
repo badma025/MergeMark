@@ -9,7 +9,7 @@
 //! computed from, so a text is embedded again only when it changes.
 
 use crate::topic_model::{Calibration, ModelFile, Scope, TopicModel};
-use crate::topic_scoring::{card_text, score_topics, topic_text, ScoredTopic, ScoringParams, TaggedCard, TopicVector, SUGGESTIONS};
+use crate::topic_scoring::{card_text, decide, score_topics, topic_text, Decision, ScoredTopic, ScoringParams, TaggedCard, TopicVector, SUGGESTIONS};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use std::collections::HashMap;
@@ -259,7 +259,13 @@ impl Classifier {
         }
         let items: Vec<(String, String)> = rows.iter().map(|(id, name, description)| (id.clone(), topic_text(name, description.as_deref()))).collect();
         let topic_vectors = vectors(pool, &embedder, Kept::Topics, &items).await?;
-        let topics = rows.iter().filter_map(|(id, name, _)| topic_vectors.get(id).map(|v| TopicVector { name: name.trim().to_string(), vector: v.clone() })).collect();
+        let topics = rows
+            .iter()
+            .filter_map(|(id, name, description)| {
+                let described = description.as_deref().is_some_and(|d| !d.trim().is_empty());
+                topic_vectors.get(id).map(|v| TopicVector { name: name.trim().to_string(), vector: v.clone(), described })
+            })
+            .collect();
 
         let tagged_rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
             "SELECT id, content, topics FROM questions WHERE trim(subject) = trim(?) COLLATE NOCASE \
@@ -290,10 +296,10 @@ impl Classifier {
         (ScoringParams { temperature: c.temperature, neighbours: c.neighbours, neighbour_offset: c.neighbour_offset, name_bonus: c.name_bonus }, c.threshold)
     }
 
-    /// Topics for each card: the most probable assigned when it reaches the
-    /// threshold (and automatic tagging is on, and the card has no topic),
-    /// otherwise the best few suggested. A topic the card has, or that its
-    /// user dismissed, is not suggested.
+    /// Topics for each card, as [`decide`] gives them: one assigned when the
+    /// model is confident (and automatic tagging is on, and the card has no
+    /// topic), otherwise the best few suggested. A topic the card has, or
+    /// that its user dismissed, is not suggested.
     pub fn classify(&self, cards: &[CardInput]) -> Result<Vec<TopicOutcome>, String> {
         let texts: Vec<String> = cards.iter().map(|c| card_text(c.content)).collect();
         let vectors = self.embedder.embed_cards(&texts.iter().map(String::as_str).collect::<Vec<_>>())?;
@@ -304,12 +310,8 @@ impl Classifier {
             .map(|(card, (text, vector))| {
                 let mut scored = score_topics(&vector, text, &self.topics, &self.tagged, &params);
                 scored.retain(|s| !card.topics.contains(&s.name) && !card.dismissed.contains(&s.name));
-                let confident = scored.first().is_some_and(|s| s.probability >= threshold);
-                let (assigned, suggested) = if self.auto_assign && card.topics.is_empty() && confident {
-                    (vec![scored[0].name.clone()], Vec::new())
-                } else {
-                    (Vec::new(), scored.iter().take(SUGGESTIONS).map(|s| s.name.clone()).collect())
-                };
+                let threshold = (self.auto_assign && card.topics.is_empty()).then_some(threshold);
+                let Decision { assigned, suggested } = decide(&scored, self.topics.len(), threshold);
                 TopicOutcome { assigned, suggested, vector }
             })
             .collect())
@@ -360,8 +362,8 @@ pub const NEEDS_REVIEW: &str = "Needs Review";
 
 /// A card's topics and suggestions as an import of it leaves them: the
 /// topics it has (a user's, or an earlier import's) are kept with their
-/// suggestions; a card with none takes the import's, less the suggestions
-/// its user dismissed.
+/// suggestions; a card with none takes the import's, less the topics its
+/// user took off it or dismissed.
 pub fn merge_imported(existing: Option<(Option<String>, Option<String>, Option<String>)>, topics: Vec<String>, suggested: Vec<String>) -> (Vec<String>, Vec<String>) {
     let Some((old_topics, old_suggested, dismissed)) = existing else {
         return (topics, suggested);
@@ -371,7 +373,8 @@ pub fn merge_imported(existing: Option<(Option<String>, Option<String>, Option<S
         return (old_topics, names(old_suggested.as_deref()));
     }
     let dismissed = names(dismissed.as_deref());
-    (topics, suggested.into_iter().filter(|t| !dismissed.contains(t)).collect())
+    let allowed = |t: &String| !dismissed.contains(t);
+    (topics.into_iter().filter(allowed).collect(), suggested.into_iter().filter(allowed).collect())
 }
 
 impl crate::pipeline::TopicClassifier for Classifier {
@@ -398,7 +401,7 @@ pub async fn set_auto_assign(pool: &SqlitePool, on: bool) -> Result<(), String> 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UntaggedSummary {
-    /// Cards with no topic and no suggestion, that were looked at.
+    /// Cards with no topic, that were looked at.
     pub cards: usize,
     pub assigned: usize,
     pub suggested: usize,
@@ -406,13 +409,13 @@ pub struct UntaggedSummary {
     pub subjects_without_topics: Vec<String>,
 }
 
-/// Gives the library's cards that have no topic and no suggestion their
-/// topics, subject by subject, telling `progress` (cards done, cards in all)
-/// as it goes.
+/// Gives the library's cards that have no topic their topics, or fresh
+/// suggestions (after the topic lists change, say), subject by subject,
+/// telling `progress` (cards done, cards in all) as it goes.
 pub async fn suggest_for_untagged(pool: &SqlitePool, embedder: Arc<dyn Embedder>, progress: impl Fn(usize, usize)) -> Result<UntaggedSummary, String> {
     let rows: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
         "SELECT id, subject, content, dismissed_topics FROM questions \
-         WHERE (topics IS NULL OR topics IN ('', '[]')) AND (suggested_topics IS NULL OR suggested_topics IN ('', '[]')) AND trim(content) != '' \
+         WHERE (topics IS NULL OR topics IN ('', '[]')) AND trim(content) != '' \
          ORDER BY subject, rowid",
     )
     .fetch_all(pool)
@@ -448,17 +451,25 @@ pub async fn suggest_for_untagged(pool: &SqlitePool, embedder: Arc<dyn Embedder>
             .map_err(|e| e.to_string())??;
             let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
             for (card, outcome) in batch.iter().zip(&outcomes) {
-                sqlx::query("UPDATE questions SET topics = ?, suggested_topics = ?, subtopic = CASE WHEN ? THEN ? ELSE subtopic END WHERE id = ?")
-                    .bind(json(&outcome.assigned))
-                    .bind(json(&outcome.suggested))
-                    .bind(!outcome.assigned.is_empty())
-                    .bind(outcome.assigned.first())
-                    .bind(&card.0)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                summary.assigned += !outcome.assigned.is_empty() as usize;
-                summary.suggested += !outcome.suggested.is_empty() as usize;
+                // A card its user tagged while this ran keeps their topics.
+                let written = sqlx::query(
+                    "UPDATE questions SET topics = ?, suggested_topics = ?, subtopic = CASE WHEN ? THEN ? ELSE subtopic END \
+                     WHERE id = ? AND (topics IS NULL OR topics IN ('', '[]'))",
+                )
+                .bind(json(&outcome.assigned))
+                .bind(json(&outcome.suggested))
+                .bind(!outcome.assigned.is_empty())
+                .bind(outcome.assigned.first())
+                .bind(&card.0)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| e.to_string())?
+                .rows_affected()
+                    > 0;
+                if written {
+                    summary.assigned += !outcome.assigned.is_empty() as usize;
+                    summary.suggested += !outcome.suggested.is_empty() as usize;
+                }
             }
             tx.commit().await.map_err(|e| e.to_string())?;
             let vectors: Vec<(String, String, Vec<f32>)> = batch.iter().zip(outcomes).map(|(card, o)| (card.0.clone(), card.2.clone(), o.vector)).collect();
@@ -888,11 +899,15 @@ pub(crate) mod tests {
         assert_eq!(merge_imported(review, new().0, new().1), new());
         let dismissed = Some((Some("[]".to_string()), Some(r#"["Forces"]"#.to_string()), Some(r#"["Forces"]"#.to_string())));
         assert_eq!(merge_imported(dismissed, vec![], new().1), (vec![], s(&["Motion"])));
+        // A topic its user took off the card is not put back by the import.
+        let taken_off = Some((Some("[]".to_string()), Some("[]".to_string()), Some(r#"["Waves"]"#.to_string())));
+        assert_eq!(merge_imported(taken_off, s(&["Waves"]), vec![]), (vec![], vec![]));
     }
 
-    /// The action on an existing library gives the cards with no topic and
-    /// no suggestion their topics, leaves every other card alone, and names
-    /// the subjects it could not help (no topics).
+    /// The action on an existing library gives the cards with no topic their
+    /// topics, or fresh suggestions (after the lists change, say), leaves the
+    /// tagged cards alone, and names the subjects it could not help (no
+    /// topics).
     #[tokio::test]
     async fn cards_without_topics_are_given_them_on_request() {
         let (pool, dir) = library().await;
@@ -918,14 +933,81 @@ pub(crate) mod tests {
         insert("paper", "Origami", "[]", "[]", "Fold a crane.").await;
         let seen = std::sync::Mutex::new(Vec::new());
         let summary = suggest_for_untagged(&pool, words(), |done, total| seen.lock().unwrap().push((done, total))).await.unwrap();
-        assert_eq!(summary, UntaggedSummary { cards: 3, assigned: 1, suggested: 1, subjects_without_topics: vec!["Origami".into()] });
-        assert_eq!(seen.lock().unwrap().last(), Some(&(3, 3)));
+        assert_eq!(summary, UntaggedSummary { cards: 4, assigned: 2, suggested: 1, subjects_without_topics: vec!["Origami".into()] });
+        assert_eq!(seen.lock().unwrap().last(), Some(&(4, 4)));
         assert_eq!(columns(&pool, "untagged").await, (vec!["Atomic structure and radioactivity".into()], vec![], vec![], "Atomic structure and radioactivity".into()));
         assert_eq!(columns(&pool, "unclear").await.1.len(), SUGGESTIONS);
         assert_eq!(columns(&pool, "tagged").await.0, vec!["Waves".to_string()]);
-        assert_eq!(columns(&pool, "suggested").await.1, vec!["Waves".to_string()]);
+        // An old suggestion gives way to the current lists' verdict.
+        assert_eq!(columns(&pool, "suggested").await.0, vec!["Atomic structure and radioactivity".to_string()]);
         let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM card_vectors WHERE question_id IN ('untagged', 'unclear')").fetch_one(&pool).await.unwrap();
         assert_eq!(kept, 2, "the classified cards' vectors are kept");
+        pool.close().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A subject the user made with bare topic names: its cards are given
+    /// suggestions, never a topic by the model alone.
+    #[tokio::test]
+    async fn a_bare_topic_name_is_suggested_not_assigned() {
+        let (pool, dir) = library().await;
+        sqlx::query("INSERT INTO subjects (id, name) VALUES ('bare', 'Bare Physics')").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO modules (id, subject_id, name) VALUES ('bare-m', 'bare', 'Bare Physics')").execute(&pool).await.unwrap();
+        for name in ["Radioactive decay", "Waves", "Forces", "Electricity", "Magnetism", "Energy", "Space"] {
+            sqlx::query("INSERT INTO topics (id, module_id, name) VALUES (?, 'bare-m', ?)").bind(uuid::Uuid::new_v4().to_string()).bind(name).execute(&pool).await.unwrap();
+        }
+        let classifier = Classifier::prepare(&pool, words(), "Bare Physics", None, None).await.unwrap().unwrap();
+        let card = CardInput { content: "Radioactive decay: radioactive decay of radioactive isotopes.", topics: &[], dismissed: &[] };
+        let outcome = classifier.classify(&[card]).unwrap().remove(0);
+        assert!(outcome.assigned.is_empty(), "{outcome:?}");
+        assert_eq!(outcome.suggested.first().map(String::as_str), Some("Radioactive decay"), "{outcome:?}");
+        pool.close().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A stand-in model that, the first time it embeds cards, tags the card
+    /// "busy" as its user would while the action runs.
+    struct TaggedMeanwhile {
+        words: WordsModel,
+        pool: SqlitePool,
+        done: std::sync::atomic::AtomicBool,
+    }
+
+    impl Embedder for TaggedMeanwhile {
+        fn id(&self) -> &str {
+            "words"
+        }
+        fn calibration(&self) -> Calibration {
+            self.words.calibration
+        }
+        fn embed_cards(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, String> {
+            if !self.done.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                let pool = self.pool.clone();
+                tokio::runtime::Handle::current()
+                    .block_on(async move { sqlx::query(r#"UPDATE questions SET topics = '["Waves"]' WHERE id = 'busy'"#).execute(&pool).await })
+                    .map_err(|e| e.to_string())?;
+            }
+            self.words.embed_cards(texts)
+        }
+        fn embed_topics(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, String> {
+            self.words.embed_topics(texts)
+        }
+    }
+
+    /// A card its user tags while the action runs keeps its user's topics.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_card_tagged_meanwhile_keeps_its_users_topics() {
+        let (pool, dir) = library().await;
+        let decay = "Describe radioactive decay: alpha, beta and gamma radiation, half-life and nuclear equations for isotopes.";
+        sqlx::query("INSERT INTO questions (id, subject, subtopic, topics, suggested_topics, marks, content, math_snippet, is_code) VALUES ('busy', 'GCSE Physics', 'Imported', '[]', '[]', 1, ?, '', 0)")
+            .bind(decay)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let model = Arc::new(TaggedMeanwhile { words: WordsModel::new(), pool: pool.clone(), done: Default::default() });
+        let summary = suggest_for_untagged(&pool, model, |_, _| {}).await.unwrap();
+        assert_eq!(columns(&pool, "busy").await, (vec!["Waves".into()], vec![], vec![], "Imported".into()));
+        assert_eq!((summary.cards, summary.assigned, summary.suggested), (1, 0, 0), "{summary:?}");
         pool.close().await;
         let _ = std::fs::remove_dir_all(&dir);
     }

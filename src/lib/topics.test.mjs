@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { topicNames, pickerTopics, subjectHasTopics, importTopicsLine, untaggedMessage } from './topics.ts';
+import { topicNames, pickerTopics, subjectHasTopics, liveSuggestions, importTopicsLine, untaggedMessage } from './topics.ts';
 
 test('a card keeps its topics as a JSON list of names', () => {
   assert.deepEqual(topicNames('["Moments","Forces"]'), ['Moments', 'Forces']);
@@ -30,6 +30,13 @@ test('a subject has topics when any of its modules lists one', () => {
   assert.equal(subjectHasTopics(undefined), false);
 });
 
+test('a card shows only the suggestions its subject still lists', () => {
+  const modules = { Mechanics: ['Moments', 'Forces'], Statistics: ['Probability'] };
+  assert.deepEqual(liveSuggestions(['Moments', 'Renamed away', 'Probability'], modules), ['Moments', 'Probability']);
+  assert.deepEqual(liveSuggestions(['Moments'], {}), [], 'a subject with no topics has nothing to suggest');
+  assert.deepEqual(liveSuggestions(['Moments'], undefined), []);
+});
+
 test("an import's log says what topics its cards got, or why they got none", () => {
   assert.equal(importTopicsLine({ topicsAssigned: 5, topicsSuggested: 12 }), 'Topics: 5 cards given a topic, 12 given suggestions.');
   assert.equal(importTopicsLine({ topicsAssigned: 1, topicsSuggested: 0 }), 'Topics: 1 card given a topic.');
@@ -41,7 +48,7 @@ test("an import's log says what topics its cards got, or why they got none", () 
 });
 
 test('suggesting topics for untagged cards says what it did', () => {
-  assert.equal(untaggedMessage({ cards: 0, assigned: 0, suggested: 0, subjectsWithoutTopics: [] }), 'Every card already has topics or suggestions.');
+  assert.equal(untaggedMessage({ cards: 0, assigned: 0, suggested: 0, subjectsWithoutTopics: [] }), 'Every card already has topics.');
   assert.equal(
     untaggedMessage({ cards: 120, assigned: 45, suggested: 70, subjectsWithoutTopics: [] }),
     '45 cards given a topic, 70 given suggestions.',

@@ -53,6 +53,11 @@ pub struct Question {
     #[sqlx(default)]
     #[serde(default)]
     pub suggested_topics: Option<String>,
+    /// Topics its user dismissed or took off the card, not suggested for it
+    /// again (a JSON array of names); kept in backups.
+    #[sqlx(default)]
+    #[serde(default)]
+    pub dismissed_topics: Option<String>,
     #[sqlx(default)]
     pub paper_name: String,
     #[sqlx(default)]
@@ -1680,6 +1685,7 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
             answer_content: None,
             topics: Some(topics_json),
             suggested_topics: Some(suggested_json),
+            dismissed_topics: None,
             paper_name: config.paper_name.clone(),
             question_number: Some(q.question_number as i64),
             module: Some(q.module),
@@ -2366,7 +2372,7 @@ mod tests {
         import_question_paper(state, host, QuestionImportRequest { file_path, pdf_base64_pages: None, subject, module_override: Some(module), paper_name: paper_name.into() }).await
     }
 
-    /// A paper's topics as labelled by hand (scripts/fixtures/topic-labels.json),
+    /// A paper's topics as labelled (scripts/fixtures/topic-labels.json),
     /// by question number.
     fn labelled_topics(paper: &str) -> std::collections::HashMap<i64, Vec<String>> {
         #[derive(Deserialize)]

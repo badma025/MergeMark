@@ -45,6 +45,15 @@ export function pickerTopics(listed: string[], suggested: string[], own: string[
   return [...new Set([...suggested.filter((t) => names.has(t)), ...own.filter((t) => !names.has(t)), ...listed])];
 }
 
+/**
+ * The suggestions a card shows: those its subject still lists (a topic since
+ * renamed or deleted is not offered).
+ */
+export function liveSuggestions(suggested: string[], modules: Record<string, string[]> | undefined): string[] {
+  const listed = new Set(Object.values(modules ?? {}).flat());
+  return suggested.filter((t) => listed.has(t));
+}
+
 /** Whether any module of a subject (its topic names by module) lists a topic. */
 export function subjectHasTopics(modules: Record<string, string[]> | undefined): boolean {
   return Object.values(modules ?? {}).some((topics) => topics.length > 0);
@@ -69,7 +78,7 @@ export function importTopicsLine(report: { topicsAssigned?: number; topicsSugges
 
 /** What suggesting topics for the library's untagged cards did. */
 export function untaggedMessage(summary: UntaggedSummary): string {
-  if (summary.cards === 0) return "Every card already has topics or suggestions.";
+  if (summary.cards === 0) return "Every card already has topics.";
   const parts: string[] = [];
   const line = given(summary.assigned, summary.suggested);
   if (line) parts.push(line);

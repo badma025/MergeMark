@@ -450,6 +450,8 @@ async fn restore_rows(conn: &mut sqlx::SqliteConnection, questions: &[Question],
                     SET subject = ?, subtopic = ?, marks = ?, content = ?,
                         math_snippet = ?, is_code = ?, answer_content = ?,
                         topics = ?, module = ?,
+                        -- (a backup from before topics leaves a card's suggestions and dismissals)
+                        suggested_topics = COALESCE(?, suggested_topics), dismissed_topics = COALESCE(?, dismissed_topics),
                         -- (a card that records its paper keeps it when the backup has none)
                         source_path = COALESCE(?, source_path), source_sha256 = COALESCE(?, source_sha256),
                         source_first_page = COALESCE(?, source_first_page), source_last_page = COALESCE(?, source_last_page)
@@ -465,6 +467,8 @@ async fn restore_rows(conn: &mut sqlx::SqliteConnection, questions: &[Question],
                 .bind(&q.answer_content)
                 .bind(&q.topics)
                 .bind(&q.module)
+                .bind(&q.suggested_topics)
+                .bind(&q.dismissed_topics)
                 .bind(&q.source_path)
                 .bind(&q.source_sha256)
                 .bind(q.source_first_page)
@@ -502,8 +506,9 @@ async fn restore_rows(conn: &mut sqlx::SqliteConnection, questions: &[Question],
             INSERT INTO questions (id, subject, subtopic, marks, content, math_snippet,
                                    is_code, answer_content, topics, paper_name,
                                    question_number, module, source_path, source_sha256,
-                                   source_first_page, source_last_page)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                   source_first_page, source_last_page,
+                                   suggested_topics, dismissed_topics)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(&id)
@@ -522,6 +527,8 @@ async fn restore_rows(conn: &mut sqlx::SqliteConnection, questions: &[Question],
         .bind(&q.source_sha256)
         .bind(q.source_first_page)
         .bind(q.source_last_page)
+        .bind(&q.suggested_topics)
+        .bind(&q.dismissed_topics)
         .execute(&mut *conn)
         .await
         .map_err(|e| format!("Import failed while inserting a question: {}", e))?;
@@ -554,6 +561,7 @@ mod tests {
             answer_content: None,
             topics: None,
             suggested_topics: None,
+            dismissed_topics: None,
             paper_name: "CIE S1 June 2019".into(),
             question_number: Some(number),
             module: None,
@@ -579,6 +587,49 @@ mod tests {
         assert_eq!(rows, vec![
             ("kept".to_string(), paper.0.clone(), paper.1.clone(), Some(3), Some(4)),
             ("b".to_string(), paper.0, paper.1, Some(4), Some(5)),
+        ]);
+    }
+
+    /// A restored card keeps the topics suggested for it and those its user
+    /// dismissed, whether it is added or updates a card; a backup from
+    /// before topics leaves a card's own as they are.
+    #[tokio::test]
+    async fn a_restored_card_keeps_its_suggestions_and_dismissals() {
+        let pool = crate::db::init_db(std::env::temp_dir().join(format!("mm_restore_{}", Uuid::new_v4()))).await.unwrap();
+        let card = |id: &str, number: i64, suggested: Option<&str>, dismissed: Option<&str>| Question {
+            id: id.into(),
+            subject: "GCSE Physics".into(),
+            subtopic: String::new(),
+            marks: 2,
+            content: "A question.".into(),
+            math_snippet: String::new(),
+            is_code: false,
+            answer_content: None,
+            topics: Some("[]".into()),
+            suggested_topics: suggested.map(str::to_string),
+            dismissed_topics: dismissed.map(str::to_string),
+            paper_name: "Paper".into(),
+            question_number: Some(number),
+            module: None,
+            needs_review: false,
+            answer_stale: false,
+            source_path: None,
+            source_sha256: None,
+            source_first_page: None,
+            source_last_page: None,
+        };
+        sqlx::query(r#"INSERT INTO questions (id, subject, subtopic, marks, content, math_snippet, is_code, paper_name, question_number, suggested_topics, dismissed_topics) VALUES ('old', 'GCSE Physics', '', 2, 'A question.', '', 0, 'Paper', 3, '["Space physics"]', '["Waves"]')"#)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+        let cards = [card("a", 1, Some(r#"["Waves"]"#), Some(r#"["Forces"]"#)), card("b", 3, None, None)];
+        assert_eq!(restore_rows(&mut conn, &cards, false).await.unwrap(), (1, 1));
+        let rows: Vec<(i64, Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT question_number, suggested_topics, dismissed_topics FROM questions ORDER BY question_number").fetch_all(&pool).await.unwrap();
+        assert_eq!(rows, vec![
+            (1, Some(r#"["Waves"]"#.into()), Some(r#"["Forces"]"#.into())),
+            (3, Some(r#"["Space physics"]"#.into()), Some(r#"["Waves"]"#.into())),
         ]);
     }
 

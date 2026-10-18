@@ -15,7 +15,7 @@ import { preprocessExamMarkdown } from "@/lib/preprocess-math";
 import { pagesLabel } from "@/lib/source-pages";
 import { resolveImageSrc } from "@/lib/image-src";
 import { SourcePagesDialog } from "./SourcePagesDialog";
-import { type CardTopics, pickerTopics, subjectHasTopics, topicNames } from "@/lib/topics";
+import { type CardTopics, liveSuggestions, pickerTopics, subjectHasTopics, topicNames } from "@/lib/topics";
 
 /**
  * Interactive Diagram Lightbox Modal with zoom, copy, and download controls.
@@ -249,7 +249,8 @@ export const QuestionCard = memo(function QuestionCard(props: QuestionCardProps)
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const sourcePages = sourcePath && sourceFirstPage != null && sourceLastPage != null ? pagesLabel(sourceFirstPage, sourceLastPage) : null;
   const parsedTopics = topicNames(topics);
-  const suggested = topicNames(suggestedTopics);
+  // Until the taxonomy loads, the stored suggestions; then those its subject still lists
+  const suggested = taxonomyLoading ? topicNames(suggestedTopics) : liveSuggestions(topicNames(suggestedTopics), topicsBySubject[displaySubject]);
   // A subject with no topics: the card says where to add them, since there is nothing to suggest.
   const noTopicsHint = !taxonomyLoading && parsedTopics.length === 0 && suggested.length === 0 && !subjectHasTopics(topicsBySubject[displaySubject]);
 
