@@ -6931,6 +6931,34 @@ fn emit_nodes(pg: &PageGlyphs, nodes: &[Node], in_math: bool) -> String {
             }
         }
     }
+    // A function name is maths before its argument ("sin x", "sin 30°",
+    // "sin(", "sin θ"). Before a word of prose, or ending a sentence, it is
+    // the word: English "I sin in envying", "so deep a sin."; Spanish "sin
+    // duda", without doubt. (A capitalised word can be an angle's name,
+    // "cos ABC", so the word after must have a lower-case letter.) Ending
+    // its line, the word before decides: "las personas sin" runs on to
+    // "techo", "such a sin" and Spanish "y sin" to their next line, while
+    // maths sets a number or an operator before it (and never an upright
+    // "a" or "I").
+    if !in_math {
+        let prose_word = |j: usize| {
+            let letters: Vec<char> = texts[j].chars().filter(|c| c.is_alphabetic()).collect();
+            classes[j] == WordClass::Text && letters.len() >= 2 && letters.iter().any(|c| c.is_lowercase())
+        };
+        let upright_little_word = |j: usize| {
+            matches!(texts[j].as_str(), "a" | "I" | "y" | "o" | "e") && node_glyphs(pg, &words[j].0).iter().all(|g| !g.italic)
+        };
+        let words_of_prose: Vec<usize> = (0..words.len())
+            .filter(|&k| classes[k] == WordClass::Func)
+            .filter(|&k| {
+                texts[k].trim_end().ends_with(['.', ',', ';', ':', '?', '!', '’', '”', '…', '—', '–'])
+                    || if k + 1 < words.len() { prose_word(k + 1) } else { k > 0 && (prose_word(k - 1) || upright_little_word(k - 1)) }
+            })
+            .collect();
+        for k in words_of_prose {
+            classes[k] = WordClass::Text;
+        }
+    }
     // Monospace words are code: verbatim, in an inline code span, never
     // maths ("the instruction `ADD R3, R3, R0`").
     if !in_math {
@@ -10108,6 +10136,29 @@ mod tests {
         let q7 = body(&pages, &map, 7);
         assert!(q7.contains(r"\underline{\text{destinationCode}}"), "{q7}");
         assert!(q7.contains("costPerNight)"), "{q7}");
+    }
+
+    /// "sin" in prose is a word, not the sine function: before a word, or
+    /// ending a sentence, it is English ("I sin in envying", "so deep a
+    /// sin.", OCR English Literature Nov 2021 Paper 1) or Spanish ("sin
+    /// duda", without doubt; "sin techo", homeless; AQA GCSE Spanish Jun
+    /// 2023, the second set in bold).
+    #[test]
+    fn sin_in_prose_is_a_word_not_the_sine_function() {
+        let _guard = crate::pdf_render::pdfium_test_lock();
+        if let Some(pages) = corpus_pages("papers/used/English-Literature_A-level_Past-Papers_OCR__November_2021_QP_-_Paper_1_English_Literature_OCR_A-level.pdf") {
+            let map = build_layout_map(&pages);
+            let q1 = body(&pages, &map, 1);
+            assert!(!q1.contains(r"\sin") && q1.contains("I sin in envying"), "{q1}");
+            let q4 = body(&pages, &map, 4);
+            assert!(!q4.contains(r"\sin") && q4.contains("so deep a sin."), "{q4}");
+        }
+        let Some(pages) = corpus_pages("papers/used/Spanish_GCSE__AQA-8698RH-QP-JUN23.pdf") else { return };
+        let map = build_layout_map(&pages);
+        let q5 = body(&pages, &map, 5);
+        assert!(!q5.contains(r"\sin") && q5.contains("sin duda"), "{q5}");
+        let q10 = body(&pages, &map, 10);
+        assert!(!q10.contains(r"\sin") && !q10.contains(r"\mathbf{s}") && q10.contains("persona sin techo"), "{q10}");
     }
 
     /// A question ends at its own printed total: the answer booklet's

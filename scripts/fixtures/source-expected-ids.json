@@ -4233,6 +4233,84 @@
         "25"
       ],
       "note": "OCR A Physics AS Jun 2023 P1: Q1-Q20 multiple choice, Q21-Q25 (round 4: Q24's two views)"
+    },
+    "ocr_englit_p1_nov21": {
+      "file": "papers/used/English-Literature_A-level_Past-Papers_OCR__November_2021_QP_-_Paper_1_English_Literature_OCR_A-level.pdf",
+      "fileHash": "939E992A293CF7C6D1B61B43D6D46BB4F977B827A8066ED503882CF1FF7ED28B",
+      "cohort": "triage_fixtures",
+      "style": "numbered",
+      "confidence": "MEDIUM",
+      "expectedIds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "candidateIds": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12"
+      ],
+      "note": "subjects-v1 fixture: Questions 1-12, read from the PDF (Q1 'I sin in envying', Q4 'so deep a sin' set as \\sin)"
+    },
+    "aqa_spanish_rh_jun23": {
+      "file": "papers/used/Spanish_GCSE__AQA-8698RH-QP-JUN23.pdf",
+      "fileHash": "941BACD1684F44375E1A9795DFD94216FDC6A63F31C4B9F67DD950D601BDABC4",
+      "cohort": "triage_fixtures",
+      "style": "numbered",
+      "confidence": "MEDIUM",
+      "expectedIds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "candidateIds": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15"
+      ],
+      "note": "subjects-v1 fixture: Questions 01-15, read from the PDF ('sin duda', 'sin techo' set as \\sin)"
     }
   }
 }
