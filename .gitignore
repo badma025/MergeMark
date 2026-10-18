@@ -67,4 +67,9 @@ papers/
 
 # PDFium for macOS, fetched by scripts/fetch-pdfium-macos.sh (not committed)
 src-tauri/libpdfium.dylib
+
+# The topic model, fetched by scripts/fetch-topic-model.sh (not committed);
+# its topic-model.json, the model's name and calibration, is.
+src-tauri/topic-model/*
+!src-tauri/topic-model/topic-model.json
 scripts/e2e/events.jsonl

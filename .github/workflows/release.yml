@@ -25,6 +25,12 @@ name: Release
 # universal build, Apple Silicon and Intel, first run on a Mac on 10 Oct 2026
 # (docs/MACOS_TEST.md). Linux is not built: nothing bundles PDFium for it.
 #
+# The topic model (src-tauri/topic-model, topic_model.rs) is not committed:
+# both builds fetch it at a pinned revision, checked against its SHA-256, and
+# store it in 8 bits (`scripts/fetch-topic-model.sh`), into the app's
+# resources (`tauri.windows.conf.json`, `tauri.macos.conf.json`); the tests
+# read it from src-tauri. It runs on the user's computer and sends nothing.
+#
 # Neither installer carries a publisher's signature. Windows SmartScreen warns
 # on first run; the macOS app is signed ad hoc and not notarised, so
 # Gatekeeper blocks its first opening until the user allows it (Privacy &
@@ -95,6 +101,11 @@ jobs:
       # tests compile.
       - name: Build the frontend
         run: npm run build
+
+      # Compiles the app to store the weights in 8 bits, so after the frontend.
+      - name: Fetch the topic model
+        shell: bash
+        run: bash scripts/fetch-topic-model.sh
 
       # The tests read real exam papers. They are not in git (copyright); an
       # encrypted copy of the ones the tests read is (src-tauri/fixtures/corpus).

@@ -22,7 +22,7 @@ MergeMark checks for a newer version when it starts, and on request from **Setti
 Coming from a 0.9 beta? It cannot update itself to 1.0, because 1.0 is signed with a new key. Download 1.0 from the Releases page and install it over the beta: your library is kept, and a backup of it is made when 1.0 first opens it.
 
 ## Before your first import
-Every card is filed under a subject and a module. The app starts with some maths subjects. For anything else, open **Settings → Curriculum Taxonomy**, add the subject, and add at least one module to it.
+Every card is filed under a subject and a module. MergeMark comes with the main GCSE and A-level subjects, each with its modules and a list of topics. For anything else, open **Settings → Curriculum Taxonomy**, add the subject, and add at least one module to it (and its topics, so that MergeMark can suggest them).
 
 ## Importing a question paper
 Open **Import PDF**, choose the subject and module, then drag one or more question-paper PDFs onto the drop area (or click to browse and select several). Every paper in a batch is filed under that subject and module; when the batch ends, one message says how many papers and questions were imported and names any paper that failed. Each paper's own report is under **View Import Logs**.
@@ -38,6 +38,16 @@ Each imported card's ⋯ menu (top right of the card) has **Compare with the pap
 - If you have moved or renamed the PDF since importing it, the card says so. Choose **Find the PDF...** and pick the file in its new place: every card from that paper follows it. MergeMark accepts the file only if it is the same PDF.
 - If the file at that place has changed (for example, a different download of the paper), the card says so rather than showing pages that may not match. Find the original, or import the paper again.
 - Cards imported by a version before 1.0 record no paper until their paper is imported again.
+
+## Topics
+MergeMark gives each imported question topics from its subject's list, with a small model that runs on your computer and sends nothing anywhere. It compares the question's text with each topic's name and description, and with the cards you have already tagged in that subject.
+
+- **A topic MergeMark is confident of is tagged.** On the questions it was tested on, these tags were right at least 19 times in 20. Otherwise the card shows up to three **suggestions** with a dashed outline: click one to tag the card with it, or its × to dismiss it. A dismissed topic is not suggested for that card again, nor is a topic you take off a card in its editor.
+- **Your choices teach it.** Each card you tag helps it suggest topics for the next questions in that subject.
+- **Cards imported before 1.0**, or before their subject had topics, have none: **Settings → Curriculum Taxonomy → Suggest topics for untagged cards** gives them topics or suggestions.
+- **Suggestions only:** in the same place, turn off **Tag cards when MergeMark is confident**, and every topic is suggested, none tagged for you.
+- **Your own subjects work too.** Give a subject topics in **Settings → Curriculum Taxonomy**, and give each a one-line description (point at a topic and choose **Describe topic**): MergeMark compares questions with it. A subject with no topics imports its questions untagged, and their cards say "No topics yet".
+- The model only suggests topics. A question's text, marks and diagrams are always the import's.
 
 ## Mark schemes
 MergeMark 1.0 does not import mark schemes. To keep a question's answer, open its card, type the answer into **Mark Scheme Answer**, and save.

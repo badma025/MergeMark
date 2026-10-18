@@ -19,6 +19,7 @@ Currently optimized for **GCSE and A-Level Mathematics & Further Mathematics**, 
 * **Zero-Friction Parsing:** Drag and drop full exam papers or question booklets, one or many at a time. The engine automatically isolates distinct questions from the layout.
 * **Fully Offline Import:** Every paper is read on your machine. MergeMark makes no AI requests of any kind, needs no API key and costs nothing. See [How importing works](#-how-importing-works).
 * **Check any card against its paper:** each card records the PDF and the pages it came from. **Compare with the paper**, in the card's ⋯ menu, shows those pages, so a card can always be compared with what the paper prints.
+* **Topics, suggested on your computer:** MergeMark comes with topic lists for the main GCSE and A-level subjects, and gives each imported question its topics with a small model that runs on your computer and sends nothing anywhere. When it is not sure, the card suggests up to three topics to accept or dismiss with a click, and your choices help it suggest better. See [Topics](#topics).
 * **100% Local & Private:** Built on a local SQLite database. Your files, extractions, and data live strictly on your machine and are never uploaded anywhere. The one request MergeMark makes is the [update check](#updates).
 * **Markdown & LaTeX Ready:** Export extractions instantly into your preferred knowledge management workflows (like Obsidian) or use them to compile targeted topic tests.
 
@@ -28,7 +29,7 @@ This application is engineered for maximum performance and a minimal memory foot
 * **Frontend:** React & TypeScript
 * **Database:** SQLite (Local)
 * **PDF engine:** PDFium (via `pdfium-render`) for glyphs, fonts, vector paths and page rendering
-* **Intelligence:** A local geometry-first layout engine for digital papers; the operating system's own OCR engine for scanned papers (Windows and macOS, verified; the Linux backend exists but is not yet run-tested). No AI models.
+* **Intelligence:** A local geometry-first layout engine for digital papers; the operating system's own OCR engine for scanned papers (Windows and macOS, verified; the Linux backend exists but is not yet run-tested). Topics come from a small sentence-embedding model, [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) (Apache 2.0), run on this computer by [candle](https://github.com/huggingface/candle): it compares texts, and never writes or changes a card's text.
 
 ## 🔍 How importing works
 Everything is imported **on this machine**. MergeMark has no AI service to send anything to: imports make no requests, need no API key and cost nothing.
@@ -42,6 +43,9 @@ A local import runs in four stages:
 3. **Figures.** Diagrams, graphs and formula pictures are found from the drawn strokes and images, cropped together with their labels, and placed where they are printed. Labelled diagram options become multiple-choice options.
 4. **Checks** (`src-tauri/src/deterministic.rs`, `validate.rs`). A card counts as a clean import only if its marks add up, it ends where the question ends, every figure is attached and no glyph is unidentified. Anything else is still imported, but flagged for review. Nothing is silently relabelled as a success.
 
+### Topics
+After the checks, each new card is compared with its subject's topics (each topic's name and one-line description) and with the cards already tagged in that subject, by the topic model, on this computer. A topic it is confident of is tagged; otherwise the card shows up to three suggestions. The threshold for tagging was set on 946 hand-labelled questions from 85 papers in 40 subjects (`scripts/fixtures/topic-labels.json`, measured by `src-tauri/examples/topic_eval.rs`) so that at least 95% of tags are right. The model only reads: a question's text, marks and figures are the import's. **Settings → Curriculum Taxonomy** turns automatic tagging off (suggestions only) and suggests topics for cards that have none.
+
 On the 18 historical papers used for testing (Edexcel, AQA, Cambridge and practice papers across maths, physics and computer science), 243 of 244 questions import cleanly, and all 69 test-paper questions do. The one exception is flagged because its source draws a symbol as an outline with no character behind it. All of this runs with zero AI requests and zero cost.
 
 ### Verifying the pipeline (developers)
@@ -51,7 +55,7 @@ MERGEMARK_REQUIRE_FIXTURES=1 cargo test --manifest-path src-tauri/Cargo.toml
 node scripts/run-zero-cost-calibration.mjs --stamp <run-id>
 node scripts/verify-corpus-render.mjs output/zero-cost-orchestration/c-calibration/run-<run-id>
 ```
-With `MERGEMARK_REQUIRE_FIXTURES=1`, a test whose paper is missing fails instead of passing unchecked. `bash scripts/verify.sh <stamp>` runs the tests, the calibration and the triage below in one go (1.5–2 hours).
+With `MERGEMARK_REQUIRE_FIXTURES=1`, a test whose paper is missing fails instead of passing unchecked. The app bundles the topic model, which is not in the repository either: `bash scripts/fetch-topic-model.sh` puts it in `src-tauri/topic-model` (pinned, checked against its SHA-256) before the first build. `bash scripts/verify.sh <stamp>` runs the tests, the calibration and the triage below in one go (1.5–2 hours).
 
 To find problems on papers the engine has not been tuned against, triage everything in `papers/unused/` (offline, no hand-made expected IDs; it checks printed mark totals, ID gaps, unidentified glyphs, missing figures and KaTeX rendering) and read `output/triage/run-<stamp>/summary.md`:
 ```bash
@@ -60,7 +64,7 @@ node scripts/triage-papers.mjs --stamp <run-id> --rescore  # re-apply the checks
 ```
 A paper that is fixed against moves from `papers/unused/` to `papers/used/` and becomes a regression fixture.
 
-The calibration imports every corpus paper offline. It fails if any artifact is stale or the question IDs differ from the independent list in `scripts/fixtures/source-expected-ids.json` (MergeMark has no model client, so a request cannot be attempted at all). The render check passes every card through the app's Markdown/KaTeX pipeline.
+The calibration imports every corpus paper offline. It fails if any artifact is stale or the question IDs differ from the independent list in `scripts/fixtures/source-expected-ids.json` (MergeMark has no client for any AI service, so a request cannot be attempted at all). The render check passes every card through the app's Markdown/KaTeX pipeline.
 
 The mark-scheme reader is kept outside the app, for measuring a rebuild. To see what it makes of a scheme, and every reason it refuses one:
 ```bash

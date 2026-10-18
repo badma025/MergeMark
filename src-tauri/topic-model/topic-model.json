@@ -1,0 +1,13 @@
+{
+  "name": "all-MiniLM-L6-v2@1110a243 q8",
+  "pooling": "mean",
+  "max_tokens": 256,
+  "calibration": {
+    "temperature": 0.03,
+    "threshold": 0.933,
+    "neighbours": 5,
+    "neighbour_offset": 0.2,
+    "name_bonus": 0.03,
+    "scope": "subject"
+  }
+}

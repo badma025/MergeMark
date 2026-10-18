@@ -9,7 +9,11 @@
       "hardenedRuntime": false
     },
     "resources": {
-      "licenses/*": "licenses/"
+      "licenses/*": "licenses/",
+      "topic-model/topic-model.json": "topic-model/topic-model.json",
+      "topic-model/config.json": "topic-model/config.json",
+      "topic-model/tokenizer.json": "topic-model/tokenizer.json",
+      "topic-model/model.q8.safetensors": "topic-model/model.q8.safetensors"
     }
   }
 }
