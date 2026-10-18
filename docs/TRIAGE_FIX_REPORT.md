@@ -908,6 +908,12 @@ Flag reasons: `no_terminal_ending` 68, `too_short_for_marks` 53, `no_marks_signa
 
 Wrong strict cards: the word "sin" is set as `$\sin$` in English literature ("so deep a sin") and Spanish ("sin duda", *without doubt*): 10 cards, 6 strict; one bold Spanish "sin" became `$\mathbf{s}\mathbf{i}\mathbf{n}$`. The user chose to fix this before 1.0 (rc.7) and to take the rest, with a blinded audit of the subjects run, into 1.0.1.
 
+**The fix (verify chain rc7/rc7b, 17–18 Oct 2026).** A function name is maths before its argument ("sin x", "sin 30°", "sin(", "sin θ"); before a word of prose (one with a lower-case letter, since "cos ABC" names an angle), ending a sentence, or ending its line after a prose word or an upright "a", "I", "y" or "o", it is the word (`layout.rs`, beside the other word-class context rules). OCR English Literature Nov 2021 Paper 1 (Q1, Q4) and AQA GCSE Spanish Jun 2023 reading higher (Q5, Q10, the bold "sin techo" included) became fixtures; `sin_in_prose_is_a_word_not_the_sine_function` failed first.
+- **cargo test** 462 passed (the new test); node 48; fixture list 101, sealed.
+- **Calibration rc7b:** 243/244 strict, 69/69 test papers, the fixture cohort 865 strict of 1048 (the two new papers add 27 questions, 20 strict); zero changed cards on every paper already there; m3_com's ID mismatch as before.
+- **Triage unused-rc7b:** one card changed, AQA Biology Jun 2024 Q7: in "18 min, 14 min 30 s", the "min," before a comma is now plain text (minutes; `\min` was never right there). Two papers lost their cards to the laptop sleeping mid-import (the 20-minute timeout fired on waking); re-run alone (`unused-rc7b-redo`), their cards match w1r4 exactly. Counts as w1r4 otherwise.
+- **Subjects v2** (the 65 papers left in `papers/subjects`): no word set as a function anywhere; 5 cards changed, every one a "sin" now prose, among them the three English literature and two Spanish A-level cards on papers that are not fixtures. Paper verdicts as in v1 less the two fixtures.
+
 ## What is left
 
 On the 96 holdout papers after 1.0 W1 round 4 (run unused-w1r4); round 4 changed none of these findings. No holdout paper's card marks differ from its printed total now (87 match; 9 print no total the triage reads). The papers this table named before for marks over or under their totals, for render errors and for no cards all became fixtures in rounds 2 and 3, so they are no longer counted here.
