@@ -1,4 +1,4 @@
-import { Search, Plus, X, FileText } from "lucide-react";
+import { Search, Plus, X, FileText, Tags } from "lucide-react";
 import { useState, useEffect, useRef, useMemo, useDeferredValue, useCallback, useLayoutEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { QuestionCard, type QuestionCardProps } from "./QuestionCard";
-import type { CardTopics } from "@/lib/topics";
+import { type CardTopics, cardsToTag, topicMatch, topicNames } from "@/lib/topics";
 import { AddQuestionModal } from "./AddQuestionModal";
 import { ManagePapersModal } from "./ManagePapersModal";
 import { useTaxonomy } from "@/lib/TaxonomyContext";
@@ -76,6 +76,9 @@ export function RepositoryFeed({
   const [selectedSubject, setSelectedSubject] = useState<string>("All");
   const [selectedModule, setSelectedModule] = useState<string>("All");
   const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
+  // The topic filter also matches cards that only suggest a chosen topic
+  const [includeSuggested, setIncludeSuggested] = useState(false);
+  const [tagging, setTagging] = useState(false);
   const [selectedPaper, setSelectedPaper] = useState<string>("All");
   const [selectedMarksRange, setSelectedMarksRange] = useState<"All" | "1-2" | "3-5" | "6+">("All");
   const [reviewFilter, setReviewFilter] = useState<"All" | "Clean" | "Needs review">("All");
@@ -130,6 +133,7 @@ export function RepositoryFeed({
         raw: q,
         searchCorpus,
         parsedTopics,
+        parsedSuggested: topicNames(q.suggestedTopics),
         resolvedSubject,
         paper,
       };
@@ -235,7 +239,7 @@ export function RepositoryFeed({
     const term = deferredSearch.toLowerCase().trim();
 
     return indexedQuestions
-      .filter(({ raw: q, searchCorpus, parsedTopics, resolvedSubject, paper }) => {
+      .filter(({ raw: q, searchCorpus, parsedTopics, parsedSuggested, resolvedSubject, paper }) => {
         // Instant search check against pre-indexed corpus
         if (term.length > 0 && !searchCorpus.includes(term)) {
           return false;
@@ -259,7 +263,7 @@ export function RepositoryFeed({
         if (selectedMarksRange === "3-5" && (q.marks < 3 || q.marks > 5)) return false;
         if (selectedMarksRange === "6+" && q.marks < 6) return false;
 
-        if (selectedTopics.length > 0 && !parsedTopics.some((t) => selectedTopics.includes(t))) {
+        if (selectedTopics.length > 0 && !topicMatch(parsedTopics, parsedSuggested, selectedTopics, includeSuggested)) {
           return false;
         }
 
@@ -288,10 +292,36 @@ export function RepositoryFeed({
     selectedPaper,
     selectedMarksRange,
     selectedTopics,
+    includeSuggested,
     selectedModule,
     reviewFilter,
     topicsBySubject,
   ]);
+
+  // With one topic chosen and suggestions shown, the shown cards that suggest it can be tagged with it at once
+  const bulkTopic = includeSuggested && selectedTopics.length === 1 ? selectedTopics[0] : null;
+  const bulkIds = useMemo(
+    () => (bulkTopic ? cardsToTag(filtered.map((q) => ({ id: q.id, topics: topicNames(q.topics), suggested: topicNames(q.suggestedTopics) })), bulkTopic) : []),
+    [filtered, bulkTopic],
+  );
+
+  async function handleTagAll() {
+    if (!bulkTopic || bulkIds.length === 0) return;
+    setTagging(true);
+    try {
+      const shown = await invoke<[string, CardTopics][]>("accept_topic_suggestion_for", { ids: bulkIds, topic: bulkTopic });
+      const byId = new Map(shown);
+      setQuestions((prev) => prev.map((q) => {
+        const s = byId.get(q.id);
+        return s ? { ...q, topics: s.topics, suggestedTopics: s.suggestedTopics } : q;
+      }));
+      toast.success(`Tagged ${shown.length} ${shown.length === 1 ? "card" : "cards"} "${bulkTopic}"`);
+    } catch (err) {
+      toast.error("Could not tag the cards", { description: String(err) });
+    } finally {
+      setTagging(false);
+    }
+  }
 
   const totalMarksFiltered = useMemo(() => {
     return filtered.reduce((sum, q) => sum + (q.marks || 0), 0);
@@ -627,6 +657,19 @@ export function RepositoryFeed({
                 <span>Add All ({filtered.length})</span>
               </Button>
             )}
+            {bulkTopic && bulkIds.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleTagAll}
+                disabled={tagging}
+                className="h-6 text-xs font-semibold gap-1 px-2 text-blue-300 hover:bg-blue-900/40 border-blue-700 border-dashed"
+                title={`Tag every card shown that suggests "${bulkTopic}" with it. Dismiss any that are wrong first.`}
+              >
+                <Tags className="size-3" />
+                <span>{tagging ? "Tagging…" : `Tag ${bulkIds.length} ${bulkIds.length === 1 ? "card" : "cards"} "${bulkTopic}"`}</span>
+              </Button>
+            )}
             {hasActiveFilters && (
               <Button
                 variant="ghost"
@@ -646,6 +689,18 @@ export function RepositoryFeed({
           <p className="mt-3 text-xs text-muted-foreground">Choose a subject to filter by topic.</p>
         ) : (
         <div className="mt-3 flex flex-wrap items-center gap-2 max-h-36 overflow-y-auto pr-1">
+          <label
+            className="flex items-center gap-1.5 text-xs text-muted-foreground select-none cursor-pointer mr-1"
+            title="Also show the cards that MergeMark suggests a chosen topic for, to review and tag them"
+          >
+            <input
+              type="checkbox"
+              checked={includeSuggested}
+              onChange={(e) => setIncludeSuggested(e.target.checked)}
+              className="size-3.5 accent-primary"
+            />
+            Include suggested
+          </label>
           {(() => {
             const subjectMods = topicsBySubject[selectedSubject] || {};
             if (selectedModule === "All") {

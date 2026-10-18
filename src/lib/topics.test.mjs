@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { topicNames, pickerTopics, subjectHasTopics, liveSuggestions, importTopicsLine, untaggedMessage } from './topics.ts';
+import { topicNames, pickerTopics, subjectHasTopics, liveSuggestions, topicMatch, cardsToTag, importTopicsLine, untaggedMessage } from './topics.ts';
 
 test('a card keeps its topics as a JSON list of names', () => {
   assert.deepEqual(topicNames('["Moments","Forces"]'), ['Moments', 'Forces']);
@@ -35,6 +35,25 @@ test('a card shows only the suggestions its subject still lists', () => {
   assert.deepEqual(liveSuggestions(['Moments', 'Renamed away', 'Probability'], modules), ['Moments', 'Probability']);
   assert.deepEqual(liveSuggestions(['Moments'], {}), [], 'a subject with no topics has nothing to suggest');
   assert.deepEqual(liveSuggestions(['Moments'], undefined), []);
+});
+
+test('a topic filter matches a card by its topics, and by its suggestions when asked', () => {
+  assert.equal(topicMatch(['Moments'], [], ['Moments', 'Forces'], false), 'tagged');
+  assert.equal(topicMatch([], ['Moments'], ['Moments'], false), null, 'suggestions count only when asked');
+  assert.equal(topicMatch([], ['Moments'], ['Moments'], true), 'suggested');
+  assert.equal(topicMatch(['Moments'], ['Moments'], ['Moments'], true), 'tagged', 'a tag outranks a suggestion');
+  assert.equal(topicMatch(['Forces'], ['Vectors'], ['Moments'], true), null);
+});
+
+test('the cards a topic can be given in bulk are those that suggest it and lack it', () => {
+  const cards = [
+    { id: 'a', topics: [], suggested: ['Moments', 'Forces'] },
+    { id: 'b', topics: ['Moments'], suggested: ['Moments'] },
+    { id: 'c', topics: ['Forces'], suggested: ['Moments'] },
+    { id: 'd', topics: [], suggested: ['Forces'] },
+  ];
+  assert.deepEqual(cardsToTag(cards, 'Moments'), ['a', 'c']);
+  assert.deepEqual(cardsToTag(cards, 'Vectors'), []);
 });
 
 test("an import's log says what topics its cards got, or why they got none", () => {

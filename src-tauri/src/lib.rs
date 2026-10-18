@@ -138,7 +138,7 @@ pub fn run() {
             taxonomy::rename_topic,
             taxonomy::set_topic_description,
             taxonomy::delete_topic,
-            topic_suggestions::accept_topic_suggestion,
+            topic_suggestions::accept_topic_suggestion, topic_suggestions::accept_topic_suggestion_for,
             topic_suggestions::dismiss_topic_suggestion,
             topic_suggestions::get_topic_settings,
             topic_suggestions::set_topic_auto_assign,

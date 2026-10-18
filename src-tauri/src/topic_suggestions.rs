@@ -543,6 +543,20 @@ pub async fn accept_suggestion(pool: &SqlitePool, id: &str, topic: &str) -> Resu
     shown(pool, id).await
 }
 
+/// Tags with `topic` each of the cards `ids` that suggests it (in a review of
+/// a topic's suggested cards, all at once), saying what each tagged card
+/// shows now; the others, and cards that no longer exist, are left alone.
+pub async fn accept_suggestion_for(pool: &SqlitePool, ids: &[String], topic: &str) -> Result<Vec<(String, CardTopics)>, String> {
+    let mut shown = Vec::new();
+    for id in ids {
+        let Ok((_, suggested, _)) = card_topics(pool, id).await else { continue };
+        if suggested.iter().any(|t| t == topic) {
+            shown.push((id.clone(), accept_suggestion(pool, id, topic).await?));
+        }
+    }
+    Ok(shown)
+}
+
 /// Removes a suggestion from the card, and remembers it so that it is not
 /// suggested for the card again.
 pub async fn dismiss_suggestion(pool: &SqlitePool, id: &str, topic: &str) -> Result<CardTopics, String> {
@@ -569,6 +583,12 @@ use tauri::{Emitter, State};
 pub async fn accept_topic_suggestion(id: String, topic: String, state: State<'_, crate::AppState>) -> Result<CardTopics, String> {
     let pool = state.db.lock().await.clone();
     accept_suggestion(&pool, &id, &topic).await
+}
+
+#[tauri::command]
+pub async fn accept_topic_suggestion_for(ids: Vec<String>, topic: String, state: State<'_, crate::AppState>) -> Result<Vec<(String, CardTopics)>, String> {
+    let pool = state.db.lock().await.clone();
+    accept_suggestion_for(&pool, &ids, &topic).await
 }
 
 #[tauri::command]
@@ -759,6 +779,24 @@ pub(crate) mod tests {
         let (_, dismissed) = after_edit(&pool, "r", &["Waves".to_string()]).await.unwrap();
         assert!(names(Some(&dismissed)).is_empty());
         assert!(after_edit(&pool, "none", &chosen).await.is_err());
+        pool.close().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A topic accepted for many cards at once tags the cards that suggest
+    /// it, and leaves the others as they were.
+    #[tokio::test]
+    async fn a_topic_is_accepted_for_the_cards_that_suggest_it() {
+        let (pool, dir) = library().await;
+        card(&pool, "a", "[]", r#"["Waves","Forces"]"#).await;
+        card(&pool, "b", r#"["Energy stores and transfers"]"#, r#"["Waves"]"#).await;
+        card(&pool, "c", "[]", r#"["Forces"]"#).await;
+        let ids: Vec<String> = ["a", "b", "c", "none"].iter().map(|s| s.to_string()).collect();
+        let shown = accept_suggestion_for(&pool, &ids, "Waves").await.unwrap();
+        assert_eq!(shown.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(shown[0].1, CardTopics { topics: r#"["Waves"]"#.into(), suggested_topics: r#"["Forces"]"#.into() });
+        assert_eq!(columns(&pool, "b").await.0, vec!["Energy stores and transfers".to_string(), "Waves".to_string()]);
+        assert_eq!(columns(&pool, "c").await, (vec![], vec!["Forces".into()], vec![], "Imported".into()));
         pool.close().await;
         let _ = std::fs::remove_dir_all(&dir);
     }

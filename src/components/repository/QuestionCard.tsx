@@ -284,6 +284,20 @@ export const QuestionCard = memo(function QuestionCard(props: QuestionCardProps)
     }
   }
 
+  // For a question that spans several topics: each suggestion in turn, so none is lost
+  async function acceptAll(e: React.MouseEvent) {
+    e.stopPropagation();
+    try {
+      let shown: CardTopics | null = null;
+      for (const topic of suggested) {
+        shown = await invoke<CardTopics>("accept_topic_suggestion", { id, topic });
+      }
+      if (shown) onTopicsChange?.(id, shown);
+    } catch (err) {
+      toast.error("Could not add the topics", { description: String(err) });
+    }
+  }
+
   function handleCancel(e?: React.MouseEvent) {
     e?.stopPropagation();
     setEditContent(displayContent);
@@ -370,6 +384,17 @@ export const QuestionCard = memo(function QuestionCard(props: QuestionCardProps)
               </button>
             </span>
           ))}
+          {suggested.length > 1 && (
+            <button
+              type="button"
+              onClick={acceptAll}
+              className="inline-flex h-5 shrink-0 items-center gap-0.5 rounded-4xl px-1.5 text-xs font-medium text-blue-400/80 hover:bg-blue-900/40 hover:text-blue-200 transition-colors"
+              title={`Tag this card with all ${suggested.length} suggestions (for a question on several topics)`}
+            >
+              <Check className="size-3" />
+              All
+            </button>
+          )}
           {noTopicsHint && (
             <Badge
               variant="outline"

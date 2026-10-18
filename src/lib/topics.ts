@@ -54,6 +54,21 @@ export function liveSuggestions(suggested: string[], modules: Record<string, str
   return suggested.filter((t) => listed.has(t));
 }
 
+/**
+ * Why a card matches a topic filter: one of its topics is chosen ("tagged"),
+ * or, when suggestions count, one of its suggestions is ("suggested").
+ */
+export function topicMatch(own: string[], suggested: string[], chosen: string[], includeSuggested: boolean): "tagged" | "suggested" | null {
+  if (own.some((t) => chosen.includes(t))) return "tagged";
+  if (includeSuggested && suggested.some((t) => chosen.includes(t))) return "suggested";
+  return null;
+}
+
+/** The cards that suggest `topic` and do not have it: those a bulk accept tags. */
+export function cardsToTag(cards: { id: string; topics: string[]; suggested: string[] }[], topic: string): string[] {
+  return cards.filter((c) => c.suggested.includes(topic) && !c.topics.includes(topic)).map((c) => c.id);
+}
+
 /** Whether any module of a subject (its topic names by module) lists a topic. */
 export function subjectHasTopics(modules: Record<string, string[]> | undefined): boolean {
   return Object.values(modules ?? {}).some((topics) => topics.length > 0);
