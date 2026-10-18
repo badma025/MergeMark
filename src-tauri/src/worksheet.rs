@@ -196,8 +196,62 @@ fn tick_box_parts_mark_only(content: &str) -> String {
     out
 }
 
+/// A part answered on blanks of its own ("Play-safe strategy for Xander
+/// is ____") has them for its answer space: its mark prints after the
+/// last of them, with no more lines. AQA prints a part's mark before its
+/// blanks; a mark already after them stays where it is.
+fn marks_after_blanks(content: &str) -> String {
+    static MARK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(?:partmark|partmarkworking|markonly)\{(\d+)\}").unwrap());
+    const BLANK: &str = "\\answerfill";
+    const NEXT_PART: &str = "\\par\\needspace";
+    let marks: Vec<regex::Captures> = MARK.captures_iter(content).collect();
+    let mut out = String::with_capacity(content.len());
+    let mut cursor = 0;
+    for (k, caps) in marks.iter().enumerate() {
+        let mark = caps.get(0).unwrap();
+        let before = &content[cursor..mark.start()];
+        out.push_str(before);
+        if before.trim_end().ends_with(BLANK) {
+            out.push_str(&format!("\\markonly{{{}}}", &caps[1]));
+            cursor = mark.end();
+            continue;
+        }
+        let next_mark = marks.get(k + 1).map_or(content.len(), |c| c.get(0).unwrap().start());
+        let part_end = content[mark.end()..next_mark].find(NEXT_PART).map_or(next_mark, |i| mark.end() + i);
+        match content[mark.end()..part_end].rfind(BLANK) {
+            Some(i) => {
+                let blanks_end = mark.end() + i + BLANK.len();
+                out.push_str(&content[mark.end()..blanks_end]);
+                out.push_str(&format!("\\markonly{{{}}}", &caps[1]));
+                cursor = blanks_end;
+            }
+            None => {
+                out.push_str(mark.as_str());
+                cursor = mark.end();
+            }
+        }
+    }
+    out.push_str(&content[cursor..]);
+    out
+}
+
+/// What the teacher typed, printed as typed: every character LaTeX
+/// reserves escaped. Not the repairs made for imported text.
 fn latex_text(s: &str) -> String {
-    crate::validate::sanitize_for_latex(s)
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\textbackslash{}"),
+            '^' => out.push_str("\\textasciicircum{}"),
+            '~' => out.push_str("\\textasciitilde{}"),
+            '{' | '}' | '$' | '&' | '#' | '_' | '%' => {
+                out.push('\\');
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// The paper's LaTeX, or why there is none.
@@ -214,6 +268,12 @@ pub fn question_paper_latex(questions: &[PaperQuestion], opts: &PaperOptions) ->
 
     let mut t = String::new();
     t.push_str(PREAMBLE);
+    for (code, latex) in MATH_SYMBOLS {
+        t.push_str(&format!("\\DeclareUnicodeCharacter{{{code:04X}}}{{\\ensuremath{{{latex}}}}}\n"));
+    }
+    for (code, latex) in TEXT_SYMBOLS {
+        t.push_str(&format!("\\DeclareUnicodeCharacter{{{code:04X}}}{{{latex}}}\n"));
+    }
     t.push_str(match opts.layout {
         Layout::Gcse => GCSE_SPACE,
         Layout::ALevel => A_LEVEL_SPACE,
@@ -272,6 +332,7 @@ pub fn question_paper_latex(questions: &[PaperQuestion], opts: &PaperOptions) ->
             content = content.replace("\\partmark{", "\\partmarkworking{");
         }
         content = tick_box_parts_mark_only(&content);
+        content = marks_after_blanks(&content);
         let word = if q.marks == 1 { "mark" } else { "marks" };
         match opts.layout {
             Layout::ALevel => {
@@ -401,6 +462,60 @@ fn heading(t: &mut String, opts: &PaperOptions, title: &str, subject: &str, scho
     t.push_str("\n\n\\vspace{0.2cm}\n\\noindent{\\color{lightborder}\\rule{\\linewidth}{0.6pt}}\n\\vspace{0.3cm}\n\n");
 }
 
+/// The characters imported papers hold (and teachers type) that pdflatex
+/// has no glyph for, as the maths that prints them, in text or maths. Each
+/// was an error that dropped it from the paper: the ∆ of ∆H, ⇌, ⟶, the
+/// dots ● of a matching question, a minus sign −.
+const MATH_SYMBOLS: &[(u32, &str)] = &[
+    (0x0391, "\\mathrm{A}"), (0x0392, "\\mathrm{B}"), (0x0393, "\\Gamma"), (0x0394, "\\Delta"), (0x0395, "\\mathrm{E}"),
+    (0x0396, "\\mathrm{Z}"), (0x0397, "\\mathrm{H}"), (0x0398, "\\Theta"), (0x0399, "\\mathrm{I}"), (0x039A, "\\mathrm{K}"),
+    (0x039B, "\\Lambda"), (0x039C, "\\mathrm{M}"), (0x039D, "\\mathrm{N}"), (0x039E, "\\Xi"), (0x039F, "\\mathrm{O}"),
+    (0x03A0, "\\Pi"), (0x03A1, "\\mathrm{P}"), (0x03A3, "\\Sigma"), (0x03A4, "\\mathrm{T}"), (0x03A5, "\\Upsilon"),
+    (0x03A6, "\\Phi"), (0x03A7, "\\mathrm{X}"), (0x03A8, "\\Psi"), (0x03A9, "\\Omega"), (0x2126, "\\Omega"),
+    (0x03B1, "\\alpha"), (0x03B2, "\\beta"), (0x03B3, "\\gamma"), (0x03B4, "\\delta"), (0x03B5, "\\varepsilon"),
+    (0x03B6, "\\zeta"), (0x03B7, "\\eta"), (0x03B8, "\\theta"), (0x03B9, "\\iota"), (0x03BA, "\\kappa"),
+    (0x03BB, "\\lambda"), (0x03BC, "\\mu"), (0x03BD, "\\nu"), (0x03BE, "\\xi"), (0x03BF, "o"),
+    (0x03C0, "\\pi"), (0x03C1, "\\rho"), (0x03C2, "\\varsigma"), (0x03C3, "\\sigma"), (0x03C4, "\\tau"),
+    (0x03C5, "\\upsilon"), (0x03C6, "\\varphi"), (0x03C7, "\\chi"), (0x03C8, "\\psi"), (0x03C9, "\\omega"),
+    (0x03D1, "\\vartheta"), (0x03D5, "\\phi"), (0x03D6, "\\varpi"), (0x03F5, "\\epsilon"),
+    // Primes, arrowheads read as signs, the standard-state symbol ө
+    (0x02B9, "'"), (0x02CA, "'"), (0x2032, "'"), (0x2033, "''"), (0x02C2, "<"), (0x02C3, ">"), (0x04E9, "\\ominus"),
+    (0x2070, "^{0}"), (0x2071, "^{i}"), (0x2074, "^{4}"), (0x2075, "^{5}"), (0x2076, "^{6}"), (0x2077, "^{7}"),
+    (0x2078, "^{8}"), (0x2079, "^{9}"), (0x207A, "^{+}"), (0x207B, "^{-}"), (0x207F, "^{n}"),
+    (0x2080, "_{0}"), (0x2081, "_{1}"), (0x2082, "_{2}"), (0x2083, "_{3}"), (0x2084, "_{4}"), (0x2085, "_{5}"),
+    (0x2086, "_{6}"), (0x2087, "_{7}"), (0x2088, "_{8}"), (0x2089, "_{9}"), (0x208A, "_{+}"), (0x208B, "_{-}"),
+    (0x2109, "^{\\circ}\\mathrm{F}"), (0x2113, "\\ell"), (0x2102, "\\mathbb{C}"), (0x2115, "\\mathbb{N}"),
+    (0x211A, "\\mathbb{Q}"), (0x211D, "\\mathbb{R}"), (0x2124, "\\mathbb{Z}"), (0x2153, "\\tfrac{1}{3}"), (0x2154, "\\tfrac{2}{3}"),
+    (0x2194, "\\leftrightarrow"), (0x21C4, "\\rightleftarrows"), (0x21CB, "\\leftrightharpoons"), (0x21CC, "\\rightleftharpoons"),
+    (0x21D0, "\\Leftarrow"), (0x21D2, "\\Rightarrow"), (0x21D4, "\\Leftrightarrow"), (0x27F5, "\\longleftarrow"),
+    (0x27F6, "\\longrightarrow"), (0x27F7, "\\longleftrightarrow"),
+    (0x2200, "\\forall"), (0x2202, "\\partial"), (0x2203, "\\exists"), (0x2205, "\\emptyset"), (0x2206, "\\Delta"),
+    (0x2207, "\\nabla"), (0x2208, "\\in"), (0x2209, "\\notin"), (0x220B, "\\ni"), (0x220F, "\\prod"), (0x2211, "\\sum"),
+    (0x2212, "-"), (0x2213, "\\mp"), (0x2215, "/"), (0x2217, "\\ast"), (0x2218, "\\circ"), (0x2219, "\\cdot"),
+    (0x221A, "\\surd"), (0x221D, "\\propto"), (0x221E, "\\infty"), (0x2220, "\\angle"), (0x2223, "\\mid"),
+    (0x2225, "\\parallel"), (0x2227, "\\wedge"), (0x2228, "\\vee"), (0x2229, "\\cap"), (0x222A, "\\cup"), (0x222B, "\\int"),
+    (0x2234, "\\therefore"), (0x2235, "\\because"), (0x223C, "\\sim"), (0x2245, "\\cong"), (0x2248, "\\approx"),
+    (0x2260, "\\ne"), (0x2261, "\\equiv"), (0x2264, "\\le"), (0x2265, "\\ge"), (0x226A, "\\ll"), (0x226B, "\\gg"),
+    (0x2282, "\\subset"), (0x2283, "\\supset"), (0x2286, "\\subseteq"), (0x2287, "\\supseteq"), (0x2295, "\\oplus"),
+    (0x2297, "\\otimes"), (0x22A5, "\\perp"), (0x22C5, "\\cdot"),
+    // A large bracket drawn in pieces prints once, at its top piece
+    (0x239B, "("), (0x239E, ")"), (0x23A1, "["), (0x23A4, "]"), (0x23A7, "\\{"), (0x23AB, "\\}"), (0x23D0, "|"), (0x2502, "|"),
+    (0x25A0, "\\blacksquare"), (0x25A2, "\\square"), (0x25AA, "\\blacksquare"), (0x25AB, "\\square"), (0x25B2, "\\blacktriangle"),
+    (0x25B3, "\\triangle"), (0x25B6, "\\blacktriangleright"), (0x25BA, "\\blacktriangleright"), (0x25BC, "\\blacktriangledown"),
+    (0x25BD, "\\triangledown"), (0x25C0, "\\blacktriangleleft"), (0x25C4, "\\blacktriangleleft"), (0x25C6, "\\blacklozenge"),
+    (0x25C7, "\\lozenge"), (0x25CB, "\\bigcirc"), (0x25CF, "\\bullet"), (0x25EF, "\\bigcirc"), (0x2605, "\\bigstar"),
+    (0x2606, "\\star"), (0x2666, "\\blacklozenge"),
+];
+
+/// The rest, as text: quotes, a large bracket's other pieces (nothing), and
+/// what the import could not read (U+FFFD), a "?" where the paper had a symbol.
+const TEXT_SYMBOLS: &[(u32, &str)] = &[
+    (0x02BB, "\\textquoteleft{}"), (0x02BC, "\\textquoteright{}"),
+    (0x239C, ""), (0x239D, ""), (0x239F, ""), (0x23A0, ""), (0x23A2, ""), (0x23A3, ""), (0x23A5, ""), (0x23A6, ""),
+    (0x23A8, ""), (0x23A9, ""), (0x23AA, ""), (0x23AC, ""), (0x23AD, ""), (0x23AE, ""),
+    (0x02F2, "\\textbf{?}"), (0xFFFD, "\\textbf{?}"),
+];
+
 const PREAMBLE: &str = r"\documentclass[11pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage[top=2.0cm, bottom=2.4cm, left=2.0cm, right=2.0cm, headheight=24pt, headsep=0.6cm, footskip=1.1cm]{geometry}
@@ -419,6 +534,10 @@ const PREAMBLE: &str = r"\documentclass[11pt,a4paper]{article}
 \DeclareUnicodeCharacter{2717}{\ensuremath{\times}}
 \DeclareUnicodeCharacter{2610}{\ensuremath{\square}}
 \DeclareUnicodeCharacter{25A1}{\ensuremath{\square}}
+% A blank a question prints to write on: \answerfill runs to the end of its
+% line, with 7mm clear above it; \answerblank is short, in a sentence or a table.
+\newcommand{\answerfill}{\leavevmode\rule{0pt}{7mm}\hrulefill\par}
+\newcommand{\answerblank}{\rule[-0.4ex]{3cm}{0.4pt}}
 \newcommand{\digitbox}{\framebox(13,15){}}
 \newcommand{\centreboxes}{\digitbox\digitbox\digitbox\digitbox\digitbox}
 \newcommand{\candidateboxes}{\digitbox\digitbox\digitbox\digitbox}
@@ -590,12 +709,59 @@ mod tests {
         }
     }
 
+    /// The symbols imported papers hold that pdflatex has no glyph for
+    /// print: each was an error that dropped it (the ∆ of ∆H in 6
+    /// Chemistry papers, the ● of Edexcel Biology's matching questions).
+    #[test]
+    fn symbols_pdflatex_has_no_glyph_for_are_declared() {
+        let tex = question_paper_latex(&[question("$\\text{∆}H = −789$ kJ, A ⇌ B ⟶ C. ● fatty acids, f′(x), x�", 1, "Chemistry")], &options(Layout::Gcse)).unwrap();
+        for declared in ["{2206}{\\ensuremath{\\Delta}}", "{2212}{\\ensuremath{-}}", "{21CC}{\\ensuremath{\\rightleftharpoons}}", "{27F6}{\\ensuremath{\\longrightarrow}}", "{25CF}{\\ensuremath{\\bullet}}", "{2032}{\\ensuremath{'}}", "{0394}{\\ensuremath{\\Delta}}", "{FFFD}{\\textbf{?}}"] {
+            assert!(tex.contains(&format!("\\DeclareUnicodeCharacter{declared}")), "{declared}");
+        }
+        let codes: Vec<u32> = MATH_SYMBOLS.iter().chain(TEXT_SYMBOLS).map(|(c, _)| *c).collect();
+        let mut unique = codes.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), codes.len(), "each character is declared once");
+    }
+
     /// A part answered by ticking a box has its marks but no writing lines.
     #[test]
     fn a_tick_box_part_gets_no_writing_lines() {
         let qs = [question("(a) Which is a vector?\n\n**[1 mark]**\nTick (✓) one box.\nmass\nforce\n\n(b) Explain why.\n\n**[2 marks]**", 3, "GCSE Physics")];
         let tex = question_paper_latex(&qs, &options(Layout::Gcse)).unwrap();
         assert!(tex.contains("\\markonly{1}") && tex.contains("\\partmark{2}"), "{tex}");
+    }
+
+    /// A part answered on its own blanks ("Play-safe strategy for Xander is
+    /// ____") gets no more lines, and its mark goes after them, as
+    /// Edexcel prints a mark: at the end of the part's answer space.
+    #[test]
+    fn a_part_answered_on_its_blanks_has_its_mark_after_them() {
+        let qs = [question("(b) State the play-safe strategy for each player.\n\n**[1 mark]**\nPlay-safe strategy for Xander is ________\nPlay-safe strategy for Yvonne is ________\n\n(c) Explain why. **[2 marks]**", 3, "A Level Mathematics")];
+        let tex = question_paper_latex(&qs, &options(Layout::Gcse)).unwrap();
+        assert!(tex.contains("Yvonne is \\answerfill\\markonly{1}"), "{tex}");
+        assert!(!tex.contains("player. \\partmark") && !tex.contains("player.\\partmark"), "{tex}");
+        assert!(tex.contains("Explain why. \\partmarkworking{2}"), "the next part keeps its own: {tex}");
+        assert!(tex.contains("\\newcommand{\\answerfill}") && tex.contains("\\newcommand{\\answerblank}"), "{tex}");
+    }
+
+    /// What the teacher types for the cover prints as typed: an `&`, `#`,
+    /// `_`, `%` or `$` in a title was a LaTeX error, and the repairs made
+    /// for imported text ("B2" to "B^2") are not for it.
+    #[test]
+    fn the_teachers_details_print_as_typed() {
+        let mut opts = options(Layout::Gcse);
+        opts.title = "Year 10 & 11 mock #2".into();
+        opts.school = "St_Mary's".into();
+        opts.subject = "Maths 100% (set B2)".into();
+        opts.paper_reference = "{Q}~1".into();
+        opts.you_must_have = "Ruler, \\ protractor".into();
+        opts.instructions = vec!["Spend $5 of time^2 on each.".into()];
+        let tex = question_paper_latex(&[question("Find $x$. **[3 marks]**", 3, "Maths")], &opts).unwrap();
+        for typed in ["Year 10 \\& 11 mock \\#2", "St\\_Mary's", "Maths 100\\% (set B2)", "\\{Q\\}\\textasciitilde{}1", "Ruler, \\textbackslash{} protractor", "Spend \\$5 of time\\textasciicircum{}2 on each."] {
+            assert!(tex.contains(typed), "{typed}: {tex}");
+        }
     }
 
     #[test]

@@ -1149,6 +1149,22 @@ static RE_OCR_POPULATION: LazyLock<regex::Regex> = LazyLock::new(|| {
 static RE_MATRIX_TRAILING_DOLLAR: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r"(\\end\{(?:pmatrix|bmatrix|matrix|vmatrix|array)\})\$([^\$]|\z)").unwrap()
 });
+static RE_DEGREE_BEFORE_LETTER: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"\^\\circ([A-Za-z])").unwrap()
+});
+
+/// How many `$` in `text` are maths delimiters, not an escaped `\$`.
+fn unescaped_dollars(text: &str) -> usize {
+    let mut count = 0;
+    let mut prev = '\0';
+    for c in text.chars() {
+        if c == '$' && prev != '\\' {
+            count += 1;
+        }
+        prev = if prev == '\\' && c == '\\' { '\0' } else { c };
+    }
+    count
+}
 
 // Markdown -> LaTeX formatting regexes
 static RE_MATH_BLOCK: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -1218,6 +1234,8 @@ pub fn sanitize_for_latex(content: &str) -> String {
         return String::new();
     }
     let text = repair_card_text(content);
+    // A degree before its unit (25^\circC): \circC is no command
+    let text = RE_DEGREE_BEFORE_LETTER.replace_all(&text, r"^{\circ}${1}");
 
     // 8. Unicode Math Symbols to standard LaTeX using \ensuremath (safe in text AND math mode)
     text.replace("∈", r"\ensuremath{\in}")
@@ -1263,8 +1281,20 @@ pub fn repair_card_text(content: &str) -> String {
     text = RE_OCR_EQUATION.replace_all(&text, "equation").to_string();
     text = RE_OCR_POPULATION.replace_all(&text, "population").to_string();
 
-    // Strip rogue single closing $ right after \end{...matrix}$
-    text = RE_MATRIX_TRAILING_DOLLAR.replace_all(&text, "${1}${2}").to_string();
+    // Strip rogue single closing $ right after \end{...matrix}$: one that
+    // closes no maths. The $ ending `$\mathbf{A} = \begin{pmatrix}..\end{pmatrix}$`
+    // closes the maths its paragraph opened, and stays.
+    text = RE_MATRIX_TRAILING_DOLLAR
+        .replace_all(&text, |caps: &regex::Captures| {
+            let start = caps.get(0).map_or(0, |m| m.start());
+            let paragraph = text[..start].rfind("\n\n").map_or(0, |i| i + 2);
+            if unescaped_dollars(&text[paragraph..start]) % 2 == 1 {
+                caps[0].to_string()
+            } else {
+                format!("{}{}", &caps[1], &caps[2])
+            }
+        })
+        .to_string();
 
     // 1. Repair degree signs: 90◦ -> 90^\circ
     text = RE_MATH_DEGREE.replace_all(&text, r"${1}^\circ").to_string();
@@ -1351,6 +1381,9 @@ fn process_non_math_latex(content: &str) -> String {
 
     // Auto-wrap bare equation lines with \tan, \sin, \cos, \frac if isolated
     t = RE_BARE_EQ_LINE.replace_all(&t, r"\[ ${1} \]").to_string();
+
+    // What LaTeX reserves prints as text: before the layout below adds its own
+    t = escape_text_specials(&t);
 
     // MCQ options print their letter, never the card's `[MCQ:X]` marker
     t = RE_LATEX_MCQ_ITEM.replace_all(&t, r"\par\textbf{${1}}\hspace{0.5em}${2}").to_string();
@@ -1549,18 +1582,7 @@ fn take_markdown_tables(text: &str) -> (String, Vec<String>) {
             c.len() >= 3 && c.chars().all(|ch| ch == '-')
         })
     };
-    let escape = |c: &str| {
-        let mut out = String::with_capacity(c.len());
-        let mut prev = '\0';
-        for ch in c.chars() {
-            if ch == '&' && prev != '\\' {
-                out.push('\\');
-            }
-            out.push(ch);
-            prev = ch;
-        }
-        out
-    };
+    let escape = escape_outside_math;
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut tables = Vec::new();
@@ -1619,11 +1641,253 @@ fn escape_percent(text: &str) -> String {
     out
 }
 
+/// The answer blanks a question is typed with, runs of `_` outside a
+/// figure: `\answerfill` for one that ends its line (or has only its mark
+/// after it), a line to the margin; `\answerblank{}` for one in a sentence
+/// or a table's cell, a short line. In LaTeX each `_` would be a subscript.
+fn mark_answer_blanks(text: &str) -> String {
+    static RE_BLANK: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"!\[[^\]\n]*\]\([^)\n]*\)|_{3,}").unwrap());
+    static RE_ONLY_A_MARK: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)^[ \t]*(?:\*{0,2}[\[\(]\s*\d+\s*marks?\s*[\]\)]\*{0,2})?[ \t]*$").unwrap()
+    });
+    RE_BLANK
+        .replace_all(text, |caps: &regex::Captures| {
+            let m = caps.get(0).unwrap();
+            if m.as_str().starts_with('!') || text[..m.start()].ends_with('\\') {
+                return m.as_str().to_string();
+            }
+            let rest = &text[m.end()..];
+            let line_rest = &rest[..rest.find('\n').unwrap_or(rest.len())];
+            if RE_ONLY_A_MARK.is_match(line_rest) { "\\answerfill".to_string() } else { "\\answerblank{}".to_string() }
+        })
+        .to_string()
+}
+
+/// A stretch of a card's text that is not maths, with the characters LaTeX
+/// reserves printed: `#`, `&`, `~` and a lone `_` as themselves, and a
+/// `^` or `_{..}` (a power or a subscript the text was typed with) as the
+/// maths it is. A figure, a display or an environment (a matrix's `&`) is
+/// left as it is, and so is a command or an escape already made.
+fn escape_text_specials(text: &str) -> String {
+    static RE_KEEP: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?s)!\[[^\]\n]*\]\([^)\n]*\)|\\\[.*?\\\]|\\begin\{[a-zA-Z*]+\}.*?\\end\{[a-zA-Z*]+\}").unwrap()
+    });
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut last = 0;
+    for kept in RE_KEEP.find_iter(text) {
+        escape_specials_into(&text[last..kept.start()], &mut out);
+        out.push_str(kept.as_str());
+        last = kept.end();
+    }
+    escape_specials_into(&text[last..], &mut out);
+    out
+}
+
+/// Commands that are maths, and how many {..} arguments each takes. In
+/// text (maths that lost its `$`) each is an error; set as maths, it prints.
+fn maths_command_arguments(name: &str) -> Option<usize> {
+    match name {
+        "frac" | "dfrac" | "tfrac" | "binom" => Some(2),
+        "sqrt" | "mathbf" | "mathrm" | "mathit" | "mathbb" | "mathcal" | "boldsymbol" | "vec" | "hat" | "bar" | "overline" | "dot" | "ddot" | "widehat" => Some(1),
+        "alpha" | "beta" | "gamma" | "delta" | "epsilon" | "varepsilon" | "zeta" | "eta" | "theta" | "vartheta" | "iota" | "kappa" | "lambda" | "mu"
+        | "nu" | "xi" | "pi" | "rho" | "sigma" | "tau" | "upsilon" | "phi" | "varphi" | "chi" | "psi" | "omega" | "Gamma" | "Delta" | "Theta"
+        | "Lambda" | "Xi" | "Pi" | "Sigma" | "Upsilon" | "Phi" | "Psi" | "Omega" | "times" | "div" | "pm" | "mp" | "le" | "leq" | "ge" | "geq"
+        | "ne" | "neq" | "approx" | "equiv" | "cdot" | "infty" | "rightarrow" | "leftarrow" | "Rightarrow" | "Leftarrow" | "leftrightarrow"
+        | "sum" | "int" | "prod" | "partial" | "nabla" | "circ" | "notin" | "sin" | "cos" | "tan" | "sec" | "csc" | "cot" | "ln" | "log"
+        | "exp" | "lim" => Some(0),
+        _ => None,
+    }
+}
+
+fn escape_specials_into(text: &str, out: &mut String) {
+    let chars: Vec<char> = text.chars().collect();
+    // The end of the {..} group opening at `open`, if it closes
+    let group_end = |open: usize| -> Option<usize> {
+        let mut depth = 0;
+        let mut j = open;
+        while j < chars.len() {
+            match chars[j] {
+                '\\' => j += 1,
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(j);
+                    }
+                }
+                _ => {}
+            }
+            j += 1;
+        }
+        None
+    };
+    // Each brace open: true for a command's argument, false for one the text prints
+    let mut braces: Vec<bool> = Vec::new();
+    // Whether a `{` here opens a command's argument: just after its name, or its last argument
+    let mut argument_next = false;
+    // Inside \( .. \)
+    let mut inline_maths = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        match c {
+            '\\' if chars.get(i + 1).is_some_and(|n| n.is_ascii_alphabetic()) => {
+                let mut j = i + 1;
+                while j < chars.len() && chars[j].is_ascii_alphabetic() {
+                    j += 1;
+                }
+                let name: String = chars[i + 1..j].iter().collect();
+                let arguments = if name == "ensuremath" { Some(1) } else { maths_command_arguments(&name) };
+                match arguments {
+                    // Maths is copied whole, with its arguments, and set as maths
+                    Some(count) => {
+                        if name == "sqrt" && chars.get(j) == Some(&'[') {
+                            if let Some(k) = chars[j..].iter().position(|&ch| ch == ']') {
+                                j += k + 1;
+                            }
+                        }
+                        for _ in 0..count {
+                            match (chars.get(j), group_end(j)) {
+                                (Some('{'), Some(end)) => j = end + 1,
+                                _ => break,
+                            }
+                        }
+                        let whole: String = chars[i..j].iter().collect();
+                        if name == "ensuremath" {
+                            out.push_str(&whole);
+                        } else {
+                            out.push_str(&format!("\\ensuremath{{{whole}}}"));
+                        }
+                        argument_next = false;
+                    }
+                    None => {
+                        out.push('\\');
+                        out.push_str(&name);
+                        argument_next = true;
+                    }
+                }
+                i = j;
+                continue;
+            }
+            // A character already escaped is copied; a `\` before a digit, or
+            // a `\)` closing no `\(`, is what the import left of a currency
+            // sign, and prints as the card holds it
+            '\\' => {
+                match chars.get(i + 1) {
+                    Some(d) if d.is_ascii_digit() || (*d == ')' && !inline_maths) => {
+                        out.push_str("\\textbackslash{}");
+                        i += 1;
+                    }
+                    Some(&p @ ('(' | ')')) => {
+                        inline_maths = p == '(';
+                        out.push('\\');
+                        out.push(p);
+                        i += 2;
+                    }
+                    Some(&n) => {
+                        out.push('\\');
+                        out.push(n);
+                        i += 2;
+                    }
+                    None => {
+                        out.push('\\');
+                        i += 1;
+                    }
+                }
+                argument_next = false;
+                continue;
+            }
+            '{' => {
+                braces.push(argument_next);
+                out.push_str(if argument_next { "{" } else { "\\{" });
+                argument_next = false;
+            }
+            '}' => {
+                let argument = braces.pop().unwrap_or(false);
+                out.push_str(if argument { "}" } else { "\\}" });
+                argument_next = argument;
+            }
+            // A command's optional argument, as it is
+            '[' if argument_next => {
+                let end = chars[i..].iter().position(|&ch| ch == ']').map_or(chars.len(), |k| i + k + 1);
+                out.extend(&chars[i..end]);
+                i = end;
+                continue;
+            }
+            ' ' | '\t' if argument_next && i > 0 && chars[i - 1].is_ascii_alphabetic() => out.push(c),
+            '^' | '_' => {
+                argument_next = false;
+                let next = chars.get(i + 1).copied();
+                // The script: a {..} group, a command, a signed number or one character
+                let script_end = match next {
+                    Some('{') => group_end(i + 1),
+                    Some('\\') if c == '^' => {
+                        let mut j = i + 2;
+                        while j < chars.len() && chars[j].is_ascii_alphabetic() {
+                            j += 1;
+                        }
+                        (j > i + 2).then(|| j - 1)
+                    }
+                    Some(n) if c == '^' && (n.is_ascii_digit() || n == '-' || n == '+' || n == '−') => {
+                        let mut j = i + 2;
+                        while j < chars.len() && chars[j].is_ascii_digit() {
+                            j += 1;
+                        }
+                        (j > i + 2 || n.is_ascii_digit()).then(|| j - 1)
+                    }
+                    Some(n) if c == '^' && n.is_alphanumeric() => Some(i + 1),
+                    _ => None,
+                };
+                match script_end {
+                    Some(end) => {
+                        let script: String = chars[i + 1..=end].iter().collect();
+                        let script = script.strip_prefix('{').and_then(|s| s.strip_suffix('}')).unwrap_or(&script);
+                        out.push_str(&format!("\\ensuremath{{{c}{{{script}}}}}"));
+                        i = end + 1;
+                    }
+                    None => {
+                        out.push_str(if c == '^' { "\\textasciicircum{}" } else { "\\_" });
+                        i += 1;
+                    }
+                }
+                continue;
+            }
+            '#' | '&' => {
+                out.push('\\');
+                out.push(c);
+                argument_next = false;
+            }
+            '~' => {
+                out.push_str("\\textasciitilde{}");
+                argument_next = false;
+            }
+            _ => {
+                out.push(c);
+                argument_next = false;
+            }
+        }
+        i += 1;
+    }
+}
+
+/// `escape_text_specials` for text that holds inline maths, as a table's cell does.
+fn escape_outside_math(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut last = 0;
+    for m in RE_MATH_BLOCK.find_iter(text) {
+        out.push_str(&escape_text_specials(&text[last..m.start()]));
+        out.push_str(m.as_str());
+        last = m.end();
+    }
+    out.push_str(&escape_text_specials(&text[last..]));
+    out
+}
+
 /// Robust full pipeline to convert exam question Markdown into valid, beautifully formatted LaTeX.
 pub fn format_markdown_for_latex(raw_content: &str) -> String {
     let relocated = relocate_misplaced_marks(raw_content);
     let sanitized = sanitize_for_latex(&relocated);
-    let (mut text, tables) = take_markdown_tables(&escape_percent(&sanitized.replace("\r\n", "\n")));
+    let (mut text, tables) = take_markdown_tables(&mark_answer_blanks(&escape_percent(&sanitized.replace("\r\n", "\n"))));
 
     // A part's marks become \partmark{N}: the paper (worksheet.rs) prints
     // them "(N)" at the right and gives the part its answer space.
@@ -3156,6 +3420,92 @@ mod tests {
         // One already escaped stays escaped once
         let maths = format_markdown_for_latex("Find $35\\%$ of 80. **[2 marks]**");
         assert!(maths.contains("$35\\%$") && !maths.contains("\\\\%"), "{maths}");
+    }
+
+    /// The `_` outside maths that a paper's answer blanks are typed with
+    /// (AQA Further Jun 2023 Q6: "Play-safe strategy for Xander is ____")
+    /// are lines to write on, not subscripts: each was a LaTeX error, and two
+    /// blanks were enough for pdflatex to give up with no paper at all.
+    #[test]
+    fn answer_blanks_print_as_lines_not_subscripts() {
+        let raw = "(b) State the play-safe strategy for each player.\n\n**[1 mark]**\nPlay-safe strategy for Xander is _______________________________________________________\nPlay-safe strategy for Yvonne is ______________________________________________________\n\n(c) Explain why $\\mathbf{Y}_{\\mathbf{1}}$ is dominated. **[2 marks]**";
+        let print = format_markdown_for_latex(raw);
+        assert!(print.contains("Play-safe strategy for Xander is \\answerfill") && print.contains("Play-safe strategy for Yvonne is \\answerfill"), "{print}");
+        assert!(print.contains("$\\mathbf{Y}_{\\mathbf{1}}$"), "a subscript in maths stays one: {print}");
+        assert!(print.contains("\\partmark{1}") && print.contains("\\partmark{2}"), "{print}");
+        // A blank inside a line, or in a table's cell, is a short line
+        let cloze = format_markdown_for_latex("The ______ is where respiration happens. **[1 mark]**");
+        assert!(cloze.contains("The \\answerblank{} is where"), "{cloze}");
+        let table = format_markdown_for_latex("| Halogen | State | Symbol |\n| --- | --- | --- |\n| Chlorine | _______________ | Cl |");
+        assert!(table.contains("Chlorine & \\answerblank{} & Cl"), "{table}");
+        // One underscore is printed as one
+        let name = format_markdown_for_latex("Pre_insight.co.uk provide predictive analytics.");
+        assert!(name.contains("Pre\\_insight.co.uk"), "{name}");
+        for print in [print, cloze, table, name] {
+            let text = RE_MATH_BLOCK.replace_all(&print, "");
+            assert!(!text.replace("\\_", "").contains('_'), "no bare underscore outside maths: {print}");
+        }
+    }
+
+    /// The other characters LaTeX reserves print as themselves in a card's
+    /// text: `#` (AQA Computer Science's "MOV R3, #0"), `&` (Edexcel
+    /// Economics' "R&D") and `~` (a URL). Maths and a matrix's columns keep theirs.
+    #[test]
+    fn reserved_characters_in_text_print_as_themselves() {
+        let print = format_markdown_for_latex("MOV R3, #0\nInvestment in R&D grew.\nSee pr200318_1~3949d6f266.en.html\n\n$\\begin{pmatrix} 1 & 2 \\end{pmatrix}$ and \\begin{pmatrix} 3 & 4 \\end{pmatrix}");
+        assert!(print.contains("MOV R3, \\#0") && print.contains("R\\&D") && print.contains("pr200318\\_1\\textasciitilde{}3949d6f266"), "{print}");
+        assert!(print.contains("1 & 2") && print.contains("3 & 4"), "a matrix keeps its columns: {print}");
+        // One already escaped stays escaped once
+        let escaped = format_markdown_for_latex("Investment in R\\&D grew by 5\\%.");
+        assert!(escaped.contains("R\\&D") && !escaped.contains("\\\\&"), "{escaped}");
+    }
+
+    /// Text that lost the `$` of its maths prints it as maths, and the rest
+    /// of what the import left prints as the card holds it: a bare
+    /// `\frac{5}{4}` (AQA Further Jun 2025), a brace that opens no command's
+    /// argument (Edexcel M3 Jun 2004's "{a from the axis", a set's
+    /// "{x : $|x| < 1\}$"), a `\` left where a currency sign was ("earns
+    /// \336"). Each was an error, and a brace left open unbalanced the paper.
+    #[test]
+    fn what_the_import_left_in_text_prints_as_the_card_holds_it() {
+        let print = format_markdown_for_latex("The point $A$ has position vector \\frac{5}{4} and \\mathbf{b} = 2.\nP lies at a distance {a from the axis.\nThe set {x : $|x| < 1\\}$ is given.\nMarguerite earns \\336 per month.\n**Find** \\text{ kg } here.");
+        assert!(print.contains("vector \\ensuremath{\\frac{5}{4}} and \\ensuremath{\\mathbf{b}} = 2."), "{print}");
+        assert!(print.contains("distance \\{a from") && print.contains("The set \\{x : $|x| < 1\\}$"), "{print}");
+        assert!(print.contains("earns \\textbackslash{}336 per"), "{print}");
+        // and one closing no \( (Edexcel GCSE Mar 2013: "pounds (£) and dollars (\)")
+        let dollars = format_markdown_for_latex("between pounds (£) and dollars (\\). Show that \\(x^2\\) is even.");
+        assert!(dollars.contains("dollars (\\textbackslash{}).") && dollars.contains("\\(x\\ensuremath{^{2}}\\)"), "{dollars}");
+        assert!(print.contains("\\textbf{Find} \\text{ kg } here."), "a command's own argument is left alone: {print}");
+        // A brace a set closes in text, after its maths, prints as one
+        let closing = format_markdown_for_latex("$S = \\{0, 1, 2, 3, 4$, 5}");
+        assert!(closing.contains("$, 5\\}"), "{closing}");
+    }
+
+    /// A temperature in a sentence ("at 50°C and 60◦C") prints its degree
+    /// sign: the repair writes it `^\circ`, maths that text can't hold, and
+    /// `^\circC` was an undefined command besides (AQA Biology Jun 2017).
+    #[test]
+    fn a_temperature_in_text_prints_its_degree_sign() {
+        let print = format_markdown_for_latex("Explain the shape of the curves at 50°C and 60◦C. **[4 marks]**");
+        assert!(print.contains("50\\ensuremath{^{\\circ}}C and 60\\ensuremath{^{\\circ}}C"), "{print}");
+        assert!(!print.contains("\\circC"), "{print}");
+        // In maths the degree is maths already; before a unit it is braced
+        let maths = format_markdown_for_latex("Show that $\\theta = 90◦$ and $T = 25◦C$. **[2 marks]**");
+        assert!(maths.contains("$\\theta = 90^\\circ$") && maths.contains("$T = 25^{\\circ}C$"), "{maths}");
+    }
+
+    /// A matrix in a sentence's maths keeps the `$` that closes it (Edexcel
+    /// Further Jun 2019 Q2, "$\mathbf{A} = \begin{pmatrix}..\end{pmatrix}$"):
+    /// dropped as a stray one, the matrix became a display inside inline
+    /// maths, and the paper's list of questions came apart after it.
+    #[test]
+    fn a_matrix_in_inline_maths_keeps_its_closing_dollar() {
+        let print = format_markdown_for_latex("The matrix $\\mathbf{A}$ is given by\n$\\mathbf{A} = \\begin{pmatrix}6 & -2 \\\\ -2 & 3\\end{pmatrix}$\n\n(a) Find the eigenvalues. **[5 marks]**");
+        assert!(print.contains("$\\mathbf{A} = \\begin{pmatrix}6 & -2 \\\\ -2 & 3\\end{pmatrix}$"), "{print}");
+        assert!(!print.contains("\\["), "{print}");
+        // A $ after a matrix that closes no maths is still a stray one
+        let stray = format_markdown_for_latex("The vector is\n\\begin{pmatrix}1 \\\\ 2\\end{pmatrix}$ where");
+        assert!(stray.contains("\\[ \\begin{pmatrix}1 \\\\ 2\\end{pmatrix} \\]") && !stray.contains("pmatrix}$"), "{stray}");
     }
 
     #[test]
