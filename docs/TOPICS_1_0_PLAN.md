@@ -8,6 +8,44 @@
 
 ## Where things stand
 
+*Updated 18 Oct 2026, after T1–T6 (commits `344a098`..`f8cfdfb`, and the docs commit that rc.8 tags).*
+
+- **T1–T5 are done.**
+  - T1: 47 subjects and 794 topics, approved by the user.
+  - T2: all-MiniLM-L6-v2 in 8 bits, chosen over bge-small-en-v1.5 and multilingual-e5-small (`output/topic-eval/summary.md`).
+  - T3: the classifier in the app.
+  - T4: the interface.
+  - T5: `scripts/fetch-topic-model.sh`, bundled on both platforms, CI step. The Windows installer is 34.3 MB.
+- **The shipped numbers** (`topic_eval --shipped src-tauri/topic-model`, `output/topic-eval/shipped.md`) on 946 questions from 85 papers in 40 subjects. The labels were made by Claude during T2, not by a person (`scripts/fixtures/topic-labels.json`).
+  - **New library:** top-1 75.9%, top-3 92.0%; 42.3% of cards tagged, 95.5% of those right.
+  - **With tagged cards:** 42.7% tagged, 96.0% right.
+  - **When the tagged cards carry the model's own tags:** 42.9% tagged, 95.6% right.
+  - **Bare topic names** are only suggested (top-3 81.0%), as are subjects of fewer than 6 topics.
+- **T6 is done.**
+  - The code review (both axes) and its fix pass (`f8cfdfb`), and the end-to-end run in the app (`output/e2e-topics/`).
+  - The verify chain `topics1` at `f8cfdfb` came back clean:
+    - Tests: 489 Rust passed, 0 failed (4 ignored), and 54 Node.
+    - Calibration as `run-rc7b`: 243/244 strict, 69/69 test papers, all 96 rows fresh, offline and zero-attempt. Card by card, 0 of 1,352 changed.
+    - Triage as `run-unused-rc7b` (its two sleep-killed papers taken from `run-unused-rc7b-redo`): every paper the same verdict, 0 of 1,368 cards changed.
+    - Topics are the only difference: the calibration and triage run without the model, so the old keyword topics are gone from their cards.
+  - Every ruling is in `.superpowers/sdd/TOPICS_1_0_PLAN/progress.md` (git-ignored).
+- **T7:** the user approved rc.8 on a clean chain.
+  - Done: master pushed, the rc.7 draft and tag removed, rc.8 tagged at the commit that adds this line.
+  - Next: the draft is checked, then the user installs it on Windows and the Mac. Then `v1.0.0` is tagged at the same commit, its draft checked, and the user publishes it.
+- **Left for 1.0.1** (the code review's minor findings, judged not worth delaying 1.0):
+  - Accepting two suggestions on one card within milliseconds of each other could lose one; the read and the write are not one transaction.
+  - An import keeps a card's vector computed before the text is sanitised, filed under the sanitised text's hash. The difference is a few delimiters.
+  - The cached import path turns a failed read of a card's topics into "no card", and writes the cached subtopic.
+  - Tidying:
+    - The suggestion-chip markup is duplicated in `QuestionCard` and `AddQuestionModal`.
+    - Topics, suggestions and dismissals travel as a tuple.
+    - `topic_eval` passes scope and kind as strings.
+    - `topic_suggestions.rs` holds several jobs.
+    - `TopicModelSlot::with` and `TopicModel::spec` are unused.
+    - `set_topic_description` holds the library lock.
+    - A `"Needs Review"` literal in `pipeline.rs` sits beside `NEEDS_REVIEW`.
+  - `MERGEMARK_TOPIC_MODEL` (a model-folder override for development) also works in release builds.
+  - The labels in `scripts/fixtures/topic-labels.json` were made by Claude. A person checking a sample would firm up the precision figures.
 - The import engine converged for 1.0 (two blinded audits without a wrong strict card on maths and science).
 - An all-subjects measurement on 18 Oct 2026 (67 papers, `run-subjects-v1`) found wrong strict cards in English literature and Spanish ("sin" set as the sine function). That fault is fixed, verified and committed (`3939745`). The essay subjects' other faults are for 1.0.1.
 - **rc.7** (`v1.0.0-rc.7`, at `043de63`) is built and its draft checked (both jobs green; every signature carries key `51088306F548AC07`). It has **not** been install-tested, and is superseded by this work: its draft and tag are removed when rc.8 is cut.
