@@ -51,6 +51,13 @@ pub trait Progress: Send + Sync {
     fn stage(&self, message: &str);
 }
 
+/// Gives cards their topics from their content: the local topic model,
+/// prepared for the import's subject (topic_suggestions.rs).
+pub trait TopicClassifier: Send + Sync {
+    /// Each card's topics, in the order of `contents`.
+    fn classify(&self, contents: &[&str]) -> Result<Vec<crate::topic_suggestions::TopicOutcome>, String>;
+}
+
 #[allow(dead_code)]
 pub struct NullProgress;
 impl Progress for NullProgress {
@@ -62,7 +69,9 @@ pub struct PipelineConfig {
     pub paper_name: String,
     pub subject: String,
     pub module_name: String,
-    pub allowed_topics: Vec<String>,
+    /// Gives the cards their topics: the local topic model, prepared for the
+    /// subject by the import (topic_suggestions.rs). None leaves them untagged.
+    pub topic_classifier: Option<std::sync::Arc<dyn TopicClassifier>>,
     /// Where cropped diagrams are written; `None` skips image persistence
     /// (used in tests).
     pub diagrams_dir: Option<PathBuf>,
@@ -102,7 +111,7 @@ impl PipelineConfig {
             paper_name,
             subject,
             module_name,
-            allowed_topics: Vec::new(),
+            topic_classifier: None,
             diagrams_dir: None,
             pdf_path,
             parallelism: DEFAULT_PARALLEL,
@@ -212,6 +221,12 @@ pub struct ImportReport {
     pub choice_groups: Vec<crate::layout::ChoiceGroup>,
     pub timings: Vec<TimingEntry>,
     pub total_elapsed_ms: u64,
+    /// Cards given a topic by the topic model, and cards given suggestions.
+    pub topics_assigned: usize,
+    pub topics_suggested: usize,
+    /// Why the cards got no topics, when they could not (no topic model, or
+    /// a subject with no topics).
+    pub topics_note: Option<String>,
 }
 
 /// Questions transcribed at once. Each unit of work (a span or a shared page)
@@ -339,6 +354,11 @@ pub struct BuiltQuestion {
     /// The pages the question was read from (0-based): its span in the
     /// layout map, kept so the card can be checked against the paper.
     pub pages: std::ops::RangeInclusive<usize>,
+    /// Topics the topic model suggests for the card, not assigned.
+    pub suggested_topics: Vec<String>,
+    /// The card's vector from the topic model (empty when it was not
+    /// classified): kept, so later cards are compared with it.
+    pub topic_vector: Vec<f32>,
 }
 
 #[derive(Debug, Clone)]
@@ -356,61 +376,6 @@ fn cancelled(cancel: &AtomicBool) -> Result<(), String> {
 }
 
 
-
-// ══════════════════════════════════════════════════════════════════════════
-// Deferred topic classification
-// ══════════════════════════════════════════════════════════════════════════
-
-/// Normalize prose and LaTeX into whole words for local taxonomy matching.
-fn topic_words(text: &str) -> String {
-    text.to_lowercase().split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
-}
-
-fn topic_phrase(text: &str, phrase: &str) -> bool {
-    format!(" {text} ").contains(&format!(" {} ", topic_words(phrase)))
-}
-
-/// Classify in memory, preserving exact allow-list spellings and existing tags.
-/// Unknown terminology stays untagged.
-fn classify_topics_deferred(
-    config: &PipelineConfig,
-    built: &mut [BuiltQuestion],
-    cancel: &AtomicBool,
-) -> usize {
-    let taxonomy: &[(&[&str], &[&str])] = &[
-        (&["Thermal physics", "Thermal"], &["ideal gas", "c rms", "specific heat", "latent heat", "molar", "temperature", "thermal", "internal energy", "molecules", "molecular"]),
-        (&["Capacitors", "Capacitance"], &["capacitor", "capacitors", "capacitance", "dielectric", "parallel plate"]),
-        (&["Electric fields"], &["electric field", "electric potential", "coulomb", "point charge", "charges", "charged sphere"]),
-        (&["Gravitational fields", "Gravitation"], &["gravitational", "satellite", "satellites", "orbit", "orbital", "escape velocity", "planet"]),
-        (&["Magnetic fields", "Electromagnetism"], &["magnetic", "induced emf", "solenoid", "tesla", "flux linkage"]),
-        (&["Nuclear physics", "Nuclear", "Particles and radiation"], &["alpha", "beta", "decay", "half life", "fission", "fusion", "nuclide", "uranium", "nuclear", "nucleon", "neutrons", "protons", "nucleus", "nuclei", "isotope", "mass lost", "mass defect", "binding energy"]),
-        (&["Waves", "Oscillations"], &["oscilloscope", "frequency", "phase difference", "waveform", "wavelength", "oscillation", "oscillations", "harmonic", "diffraction", "interference"]),
-        (&["Mechanics"], &["velocity", "acceleration", "force", "momentum", "kinetic energy", "displacement", "spring", "projectile"]),
-        (&["Electricity", "Electric circuits"], &["current", "resistance", "resistor", "circuit", "voltage", "filament lamp"]),
-        (&["Required Practical", "Practical skills"], &["data logger", "uncertainty", "stopwatch", "measurement", "experiment"]),
-    ];
-    let allowed: Vec<_> = config.allowed_topics.iter().map(|topic| (topic, topic_words(topic))).collect();
-    let mut assigned = 0;
-    for q in built.iter_mut() {
-        if cancel.load(Ordering::Relaxed) { break; }
-        if !q.topics.is_empty() || q.content.trim().is_empty() { continue; }
-        let text = topic_words(&q.content);
-        for (topic, words) in &allowed {
-            if words.is_empty() { continue; }
-            let matched = topic_phrase(&text, words) || taxonomy.iter().any(|(names, keywords)| {
-                names.iter().any(|name| topic_words(name) == *words)
-                    && keywords.iter().any(|keyword| topic_phrase(&text, keyword))
-            });
-            if matched && !q.topics.contains(topic) {
-                q.topics.push((*topic).clone());
-                if q.topics.len() == 3 { break; }
-            }
-        }
-        if !q.topics.is_empty() { assigned += 1; }
-    }
-    assigned
-}
 
 pub async fn run_question_pipeline<P: Progress>(
     pages: &[PageInput],
@@ -837,29 +802,43 @@ pub async fn run_question_pipeline<P: Progress>(
                         needs_review: true,
                         notes: vec!["Fallback card created due to incomplete extraction".to_string()],
                         pages: source_pages(config, &span),
+                        suggested_topics: Vec::new(),
+                        topic_vector: Vec::new(),
                     });
                 }
             }
         }
     }
 
-    // ── Deferred topic classification (on-device) ─────────
-    // Tier-0 cards arrive without topics; match syllabus keywords locally.
-    if !config.allowed_topics.is_empty() {
+    // ── Topics, on this computer ─────────
+    // A card with no topic is given them by the local topic model: assigned
+    // when it is confident, otherwise suggested. A failure leaves the cards
+    // untagged and the import whole.
+    if let Some(classifier) = config.topic_classifier.clone() {
+        cancelled(cancel)?;
         let topics_start = Instant::now();
-        let assigned = classify_topics_deferred(config, &mut built, cancel);
-        if assigned > 0 {
-            report.record_timing(
-                "topics",
-                "deferred_classification",
-                None,
-                None,
-                topics_start.elapsed().as_millis() as u64,
-            );
-            eprintln!(
-                "[TOPICS] {} question(s) classified locally",
-                assigned
-            );
+        let untagged: Vec<usize> = (0..built.len()).filter(|&i| built[i].topics.is_empty() && !built[i].content.trim().is_empty()).collect();
+        let contents: Vec<String> = untagged.iter().map(|&i| built[i].content.clone()).collect();
+        let classified = tokio::task::spawn_blocking(move || classifier.classify(&contents.iter().map(String::as_str).collect::<Vec<_>>()))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r);
+        match classified {
+            Ok(outcomes) => {
+                for (i, outcome) in untagged.into_iter().zip(outcomes) {
+                    report.topics_assigned += !outcome.assigned.is_empty() as usize;
+                    report.topics_suggested += !outcome.suggested.is_empty() as usize;
+                    built[i].topics = outcome.assigned;
+                    built[i].suggested_topics = outcome.suggested;
+                    built[i].topic_vector = outcome.vector;
+                }
+                report.record_timing("topics", "classification", None, None, topics_start.elapsed().as_millis() as u64);
+                eprintln!("[TOPICS] {} card(s) given a topic, {} given suggestions", report.topics_assigned, report.topics_suggested);
+            }
+            Err(e) => {
+                report.anomalies.push(format!("topics were not suggested: {e}"));
+                report.topics_note = Some(format!("Topics were not suggested: {e}"));
+            }
         }
     }
 
@@ -1923,6 +1902,8 @@ fn assemble_built_question(
         needs_review,
         notes,
         pages: source_pages(config, span),
+        suggested_topics: Vec::new(),
+        topic_vector: Vec::new(),
     })
 }
 
@@ -2262,6 +2243,8 @@ fn assemble_layout_question(
         needs_review,
         notes,
         pages: source_pages(config, span),
+        suggested_topics: Vec::new(),
+        topic_vector: Vec::new(),
     })
 }
 
@@ -2643,7 +2626,6 @@ mod tests {
             "Algebra".into(),
             None,
         );
-        c.allowed_topics = vec!["Proof".into(), "Integration".into()];
         c.parallelism = 1;
         c
     }
@@ -3132,10 +3114,7 @@ mod tests {
         };
         let cache = Arc::new(crate::pdf_render::PageRenderCache::new(PAGE_RENDER_CACHE_CAPACITY));
         let all_spans = Arc::new(vec![span.clone()]);
-        let mut cfg = config();
-        // Production conditions: commands.rs ALWAYS populates allowed_topics
-        // from the module taxonomy. Tier 0 must still carve locally.
-        cfg.allowed_topics = vec!["Materials".into(), "Electricity".into()];
+        let cfg = config();
         let (built_opt, report) =
             extract_span(&cfg, &span, &span_pages, &[], &cache, &all_spans, &cancel_flag()).await;
         let built = built_opt.expect("Tier-0 must carve this span locally");
@@ -3167,8 +3146,7 @@ mod tests {
         let span_refs: Vec<&doc_map::QuestionSpan> = spans.iter().collect();
         let cache = Arc::new(crate::pdf_render::PageRenderCache::new(PAGE_RENDER_CACHE_CAPACITY));
         let all_spans = Arc::new(spans.clone());
-        let mut cfg = config();
-        cfg.allowed_topics = vec!["Electricity".into()];
+        let cfg = config();
         let (results, report) = extract_same_page_batch(
             &cfg, &span_refs, 0, &pgs[0], &[], &cache, &all_spans, &cancel_flag(),
         )
@@ -3178,105 +3156,80 @@ mod tests {
         assert_eq!(report.deterministic, 3, "whole page carved locally");
     }
 
-    // --- Deferred topic classification (Tier-0 untagged cards) ------------
+    // --- Topics ------------------------------------------------------------
 
-    #[tokio::test]
-    async fn deferred_topic_classification_is_local() {
-        let mk = |n: u32, topics: Vec<String>| BuiltQuestion {
-            question_number: n,
-            content: format!("Question {} asks about specific heat capacity of an ideal gas.", n),
-            marks: 2,
-            topics,
-            module: "Algebra".into(),
-            is_code: false,
-            needs_review: false,
-            notes: vec![],
-            pages: 0..=0,
-        };
-        let mut qs = vec![
-            mk(5, vec![]),                        // untagged → classified
-            mk(6, vec!["Mechanics".to_string()]), // already tagged → untouched
-        ];
-        let mut cfg = config();
-        cfg.allowed_topics = vec!["Thermal".into(), "Mechanics".into()];
-        let assigned = classify_topics_deferred(&cfg, &mut qs, &cancel_flag());
-        assert_eq!(assigned, 1, "only the untagged question is assigned");
-        assert_eq!(qs[0].topics, vec!["Thermal"], "out-of-list topic dropped");
-        assert_eq!(qs[1].topics, vec!["Mechanics"], "tagged card untouched");
+    /// A stand-in for the topic model: a card about resistance is assigned
+    /// "Electric circuits"; any other is given two suggestions.
+    struct FixedTopics;
+    impl TopicClassifier for FixedTopics {
+        fn classify(&self, contents: &[&str]) -> Result<Vec<crate::topic_suggestions::TopicOutcome>, String> {
+            Ok(contents
+                .iter()
+                .map(|c| crate::topic_suggestions::TopicOutcome {
+                    assigned: if c.contains("resistance") { vec!["Electric circuits".into()] } else { vec![] },
+                    suggested: if c.contains("resistance") { vec![] } else { vec!["Motion".into(), "Waves".into()] },
+                    vector: vec![c.len() as f32],
+                })
+                .collect())
+        }
     }
 
-    #[tokio::test]
-    async fn local_topics_match_syllabus_without_substring_false_positives() {
-        let mut cfg = config();
-        cfg.allowed_topics = vec!["Thermal physics".into(), "Electric fields".into(), "Nuclear physics".into(), "Waves".into()];
-        let texts = [r"Find c_{rms} for an ideal gas.", "Find the electric potential.",
-            "Describe beta decay and half-life.", "Measure phase difference on an oscilloscope.",
-            "A microwave oven heats food."];
-        let mut qs: Vec<_> = texts.iter().enumerate().map(|(i, text)| BuiltQuestion {
-            question_number: i as u32 + 1, content: text.to_string(), marks: 1,
-            topics: vec![], module: "Physics".into(), is_code: false,
-            needs_review: false, notes: vec![], pages: 0..=0,
-        }).collect();
-        let assigned = classify_topics_deferred(&cfg, &mut qs, &cancel_flag());
-        assert_eq!(assigned, 4);
-        for i in 0..4 { assert_eq!(qs[i].topics, vec![cfg.allowed_topics[i].clone()]); }
-        assert!(qs[4].topics.is_empty(), "wave inside microwave is not a keyword");
+    struct FailingTopics;
+    impl TopicClassifier for FailingTopics {
+        fn classify(&self, _: &[&str]) -> Result<Vec<crate::topic_suggestions::TopicOutcome>, String> {
+            Err("the model failed".into())
+        }
     }
 
-    #[tokio::test]
-    async fn deferred_topic_classification_unknown_leaves_untagged() {
-        let mut qs = vec![BuiltQuestion {
-            question_number: 5,
-            content: "Question body long enough for classification to attempt.".to_string(),
-            marks: 2,
-            topics: vec![],
-            module: "Algebra".into(),
-            is_code: false,
-            needs_review: false,
-            notes: vec![],
-            pages: 0..=0,
-        }];
-        let mut cfg = config();
-        cfg.allowed_topics = vec!["Thermal".into()];
-        let assigned = classify_topics_deferred(&cfg, &mut qs, &cancel_flag());
-        assert_eq!(assigned, 0, "unknown terminology must not fabricate tags");
-        assert!(qs[0].topics.is_empty());
-    }
-
-    /// Production-conditions end-to-end: taxonomy ALWAYS populated (see
-    /// commands.rs), Tier-0 carves both footer pages locally, and topic
-    /// classification tags them on this machine.
-    #[tokio::test]
-    async fn full_pipeline_with_topics_is_local() {
-        // NOTE: doc_map treats page 0 as a cover unconditionally, so the
-        // fixture mirrors a real paper: front matter, then footer pages.
-        let pgs = vec![
+    /// A cover and two footer pages, each carved locally (doc_map treats
+    /// page 0 as a cover).
+    fn two_questions() -> Vec<PageInput> {
+        vec![
+            PageInput { kind: PageInputKind::TextOnly, text: "Physics Paper 1
+Answer ALL questions".into() },
             PageInput {
                 kind: PageInputKind::TextOnly,
-                text: "Physics Paper 1\nAnswer ALL questions".into(),
+                text: "1 Explain why the resistance of a filament lamp increases as its temperature rises during operation. [3 marks]
+(Total for Question 1 is 3 marks)".into(),
             },
             PageInput {
                 kind: PageInputKind::TextOnly,
-                text: "1 Explain why the resistance of a filament lamp increases as its temperature rises during operation. [3 marks]\n(Total for Question 1 is 3 marks)".into(),
+                text: "2 State one advantage of using a data logger rather than a manual stopwatch when measuring this experiment carefully. [2 marks]
+(Total for Question 2 is 2 marks)".into(),
             },
-            PageInput {
-                kind: PageInputKind::TextOnly,
-                text: "2 State one advantage of using a data logger rather than a manual stopwatch when measuring this experiment carefully. [2 marks]\n(Total for Question 2 is 2 marks)".into(),
-            },
-        ];
-        let mut cfg = config();
-        cfg.allowed_topics = vec!["Electricity".into(), "Required Practical".into()];
-        let (built, report) =
-            run_question_pipeline(&pgs, &[], &cfg, &NullProgress, &cancel_flag())
-                .await
-                .unwrap();
+        ]
+    }
 
-        assert_eq!(built.len(), 2);
+    /// An import's cards are given topics by the topic model on this
+    /// computer, assigned or suggested, and keep their vectors.
+    #[tokio::test]
+    async fn an_imports_cards_get_their_topics_from_the_classifier() {
+        let mut cfg = config();
+        cfg.topic_classifier = Some(Arc::new(FixedTopics));
+        let (built, report) = run_question_pipeline(&two_questions(), &[], &cfg, &NullProgress, &cancel_flag()).await.unwrap();
         assert_eq!(report.deterministic, 2, "both spans carved locally");
         let q1 = built.iter().find(|q| q.question_number == 1).unwrap();
         let q2 = built.iter().find(|q| q.question_number == 2).unwrap();
-        assert_eq!(q1.topics, vec!["Electricity"]);
-        assert_eq!(q2.topics, vec!["Required Practical"]);
+        assert_eq!((q1.topics.as_slice(), q1.suggested_topics.as_slice()), (["Electric circuits".to_string()].as_slice(), [].as_slice()));
+        assert_eq!((q2.topics.as_slice(), q2.suggested_topics.as_slice()), ([].as_slice(), ["Motion".to_string(), "Waves".to_string()].as_slice()));
+        assert_eq!(q1.topic_vector, vec![q1.content.len() as f32]);
+        assert_eq!((report.topics_assigned, report.topics_suggested, report.topics_note.as_deref()), (1, 1, None));
+    }
+
+    /// With no classifier the cards are untagged, and a failing one leaves
+    /// the import whole and says why.
+    #[tokio::test]
+    async fn an_import_without_topics_is_whole() {
+        let (built, report) = run_question_pipeline(&two_questions(), &[], &config(), &NullProgress, &cancel_flag()).await.unwrap();
+        assert_eq!(built.len(), 2);
+        assert!(built.iter().all(|q| q.topics.is_empty() && q.suggested_topics.is_empty() && q.topic_vector.is_empty()));
+        let mut cfg = config();
+        cfg.topic_classifier = Some(Arc::new(FailingTopics));
+        let (built, report_failed) = run_question_pipeline(&two_questions(), &[], &cfg, &NullProgress, &cancel_flag()).await.unwrap();
+        assert_eq!(built.len(), 2);
+        assert!(built.iter().all(|q| q.topics.is_empty() && q.suggested_topics.is_empty()));
+        assert_eq!(report.topics_note, None);
+        assert!(report_failed.topics_note.as_deref().is_some_and(|n| n.contains("the model failed")), "{:?}", report_failed.topics_note);
     }
 
     // -- Digital question ingestion ------------------------------------------

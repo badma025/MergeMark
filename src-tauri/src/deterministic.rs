@@ -2060,11 +2060,8 @@ fn check_gates(
     _config: &PipelineConfig,
     _available_figures: usize,
 ) -> Result<(), &'static str> {
-    // NOTE: topics are NOT a gate. Production imports ALWAYS carry the
-    // module taxonomy in `config.allowed_topics` (commands.rs loads it
-    // unconditionally), so refusing here would disable Tier 0 everywhere.
-    // Untagged cards are classified after extraction by the local matcher —
-    // `pipeline::classify_topics_deferred`.
+    // NOTE: topics are NOT a gate: cards are given topics after extraction,
+    // by the local topic model (`PipelineConfig::topic_classifier`).
     if !carved.found_start || !carved.found_end {
         return Err("boundary_not_found");
     }
@@ -4199,24 +4196,6 @@ mod tests {
             assert!(transcribe_span(&cfg, &s, &[&page], 0, 1).is_ok());
             assert!(transcribe_span(&cfg, &s, &[&page], 0, 0).unwrap().contains("[DIAGRAM_PLACEHOLDER]"));
         }
-    }
-
-    #[test]
-    fn gate_accepts_span_even_with_allowed_topics() {
-        // Production imports ALWAYS carry the module taxonomy in
-        // allowed_topics (commands.rs loads it unconditionally). Tier 0 must
-        // still fire — untagged cards are classified later by the single
-        // local `classify_topics_deferred` matcher.
-        let page = format!("6. {}\n[2 marks]", "Plain question body with plenty of words to satisfy the minimum length requirement easily");
-        let s = span(6, 0, 0, Some(2));
-        let carved = carve_span(&s, &[&page], false);
-        let mut norm = normalize(&carved.text);
-        let mut cfg = PipelineConfig::new("p".into(), "Physics".into(), "Mod".into(), None);
-        cfg.allowed_topics = vec!["Mechanics".into()];
-        assert!(
-            check_gates(&carved, &mut norm, &s, &cfg, 0).is_ok(),
-            "populated taxonomy must not disable Tier 0"
-        );
     }
 
     #[test]

@@ -553,6 +553,7 @@ mod tests {
             is_code: false,
             answer_content: None,
             topics: None,
+            suggested_topics: None,
             paper_name: "CIE S1 June 2019".into(),
             question_number: Some(number),
             module: None,

@@ -50,6 +50,22 @@ rayon = "1.10"
 # if it moves. Already in Cargo.lock through Tauri.
 sha2 = "0.10"
 
+# Topic suggestions: a small sentence-embedding model run on the computer
+# (topic_model.rs). Pure Rust, so nothing new is bundled as a native library:
+# candle runs the BERT model, and tokenizers uses the fancy-regex backend
+# instead of the C onig library. No download features (hf-hub, http): the
+# model ships inside the app and nothing is fetched at run time.
+candle-core = "0.9.2"
+candle-nn = "0.9.2"
+candle-transformers = "0.9.2"
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
+
+# Debug builds and tests optimise the dependencies as a release build does:
+# unoptimised, the topic model's arithmetic (candle, gemm) is far too slow
+# to run in a test or in `tauri dev`. The app's own code stays unoptimised.
+[profile.dev.package."*"]
+opt-level = 3
+
 # Local OCR for scanned pages on macOS: Apple's Vision framework. Both
 # crates, and objc2-core-foundation behind NSRect, are already in Cargo.lock
 # through Tauri; only the Foundation classes the Vision calls use.

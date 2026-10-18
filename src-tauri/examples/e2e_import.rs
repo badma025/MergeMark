@@ -192,19 +192,6 @@ async fn main() -> Result<(), String> {
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(4);
-    // Subject-appropriate syllabus topics (not a gate). Never force the Physics
-    // taxonomy onto CS/maths calibration runs.
-    config.allowed_topics = if config.subject.eq_ignore_ascii_case("Physics") {
-        ["Thermal physics", "Capacitors", "Electric fields", "Gravitational fields",
-         "Magnetic fields", "Nuclear physics", "Waves", "Mechanics", "Electricity",
-         "Required Practical"].into_iter().map(str::to_string).collect()
-    } else if config.subject.eq_ignore_ascii_case("Computer Science") {
-        ["Algorithms", "Data structures", "Programming", "Databases", "Networks",
-         "Boolean logic", "Computer systems", "Software"].into_iter().map(str::to_string).collect()
-    } else {
-        ["Algebra", "Calculus", "Vectors", "Matrices", "Complex numbers",
-         "Statistics", "Mechanics", "Proof", "Sequences"].into_iter().map(str::to_string).collect()
-    };
     // Write diagram crops next to the output so cards reference real files.
     let diagrams_dir = out_dir.join("diagrams");
     std::fs::create_dir_all(&diagrams_dir).map_err(|e| e.to_string())?;

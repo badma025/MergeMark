@@ -124,6 +124,12 @@ async fn open_library(db_path: &Path, existed: bool) -> Result<SqlitePool, sqlx:
     for column in ["source_path TEXT", "source_sha256 TEXT", "source_first_page INTEGER", "source_last_page INTEGER"] {
         let _ = sqlx::query(&format!("ALTER TABLE questions ADD COLUMN {column}")).execute(&pool).await;
     }
+    // Topics the topic model suggests for a card and its user has not yet
+    // accepted, and those its user dismissed, as JSON arrays of topic names
+    // (topic_suggestions.rs).
+    for column in ["suggested_topics TEXT", "dismissed_topics TEXT"] {
+        let _ = sqlx::query(&format!("ALTER TABLE questions ADD COLUMN {column}")).execute(&pool).await;
+    }
 
     // NULL sanitization
     let _ = sqlx::query("UPDATE questions SET subject = 'Mathematics' WHERE subject IS NULL")
@@ -244,6 +250,22 @@ async fn open_library(db_path: &Path, existed: bool) -> Result<SqlitePool, sqlx:
             .await?;
     }
 
+    // The topic model's vectors of topics and cards, each with the model and
+    // the text it was computed from, so a text is embedded once
+    // (topic_suggestions.rs).
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS topic_vectors (topic_id TEXT PRIMARY KEY, model TEXT NOT NULL, text_hash TEXT NOT NULL, vector BLOB NOT NULL, \
+         FOREIGN KEY(topic_id) REFERENCES topics(id) ON DELETE CASCADE)",
+    )
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS card_vectors (question_id TEXT PRIMARY KEY, model TEXT NOT NULL, text_hash TEXT NOT NULL, vector BLOB NOT NULL, \
+         FOREIGN KEY(question_id) REFERENCES questions(id) ON DELETE CASCADE)",
+    )
+    .execute(&pool)
+    .await?;
+
     // The subjects' topic lists this library has not had yet.
     crate::topic_lists::seed(&pool).await?;
 
@@ -332,7 +354,9 @@ async fn repair_old_library(pool: &SqlitePool) -> Result<(), sqlx::Error> {
 /// v10: 1.0 W1 round 4 (a script left behind when its row's items moved one
 /// by one, a drawing or a dimension line beside a figure, a detector box over
 /// two drawings): a cached v9 card can hold one of those defects.
-pub const EXTRACTION_CACHE_VERSION: u32 = 10;
+/// v11: 1.0 topics: a cached v10 card's topics are the old keyword matcher's,
+/// and it has no suggestions; the topic model gives them on a fresh import.
+pub const EXTRACTION_CACHE_VERSION: u32 = 11;
 
 /// Compute a deterministic cache key from file content + parameters.
 /// Uses a fast FNV-1a hash of the file bytes (not cryptographic, just

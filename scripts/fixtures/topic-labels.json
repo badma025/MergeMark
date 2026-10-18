@@ -1,0 +1,1631 @@
+{
+  "about": "The right topics for the cards of labelled papers, by question number: the measure of MergeMark's topic suggestions (src-tauri/examples/topic_eval.rs). Topics are names from src-tauri/src/topic_lists.json; a card may have several, or none when no topic of its subject fits. Card texts are not kept here (exam papers are copyright): the evaluation reads them from an import run's cards JSON, found by slug.",
+  "papers": [
+    {
+      "paper": "papers/used/Biology_A-level_Past-Papers_Edexcel-A__June_2021_QP_-_Paper_1_Edexcel_(A)_Biology_AS-level.pdf",
+      "slug": "edxa_bio_jun21",
+      "subject": "A Level Biology",
+      "module": "A Level Biology",
+      "cards": {
+        "1": ["Mass transport in animals"],
+        "2": ["Mass transport in animals"],
+        "3": ["Biological molecules"],
+        "4": ["Mass transport in animals"],
+        "5": ["Inheritance","Genetic code and protein synthesis","Cell membranes and transport"],
+        "6": ["Cell membranes and transport"],
+        "7": ["Enzymes"],
+        "8": ["Mass transport in animals"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Business_A-level__AQA-71321-QP-JUN23.pdf",
+      "slug": "Business_A-level__AQA-71321-QP-JUN23",
+      "subject": "A Level Business",
+      "module": "A Level Business",
+      "cards": {
+        "1": ["Operations management"],
+        "2": ["What is business?","Strategic analysis"],
+        "3": ["Strategic direction and competitive advantage"],
+        "4": ["Finance and accounting"],
+        "5": ["Management, leadership and decision-making"],
+        "6": ["What is business?","Strategic analysis"],
+        "7": ["Operations management","Growth, change and risk"],
+        "8": ["Strategic direction and competitive advantage"],
+        "9": ["Finance and accounting"],
+        "10": ["What is business?","Finance and accounting"],
+        "11": ["What is business?"],
+        "12": ["Human resource management"],
+        "13": ["Human resource management"],
+        "14": ["Operations management"],
+        "15": ["Growth, change and risk"],
+        "16": ["Operations management"],
+        "17": ["Financial ratio analysis"],
+        "18": ["Marketing"],
+        "19": ["Marketing"],
+        "20": ["Human resource management"],
+        "21": ["Growth, change and risk"],
+        "22": ["Growth, change and risk"],
+        "23": ["Global business"],
+        "24": ["Operations management","What is business?"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Business_A-level__AQA-71322-QP-JUN22.pdf",
+      "slug": "Business_A-level__AQA-71322-QP-JUN22",
+      "subject": "A Level Business",
+      "module": "A Level Business",
+      "cards": {
+        "1": ["Marketing"],
+        "2": ["Growth, change and risk","Human resource management"],
+        "3": ["Operations management","Growth, change and risk"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Business_A-level__AQA-71323-QP-JUN23.pdf",
+      "slug": "Business_A-level__AQA-71323-QP-JUN23",
+      "subject": "A Level Business",
+      "module": "A Level Business",
+      "cards": {
+        "1": ["Operations management"],
+        "2": ["Growth, change and risk"],
+        "3": ["Operations management"],
+        "4": ["Marketing"],
+        "5": ["Finance and accounting"],
+        "6": ["Management, leadership and decision-making","Growth, change and risk"]
+      }
+    },
+    {
+      "paper": "papers/used/Chemistry_A-level_Past-Papers_AQA__June_2017_QP.pdf",
+      "slug": "aqa_chem_jun17",
+      "subject": "A Level Chemistry",
+      "module": "A Level Chemistry",
+      "cards": {
+        "1": ["Alkanes and halogenoalkanes","Amines, amino acids and proteins"],
+        "2": ["Kinetics"],
+        "3": ["Kinetics"],
+        "4": ["Carbonyl compounds and carboxylic acids","Organic nomenclature and isomerism"],
+        "5": ["Equilibria","Carbonyl compounds and carboxylic acids"],
+        "6": ["Amines, amino acids and proteins","Carbonyl compounds and carboxylic acids"],
+        "7": ["Analytical techniques","Organic synthesis"],
+        "8": ["Aromatic chemistry","Analytical techniques"],
+        "9": ["Amines, amino acids and proteins"],
+        "10": ["Analytical techniques","Polymers","Organic nomenclature and isomerism"],
+        "11": ["Amines, amino acids and proteins","Organic synthesis"]
+      }
+    },
+    {
+      "paper": "papers/used/computer science 2 '23.pdf",
+      "slug": "cs223",
+      "subject": "A Level Computer Science",
+      "module": "A Level Computer Science",
+      "cards": {
+        "1": ["Data representation"],
+        "2": ["Networking and the internet"],
+        "3": ["Data representation"],
+        "4": ["Computer architecture","Operating systems and translators"],
+        "5": ["Databases","Networking and the internet"],
+        "6": ["Data representation"],
+        "7": ["Computer architecture"],
+        "8": ["Big Data","Functional programming"],
+        "9": ["Boolean algebra and logic"],
+        "10": ["Networking and the internet"],
+        "11": ["Networking and the internet"],
+        "12": ["Functional programming"]
+      }
+    },
+    {
+      "paper": "papers/used/Computer-Science_A-level_Past-Papers_Eduqas__June_2023_QP_-_Component_2_Eduqas_Computer_Science_A-level.pdf",
+      "slug": "eduqas_cs_c2_jun23",
+      "subject": "A Level Computer Science",
+      "module": "A Level Computer Science",
+      "cards": {
+        "1": ["Data representation"],
+        "2": ["Big Data"],
+        "3": ["Databases"],
+        "4": ["Computer architecture"],
+        "5": ["Operating systems and translators"],
+        "6": ["Data structures"],
+        "7": ["Databases"],
+        "8": ["Data representation"],
+        "9": ["Algorithms","Data representation"],
+        "10": ["Networking and the internet"],
+        "11": ["Networking and the internet"],
+        "12": ["Operating systems and translators"]
+      }
+    },
+    {
+      "paper": "papers/used/Economics_A-level_Past-Papers_AQA__June_2021_QP.pdf",
+      "slug": "aqa_econ_jun21",
+      "subject": "A Level Economics",
+      "module": "Macroeconomics",
+      "cards": {
+        "1": ["Fiscal policy and public finances"],
+        "2": ["Fiscal policy and public finances"],
+        "3": ["Fiscal policy and public finances","Unemployment","Aggregate demand and aggregate supply"],
+        "4": ["Fiscal policy and public finances"],
+        "5": ["Inflation and deflation"],
+        "6": ["Monetary policy and the financial sector"],
+        "7": ["Economic growth and the economic cycle","Supply-side policies"],
+        "8": ["International trade and globalisation","Balance of payments and exchange rates"],
+        "9": ["Balance of payments and exchange rates","Monetary policy and the financial sector"],
+        "10": ["Balance of payments and exchange rates"],
+        "11": ["Aggregate demand and aggregate supply"],
+        "12": ["Aggregate demand and aggregate supply"],
+        "13": ["Monetary policy and the financial sector"],
+        "14": ["Economic growth and the economic cycle","Monetary policy and the financial sector","Fiscal policy and public finances"]
+      }
+    },
+    {
+      "paper": "papers/used/Economics_A-level_Past-Papers_OCR__June_2024_QP_-_Paper_1_OCR_Economics_A-level.pdf",
+      "slug": "ocr_econ_jun24",
+      "subject": "A Level Economics",
+      "module": "Microeconomics",
+      "cards": {
+        "1": ["Demand, supply and markets","Government intervention","Market structures"],
+        "2": ["Market structures"],
+        "3": ["Government intervention","Market failure"],
+        "4": ["Government intervention","Market failure"],
+        "5": ["The labour market"]
+      }
+    },
+    {
+      "paper": "papers/subjects/English-Language_A-level_Past-Papers_AQA__June_2021_QP_-_Paper_2_AQA_English_Language_A-level.pdf",
+      "slug": "English-Language_A-level_Past-Papers_AQA__June_2021_QP_-_Paper_2_AQA_English_Lan",
+      "subject": "A Level English Language",
+      "module": "A Level English Language",
+      "cards": {
+        "1": ["Accent and dialect"],
+        "2": ["Language change","Language discourses"],
+        "3": ["World Englishes","Language discourses"],
+        "4": ["World Englishes","Language discourses"]
+      }
+    },
+    {
+      "paper": "papers/subjects/English-Language_A-level_Past-Papers_Edexcel__June_2021_QP_-_Paper_1_Edexcel_English_Language_A-level.pdf",
+      "slug": "English-Language_A-level_Past-Papers_Edexcel__June_2021_QP_-_Paper_1_Edexcel_Eng",
+      "subject": "A Level English Language",
+      "module": "A Level English Language",
+      "cards": {
+        "1": ["Language and social groups","Textual variation and representation"],
+        "2": ["Language change"]
+      }
+    },
+    {
+      "paper": "papers/subjects/English-Literature_A-level_Past-Papers_AQA-A__June_2021_QP.pdf",
+      "slug": "English-Literature_A-level_Past-Papers_AQA-A__June_2021_QP",
+      "subject": "A Level English Literature",
+      "module": "A Level English Literature",
+      "cards": {
+        "1": ["Shakespeare: tragedy","Love and relationships"],
+        "2": ["Shakespeare: comedy and late plays","Love and relationships"],
+        "3": ["Shakespeare: comedy and late plays","Love and relationships"],
+        "4": ["Shakespeare: comedy and late plays","Love and relationships"],
+        "5": ["Unseen texts","Love and relationships"],
+        "6": ["Love and relationships"],
+        "7": ["Love and relationships","Women and gender"]
+      }
+    },
+    {
+      "paper": "papers/subjects/English-Literature_A-level_Past-Papers_Edexcel__June_2021_QP_-_Paper_1_Edexcel_English_Literature_A-level.pdf",
+      "slug": "English-Literature_A-level_Past-Papers_Edexcel__June_2021_QP_-_Paper_1_Edexcel_E",
+      "subject": "A Level English Literature",
+      "module": "A Level English Literature",
+      "cards": {
+        "1": ["Shakespeare: tragedy","Love and relationships"],
+        "2": ["Shakespeare: tragedy","Women and gender"],
+        "3": ["Shakespeare: tragedy"],
+        "4": ["Shakespeare: tragedy"],
+        "5": ["Shakespeare: tragedy"],
+        "6": ["Shakespeare: tragedy"],
+        "7": ["Shakespeare: tragedy"],
+        "8": ["Shakespeare: tragedy","Women and gender"],
+        "9": ["Shakespeare: comedy and late plays"],
+        "10": ["Shakespeare: comedy and late plays"],
+        "11": ["Shakespeare: comedy and late plays"],
+        "12": ["Shakespeare: comedy and late plays","Women and gender"],
+        "13": ["Shakespeare: comedy and late plays"],
+        "14": ["Shakespeare: comedy and late plays"],
+        "15": ["Shakespeare: comedy and late plays"],
+        "16": ["Shakespeare: comedy and late plays"],
+        "17": ["Drama before 1900"],
+        "18": ["Drama before 1900"],
+        "19": ["Drama before 1900"],
+        "20": ["Drama before 1900"],
+        "21": ["Modern drama"],
+        "22": ["Modern drama"],
+        "23": ["Modern drama"],
+        "24": ["Modern drama"],
+        "25": ["Drama before 1900"],
+        "26": ["Drama before 1900"],
+        "27": ["Modern drama"],
+        "28": ["Modern drama"],
+        "29": ["Drama before 1900"],
+        "30": ["Drama before 1900"],
+        "31": ["Modern drama"],
+        "32": ["Modern drama"]
+      }
+    },
+    {
+      "paper": "papers/used/English-Literature_A-level_Past-Papers_OCR__November_2021_QP_-_Paper_1_English_Literature_OCR_A-level.pdf",
+      "slug": "ocr_englit_p1_nov21",
+      "subject": "A Level English Literature",
+      "module": "A Level English Literature",
+      "cards": {
+        "1": ["Shakespeare: tragedy"],
+        "2": ["Shakespeare: tragedy","Love and relationships"],
+        "3": ["Shakespeare: comedy and late plays","Women and gender"],
+        "4": ["Shakespeare: tragedy"],
+        "5": ["Shakespeare: comedy and late plays"],
+        "6": ["Shakespeare: comedy and late plays"],
+        "7": ["Drama before 1900","Poetry before 1900"],
+        "8": ["Drama before 1900","Poetry before 1900"],
+        "9": ["Drama before 1900","Poetry before 1900"],
+        "10": ["Drama before 1900","Poetry before 1900"],
+        "11": ["Drama before 1900","Poetry before 1900"],
+        "12": ["Drama before 1900","Poetry before 1900"]
+      }
+    },
+    {
+      "paper": "papers/subjects/French_A-level__AQA-76521-QP-JUN23.pdf",
+      "slug": "French_A-level__AQA-76521-QP-JUN23",
+      "subject": "A Level French",
+      "module": "A Level French",
+      "cards": {
+        "1": ["Heritage and culture"],
+        "2": ["The changing nature of the family"],
+        "3": ["A diverse society","Life for the marginalised"],
+        "4": ["Crime and punishment"],
+        "5": ["Cinema"],
+        "6": ["Life for the marginalised"],
+        "7": ["Literature and film"],
+        "8": ["Demonstrations and strikes"],
+        "9": ["Demonstrations and strikes","Translation"],
+        "10": ["Translation","Voluntary work"]
+      }
+    },
+    {
+      "paper": "papers/used/core pure 1 '22.pdf",
+      "slug": "corepure22",
+      "subject": "A Level Further Mathematics (Edexcel)",
+      "module": "Core Pure",
+      "cards": {
+        "1": ["Complex numbers","Roots of polynomials"],
+        "2": ["Hyperbolic functions"],
+        "3": ["Differential equations"],
+        "4": ["Series"],
+        "5": ["Matrices"],
+        "6": ["Methods in calculus"],
+        "7": ["Complex numbers"],
+        "8": ["Complex numbers","Volumes of revolution"],
+        "9": ["Methods in calculus","Hyperbolic functions"],
+        "10": ["Differential equations"]
+      }
+    },
+    {
+      "paper": "papers/used/further mechanics 1 '22.pdf",
+      "slug": "fm122",
+      "subject": "A Level Further Mathematics (Edexcel)",
+      "module": "Further Mechanics 1",
+      "cards": {
+        "1": ["Elastic collisions in one dimension","Momentum and impulse"],
+        "2": ["Work, energy and power"],
+        "3": ["Momentum and impulse"],
+        "4": ["Elastic collisions in two dimensions"],
+        "5": ["Elastic collisions in one dimension"],
+        "6": ["Work, energy and power"],
+        "7": ["Elastic strings and springs"],
+        "8": ["Elastic collisions in two dimensions"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Geography_A-level_Past-Papers_AQA__June_2022_QP.pdf",
+      "slug": "Geography_A-level_Past-Papers_AQA__June_2022_QP",
+      "subject": "A Level Geography",
+      "module": "Physical geography",
+      "cards": {
+        "1": ["Water cycle and water insecurity","Carbon cycle and climate change"],
+        "2": ["Coastal systems and landscapes"],
+        "3": ["Glacial systems and landscapes"],
+        "4": ["Hazards"],
+        "5": ["Contemporary urban environments"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Geography_A-level_Past-Papers_Edexcel__June_2022_QP_-_Paper_1_Edexcel_Geography_AS-level.pdf",
+      "slug": "Geography_A-level_Past-Papers_Edexcel__June_2022_QP_-_Paper_1_Edexcel_Geography_",
+      "subject": "A Level Geography",
+      "module": "Physical geography",
+      "cards": {
+        "1": ["Hazards"],
+        "2": ["Glacial systems and landscapes"],
+        "3": ["Glacial systems and landscapes"],
+        "4": ["Coastal systems and landscapes"],
+        "5": ["Coastal systems and landscapes"]
+      }
+    },
+    {
+      "paper": "papers/subjects/History_A-level_Past-Papers_AQA__June_2018_QP_-_2H.pdf",
+      "slug": "History_A-level_Past-Papers_AQA__June_2018_QP_-_2H",
+      "subject": "A Level History",
+      "module": "A Level History",
+      "cards": {
+        "1": ["The French Revolution and Napoleon"],
+        "2": ["The French Revolution and Napoleon"],
+        "3": ["The French Revolution and Napoleon"],
+        "4": ["The French Revolution and Napoleon"]
+      }
+    },
+    {
+      "paper": "papers/subjects/History_A-level_Past-Papers_AQA__June_2023_QP_-_2J.pdf",
+      "slug": "History_A-level_Past-Papers_AQA__June_2023_QP_-_2J",
+      "subject": "A Level History",
+      "module": "A Level History",
+      "cards": {
+        "1": ["The USA: civil war and reconstruction"],
+        "2": ["The USA: civil war and reconstruction"],
+        "3": ["The USA: civil war and reconstruction"],
+        "4": ["The USA: civil war and reconstruction","Civil rights in the USA"]
+      }
+    },
+    {
+      "paper": "papers/subjects/History_A-level_Past-Papers_Edexcel__June_2018_QP_-_Paper_3_Option_32_Edexcel_History_A-level.pdf",
+      "slug": "History_A-level_Past-Papers_Edexcel__June_2018_QP_-_Paper_3_Option_32_Edexcel_Hi",
+      "subject": "A Level History",
+      "module": "A Level History",
+      "cards": {
+        "1": ["Spain's Golden Age"],
+        "2": ["Spain's Golden Age"],
+        "3": ["Spain's Golden Age"],
+        "4": ["Spain's Golden Age"],
+        "5": ["Spain's Golden Age"]
+      }
+    },
+    {
+      "paper": "papers/subjects/History_A-level_Past-Papers_Edexcel__June_2023_QP_-_Paper_3_Option_32_Edexcel_History_A-level.pdf",
+      "slug": "History_A-level_Past-Papers_Edexcel__June_2023_QP_-_Paper_3_Option_32_Edexcel_Hi",
+      "subject": "A Level History",
+      "module": "A Level History",
+      "cards": {
+        "1": ["Spain's Golden Age"],
+        "2": ["Spain's Golden Age"],
+        "3": ["Spain's Golden Age"],
+        "4": ["Spain's Golden Age"],
+        "5": ["Spain's Golden Age"]
+      }
+    },
+    {
+      "paper": "papers/subjects/History_A-level_Past-Papers_OCR-A__November_2020_QP_-_Unit_Y314_OCR_(A)_History_A-level.pdf",
+      "slug": "History_A-level_Past-Papers_OCR-A__November_2020_QP_-_Unit_Y314_OCR__A__History_",
+      "subject": "A Level History",
+      "module": "A Level History",
+      "cards": {
+        "1": ["German nationalism and unification 1789–1919"],
+        "2": ["German nationalism and unification 1789–1919"],
+        "3": ["German nationalism and unification 1789–1919"],
+        "4": ["German nationalism and unification 1789–1919"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Law_A-level__AQA-71622-QP-JUN22.pdf",
+      "slug": "Law_A-level__AQA-71622-QP-JUN22",
+      "subject": "A Level Law",
+      "module": "A Level Law",
+      "cards": {
+        "1": ["Negligence"],
+        "2": ["Negligence"],
+        "3": ["Law reform"],
+        "4": ["Parliamentary law-making"],
+        "5": ["Access to justice and funding"],
+        "6": ["Legal personnel and the judiciary","The courts and civil and criminal procedure"],
+        "7": ["Occupiers' liability"],
+        "8": ["Negligence","Tort defences and remedies"],
+        "9": ["The nature of law","Occupiers' liability"],
+        "10": ["Nuisance and Rylands v Fletcher"],
+        "11": ["Negligence","Vicarious liability","The courts and civil and criminal procedure"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Law_A-level__AQA-71622-QP-JUN23.pdf",
+      "slug": "Law_A-level__AQA-71622-QP-JUN23",
+      "subject": "A Level Law",
+      "module": "A Level Law",
+      "cards": {
+        "1": ["Tort defences and remedies","Negligence"],
+        "2": ["Occupiers' liability"],
+        "3": ["Legal personnel and the judiciary","The courts and civil and criminal procedure"],
+        "4": ["Parliamentary law-making"],
+        "5": ["Judicial precedent"],
+        "6": ["Access to justice and funding"],
+        "7": ["Tort defences and remedies"],
+        "8": ["Negligence"],
+        "9": ["The nature of law","Vicarious liability"],
+        "10": ["Nuisance and Rylands v Fletcher"],
+        "11": ["Negligence","The nature of law"]
+      }
+    },
+    {
+      "paper": "papers/used/Maths_A-level_Papers_AQA__June_2019_QP.pdf",
+      "slug": "aqa_alevel_jun19",
+      "subject": "A Level Mathematics (Edexcel)",
+      "module": "Pure",
+      "cards": {
+        "1": ["Exponentials and logarithms"],
+        "2": ["Differentiation","Exponentials and logarithms"],
+        "3": ["Trigonometry"],
+        "4": ["Coordinate geometry in the (x, y) plane"],
+        "5": ["Sequences and series"],
+        "6": ["Algebra and functions"],
+        "7": ["Numerical methods","Trigonometry"],
+        "8": ["Sequences and series"],
+        "9": ["Proof"],
+        "10": ["Differentiation"],
+        "11": ["Differentiation","Trigonometry"],
+        "12": ["Trigonometry"],
+        "13": ["Differentiation"],
+        "14": ["Integration"],
+        "15": ["Coordinate geometry in the (x, y) plane"],
+        "16": ["Integration","Differentiation"]
+      }
+    },
+    {
+      "paper": "papers/used/Maths_A-level_Papers_Edexcel__June_2024_QP.pdf",
+      "slug": "edx_jun24",
+      "subject": "A Level Mathematics (Edexcel)",
+      "module": "Pure",
+      "cards": {
+        "1": ["Algebra and functions"],
+        "2": ["Sequences and series"],
+        "3": ["Numerical methods","Differentiation"],
+        "4": ["Differentiation"],
+        "5": ["Differentiation"],
+        "6": ["Algebra and functions"],
+        "7": ["Integration","Exponentials and logarithms"],
+        "8": ["Algebra and functions"],
+        "9": ["Sequences and series"],
+        "10": ["Integration","Differentiation"],
+        "11": ["Trigonometry"],
+        "12": ["Trigonometry"],
+        "13": ["Integration"],
+        "14": ["Integration"],
+        "15": ["Proof"]
+      }
+    },
+    {
+      "paper": "papers/used/Maths_A-level_S1_Papers-Edexcel__June_2012_QP.pdf",
+      "slug": "edx_s1_jun12",
+      "subject": "A Level Mathematics (Edexcel)",
+      "module": "Statistics",
+      "cards": {
+        "1": ["Statistical distributions"],
+        "2": ["Data presentation and interpretation"],
+        "3": ["Data presentation and interpretation"],
+        "4": ["Probability"],
+        "5": ["Data presentation and interpretation"],
+        "6": ["Statistical distributions"],
+        "7": ["Probability"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Philosophy_A-level__AQA-71722-QP-JUN22.pdf",
+      "slug": "Philosophy_A-level__AQA-71722-QP-JUN22",
+      "subject": "A Level Philosophy",
+      "module": "Metaphysics of God",
+      "cards": {
+        "1": ["Arguments for the existence of God","The concept and nature of God"],
+        "2": ["Arguments for the existence of God"],
+        "3": ["Arguments for the existence of God"],
+        "4": ["Religious language"],
+        "5": ["The problem of evil"],
+        "6": ["Dualism"],
+        "7": ["Functionalism"],
+        "8": ["Behaviourism and physicalism"],
+        "9": ["Dualism"],
+        "10": ["Behaviourism and physicalism"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Philosophy_A-level__AQA-71722-QP-JUN23.pdf",
+      "slug": "Philosophy_A-level__AQA-71722-QP-JUN23",
+      "subject": "A Level Philosophy",
+      "module": "Metaphysics of God",
+      "cards": {
+        "1": ["Arguments for the existence of God"],
+        "2": ["Arguments for the existence of God"],
+        "3": ["Religious language"],
+        "4": ["The concept and nature of God"],
+        "5": ["Arguments for the existence of God"],
+        "6": ["Dualism"],
+        "7": ["Dualism"],
+        "8": ["Behaviourism and physicalism"],
+        "9": ["Dualism"],
+        "10": ["Behaviourism and physicalism"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Physical-Education_A-level__AQA-75822-QP-JUN22.pdf",
+      "slug": "Physical-Education_A-level__AQA-75822-QP-JUN22",
+      "subject": "A Level Physical Education",
+      "module": "A Level Physical Education",
+      "cards": {
+        "1": ["Biomechanics"],
+        "2": ["Biomechanics"],
+        "3": ["Commercialisation and technology in sport","Exercise physiology"],
+        "4": ["Biomechanics"],
+        "5": ["Exercise physiology"],
+        "6": ["Exercise physiology"],
+        "7": ["Biomechanics"],
+        "8": ["Sport psychology"],
+        "9": ["Sport psychology"],
+        "10": ["Sport psychology"],
+        "11": ["Sport psychology"],
+        "12": ["Sport psychology"],
+        "13": ["Sport psychology"],
+        "14": ["Sport psychology"],
+        "15": ["Talent development and elite sport"],
+        "16": ["Ethics and deviance in sport"],
+        "17": ["Commercialisation and technology in sport"],
+        "18": ["Ethics and deviance in sport"],
+        "19": ["Ethics and deviance in sport"],
+        "20": ["Ethics and deviance in sport"],
+        "21": ["Sport psychology","Commercialisation and technology in sport"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Physical-Education_A-level__AQA-75822-QP-JUN23.pdf",
+      "slug": "Physical-Education_A-level__AQA-75822-QP-JUN23",
+      "subject": "A Level Physical Education",
+      "module": "A Level Physical Education",
+      "cards": {
+        "1": ["Exercise physiology"],
+        "2": ["Biomechanics"],
+        "3": ["Exercise physiology"],
+        "4": ["Biomechanics"],
+        "5": ["Biomechanics"],
+        "6": ["Biomechanics"],
+        "7": ["Exercise physiology","Applied anatomy and physiology"],
+        "8": ["Sport psychology"],
+        "9": ["Sport psychology"],
+        "10": ["Sport psychology"],
+        "11": ["Sport psychology"],
+        "12": ["Sport psychology"],
+        "13": ["Sport psychology"],
+        "14": ["Sport psychology"],
+        "15": ["Sport and society"],
+        "16": ["Ethics and deviance in sport"],
+        "17": ["Talent development and elite sport"],
+        "18": ["Ethics and deviance in sport"],
+        "19": ["Ethics and deviance in sport"],
+        "20": ["Commercialisation and technology in sport","Sport and society"],
+        "21": ["Commercialisation and technology in sport"]
+      }
+    },
+    {
+      "paper": "papers/used/Physics_A-level_Past-Papers_AQA__June_2022_QP.pdf",
+      "slug": "aqa_phys_jun22",
+      "subject": "A Level Physics",
+      "module": "A Level Physics",
+      "cards": {
+        "1": ["Measurements and uncertainties","Kinematics and projectiles"],
+        "2": ["Electric circuits","Measurements and uncertainties"],
+        "3": ["Electric circuits","Waves"],
+        "4": ["Kinematics and projectiles","Momentum, work, energy and power"],
+        "5": ["Particles and antiparticles"],
+        "6": ["Materials"],
+        "7": ["Measurements and uncertainties"],
+        "8": ["Particles and antiparticles"],
+        "9": ["Particles and antiparticles"],
+        "10": ["Particles and antiparticles","Nuclear physics and radioactivity"],
+        "11": ["Waves"],
+        "12": ["Quantum phenomena"],
+        "13": ["Quantum phenomena"],
+        "14": ["Simple harmonic motion"],
+        "15": ["Waves"],
+        "16": ["Waves"],
+        "17": ["Waves"],
+        "18": ["Waves"],
+        "19": ["Waves"],
+        "20": ["Waves"],
+        "21": ["Kinematics and projectiles"],
+        "22": ["Forces, moments and Newton's laws"],
+        "23": ["Forces, moments and Newton's laws"],
+        "24": ["Kinematics and projectiles"],
+        "25": ["Forces, moments and Newton's laws"],
+        "26": ["Momentum, work, energy and power"],
+        "27": ["Momentum, work, energy and power"],
+        "28": ["Momentum, work, energy and power"],
+        "29": ["Materials"],
+        "30": ["Electric circuits"],
+        "31": ["Electric circuits"],
+        "32": ["Electric circuits"],
+        "33": ["Electric circuits"],
+        "34": ["Electric circuits"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Politics_A-level__AQA-71521-QP-JUN22.pdf",
+      "slug": "Politics_A-level__AQA-71521-QP-JUN22",
+      "subject": "A Level Politics",
+      "module": "UK government and politics",
+      "cards": {
+        "1": ["Voting behaviour and the media"],
+        "2": ["Parliament"],
+        "3": ["Political parties"],
+        "4": ["The UK constitution"],
+        "5": ["The judiciary"],
+        "6": ["Democracy and participation"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Politics_A-level__AQA-71521-QP-JUN23.pdf",
+      "slug": "Politics_A-level__AQA-71521-QP-JUN23",
+      "subject": "A Level Politics",
+      "module": "UK government and politics",
+      "cards": {
+        "1": ["Elections and electoral systems"],
+        "2": ["Democracy and participation"],
+        "3": ["Pressure groups"],
+        "4": ["Parliament"],
+        "5": ["The Prime Minister and cabinet"],
+        "6": ["Democracy and participation"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Psychology_A-level_Past-Papers_AQA__June_2018_QP_-_Paper_2_AQA_Psychology_A-level.pdf",
+      "slug": "Psychology_A-level_Past-Papers_AQA__June_2018_QP_-_Paper_2_AQA_Psychology_A-leve",
+      "subject": "A Level Psychology",
+      "module": "A Level Psychology",
+      "cards": {
+        "1": ["Approaches in psychology"],
+        "2": ["Approaches in psychology"],
+        "3": ["Approaches in psychology"],
+        "4": ["Approaches in psychology"],
+        "5": ["Biopsychology"],
+        "6": ["Biopsychology"],
+        "7": ["Biopsychology"],
+        "8": ["Biopsychology"],
+        "9": ["Biopsychology"],
+        "10": ["Data analysis and statistics"],
+        "11": ["Data analysis and statistics"],
+        "12": ["Data analysis and statistics"],
+        "13": ["Research methods"],
+        "14": ["Data analysis and statistics"],
+        "15": ["Research methods"],
+        "16": ["Research methods"],
+        "17": ["Research methods"],
+        "18": ["Data analysis and statistics"],
+        "19": ["Data analysis and statistics"],
+        "20": ["Research methods"],
+        "21": ["Research methods"],
+        "22": ["Research methods"],
+        "23": ["Research methods"],
+        "24": ["Research methods"],
+        "25": ["Data analysis and statistics"],
+        "26": ["Data analysis and statistics"],
+        "27": ["Research methods"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Psychology_A-level_Past-Papers_AQA__June_2023_QP_-_Paper_1_AQA_Psychology_A-level.pdf",
+      "slug": "Psychology_A-level_Past-Papers_AQA__June_2023_QP_-_Paper_1_AQA_Psychology_A-leve",
+      "subject": "A Level Psychology",
+      "module": "A Level Psychology",
+      "cards": {
+        "1": ["Social influence","Research methods"],
+        "2": ["Social influence"],
+        "3": ["Social influence"],
+        "4": ["Research methods"],
+        "5": ["Research methods"],
+        "6": ["Memory"],
+        "7": ["Memory"],
+        "8": ["Attachment"],
+        "9": ["Attachment"],
+        "10": ["Attachment"],
+        "11": ["Psychopathology"],
+        "12": ["Psychopathology"],
+        "13": ["Research methods"],
+        "14": ["Research methods"],
+        "15": ["Research methods"],
+        "16": ["Psychopathology"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Psychology_A-level_Past-Papers_Edexcel__June_2021_QP_-_Paper_1_Edexcel_Psychology_A-level.pdf",
+      "slug": "Psychology_A-level_Past-Papers_Edexcel__June_2021_QP_-_Paper_1_Edexcel_Psycholog",
+      "subject": "A Level Psychology",
+      "module": "A Level Psychology",
+      "cards": {
+        "1": ["Social influence"],
+        "2": ["Social influence"],
+        "3": ["Research methods","Social influence"],
+        "4": ["Memory"],
+        "5": ["Research methods","Data analysis and statistics"],
+        "6": ["Memory"],
+        "7": ["Data analysis and statistics","Approaches in psychology"],
+        "8": ["Biopsychology","Aggression"],
+        "9": ["Aggression","Biopsychology"],
+        "10": ["Approaches in psychology","Research methods"],
+        "11": ["Approaches in psychology"],
+        "12": ["Research methods"],
+        "13": ["Approaches in psychology","Issues and debates"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Psychology_A-level_Past-Papers_OCR__November_2021_QP_-_Paper_1_OCR_Psychology_A-level.pdf",
+      "slug": "Psychology_A-level_Past-Papers_OCR__November_2021_QP_-_Paper_1_OCR_Psychology_A-",
+      "subject": "A Level Psychology",
+      "module": "A Level Psychology",
+      "cards": {
+        "1": ["Data analysis and statistics"],
+        "2": ["Data analysis and statistics"],
+        "3": ["Data analysis and statistics"],
+        "4": ["Research methods"],
+        "5": ["Research methods"],
+        "6": ["Data analysis and statistics"],
+        "7": ["Research methods"],
+        "8": ["Research methods"],
+        "9": ["Data analysis and statistics"],
+        "10": ["Data analysis and statistics"],
+        "11": ["Research methods"],
+        "12": ["Research methods"],
+        "13": ["Data analysis and statistics"],
+        "14": ["Biopsychology","Research methods"],
+        "15": ["Cognition and development","Research methods"],
+        "16": ["Research methods"],
+        "17": ["Research methods"],
+        "18": ["Research methods"],
+        "19": ["Cognition and development","Research methods"],
+        "20": ["Research methods"],
+        "21": ["Research methods"],
+        "22": ["Research methods"],
+        "23": ["Research methods"],
+        "24": ["Research methods"],
+        "25": ["Data analysis and statistics"],
+        "26": ["Data analysis and statistics"],
+        "27": ["Data analysis and statistics"],
+        "28": ["Data analysis and statistics"],
+        "29": ["Data analysis and statistics"],
+        "30": ["Research methods"],
+        "31": ["Data analysis and statistics"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Religious-Studies_A-level__AQA-70622A-QP-JUN22.pdf",
+      "slug": "Religious-Studies_A-level__AQA-70622A-QP-JUN22",
+      "subject": "A Level Religious Studies",
+      "module": "Study of religion",
+      "cards": {
+        "1": ["Buddhism","Religion, gender and sexuality"],
+        "2": ["Buddhism"],
+        "3": ["Buddhism","Self, death and the afterlife"],
+        "4": ["Buddhism","Religion, secularisation and pluralism"],
+        "5": ["Buddhism","Normative ethical theories"],
+        "6": ["Buddhism","Normative ethical theories"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Religious-Studies_A-level__AQA-70622A-QP-JUN23.pdf",
+      "slug": "Religious-Studies_A-level__AQA-70622A-QP-JUN23",
+      "subject": "A Level Religious Studies",
+      "module": "Study of religion",
+      "cards": {
+        "1": ["Buddhism"],
+        "2": ["Buddhism","Religion, secularisation and pluralism","Religion and science"],
+        "3": ["Buddhism","Arguments for the existence of God"],
+        "4": ["Buddhism","Sources of wisdom and authority"],
+        "5": ["Buddhism","Normative ethical theories"],
+        "6": ["Buddhism","Normative ethical theories"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Sociology_A-level__AQA-71921-QP-JUN23.pdf",
+      "slug": "Sociology_A-level__AQA-71921-QP-JUN23",
+      "subject": "A Level Sociology",
+      "module": "A Level Sociology",
+      "cards": {
+        "1": ["Education"],
+        "2": ["Education"],
+        "3": ["Education"],
+        "4": ["Education"],
+        "5": ["Research methods","Education"],
+        "6": ["Research methods"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Sociology_A-level__AQA-71922-QP-JUN22.pdf",
+      "slug": "Sociology_A-level__AQA-71922-QP-JUN22",
+      "subject": "A Level Sociology",
+      "module": "A Level Sociology",
+      "cards": {
+        "1": ["Culture and identity"],
+        "2": ["Culture and identity"],
+        "3": ["Culture and identity"],
+        "4": ["Families and households"],
+        "5": ["Families and households"],
+        "6": ["Families and households"],
+        "7": ["Health"],
+        "8": ["Health"],
+        "9": ["Health"],
+        "10": ["Work, poverty and welfare"],
+        "11": ["Work, poverty and welfare"],
+        "12": ["Work, poverty and welfare"],
+        "13": ["Beliefs in society"],
+        "14": ["Beliefs in society"],
+        "15": ["Beliefs in society"],
+        "16": ["Global development"],
+        "17": ["Global development"],
+        "18": ["Global development"],
+        "19": ["The media"],
+        "20": ["The media"],
+        "21": ["The media"],
+        "22": ["Stratification and differentiation"],
+        "23": ["Stratification and differentiation"],
+        "24": ["Stratification and differentiation"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Sociology_A-level__AQA-71923-QP-JUN23.pdf",
+      "slug": "Sociology_A-level__AQA-71923-QP-JUN23",
+      "subject": "A Level Sociology",
+      "module": "A Level Sociology",
+      "cards": {
+        "1": ["Crime and deviance"],
+        "2": ["Crime and deviance"],
+        "3": ["Crime and deviance"],
+        "4": ["Crime and deviance"],
+        "5": ["Research methods","Sociological theory"],
+        "6": ["Sociological theory"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Spanish_A-level__AQA-76921-QP-JUN23.pdf",
+      "slug": "Spanish_A-level__AQA-76921-QP-JUN23",
+      "subject": "A Level Spanish",
+      "module": "A Level Spanish",
+      "cards": {
+        "1": ["Racism"],
+        "2": ["Equal rights"],
+        "3": ["Popular movements"],
+        "4": ["Modern-day idols"],
+        "5": ["Monarchies, republics and dictatorships"],
+        "6": ["Cultural heritage"],
+        "7": ["Equal rights","Modern and traditional values"],
+        "8": ["Modern-day idols"],
+        "9": ["Literature and film"],
+        "10": ["Immigration","Translation"],
+        "11": ["Translation","Young people and politics"]
+      }
+    },
+    {
+      "paper": "papers/used/Biology_GCSE_Past-Papers_AQA__June_2022_QP.pdf",
+      "slug": "aqa_bio_gcse_jun22",
+      "subject": "GCSE Biology",
+      "module": "GCSE Biology",
+      "cards": {
+        "1": ["DNA, reproduction and inheritance"],
+        "2": ["The nervous system and homeostasis"],
+        "3": ["Hormones"],
+        "4": ["Biodiversity and human impact","Ecosystems and interdependence"],
+        "5": ["Hormones"],
+        "6": ["The nervous system and homeostasis","Respiration and exercise"],
+        "7": ["Variation, evolution and classification"],
+        "8": ["DNA, reproduction and inheritance"],
+        "9": ["Ecosystems and interdependence"],
+        "10": ["Hormones","Non-communicable disease and lifestyle"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Business_GCSE__AQA-81322-QP-JUN22.pdf",
+      "slug": "Business_GCSE__AQA-81322-QP-JUN22",
+      "subject": "GCSE Business",
+      "module": "GCSE Business",
+      "cards": {
+        "1": ["Finance","Marketing","External influences on business"],
+        "2": ["Finance","Marketing"],
+        "3": ["Marketing","Finance","Enterprise and business ownership"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Business_GCSE__AQA-81322-QP-JUN23.pdf",
+      "slug": "Business_GCSE__AQA-81322-QP-JUN23",
+      "subject": "GCSE Business",
+      "module": "GCSE Business",
+      "cards": {
+        "1": ["Marketing","Finance","Enterprise and business ownership"],
+        "2": ["Enterprise and business ownership","Marketing","Finance"],
+        "3": ["Marketing","Finance","Business growth"]
+      }
+    },
+    {
+      "paper": "papers/used/Chemistry_GCSE_Past-Papers_AQA__June_2024_QP.pdf",
+      "slug": "aqa_chem_gcse_jun24",
+      "subject": "GCSE Chemistry",
+      "module": "GCSE Chemistry",
+      "cards": {
+        "1": ["Organic chemistry"],
+        "2": ["The atmosphere and climate change"],
+        "3": ["Chemical analysis"],
+        "4": ["The atmosphere and climate change","Organic chemistry"],
+        "5": ["Rates of reaction"],
+        "6": ["Organic chemistry"],
+        "7": ["Using resources and water","Chemical analysis"],
+        "8": ["Chemical analysis","Quantitative chemistry"],
+        "9": ["Reversible reactions and equilibrium","Energy changes"],
+        "10": ["Using resources and water","Reversible reactions and equilibrium"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Citizenship_GCSE__AQA-81002-QP-JUN22.pdf",
+      "slug": "Citizenship_GCSE__AQA-81002-QP-JUN22",
+      "subject": "GCSE Citizenship Studies",
+      "module": "GCSE Citizenship Studies",
+      "cards": {
+        "1": ["Identity and diversity in the UK"],
+        "2": ["The media and a free press"],
+        "3": ["The UK's role in the world"],
+        "4": ["Identity and diversity in the UK"],
+        "5": ["The UK's role in the world"],
+        "6": ["Rights and responsibilities"],
+        "7": ["Law and the justice system","Rights and responsibilities"],
+        "8": ["Law and the justice system"],
+        "9": ["Law and the justice system"],
+        "10": ["Elections and participation"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Citizenship_GCSE__AQA-81002-QP-JUN23.pdf",
+      "slug": "Citizenship_GCSE__AQA-81002-QP-JUN23",
+      "subject": "GCSE Citizenship Studies",
+      "module": "GCSE Citizenship Studies",
+      "cards": {
+        "1": ["Identity and diversity in the UK","Democracy and government"],
+        "2": ["The media and a free press"],
+        "3": ["The UK's role in the world"],
+        "4": ["Identity and diversity in the UK","Rights and responsibilities"],
+        "5": ["Elections and participation"],
+        "6": ["Law and the justice system"],
+        "7": ["Elections and participation"],
+        "8": ["Law and the justice system"],
+        "9": ["Rights and responsibilities"],
+        "10": ["Rights and responsibilities"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Science_GCSE_Past-Papers_AQA__June_2020_QP.pdf",
+      "slug": "Science_GCSE_Past-Papers_AQA__June_2020_QP",
+      "subject": "GCSE Combined Science",
+      "module": "Biology",
+      "cards": {
+        "1": ["DNA, reproduction and inheritance","Hormones"],
+        "2": ["Variation, evolution and classification"],
+        "3": ["Ecosystems and interdependence"],
+        "4": ["Hormones","The nervous system and homeostasis"],
+        "5": ["Biodiversity and human impact","Ecosystems and interdependence"],
+        "6": ["DNA, reproduction and inheritance","Variation, evolution and classification"],
+        "7": ["The nervous system and homeostasis"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Science_GCSE_Past-Papers_AQA__June_2024_QP.pdf",
+      "slug": "Science_GCSE_Past-Papers_AQA__June_2024_QP",
+      "subject": "GCSE Combined Science",
+      "module": "Biology",
+      "cards": {
+        "1": ["DNA, reproduction and inheritance"],
+        "2": ["Hormones"],
+        "3": ["The nervous system and homeostasis"],
+        "4": ["Variation, evolution and classification"],
+        "5": ["Ecosystems and interdependence"],
+        "6": ["Variation, evolution and classification","DNA, reproduction and inheritance"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Science_GCSE_Past-Papers_Edexcel__June_2022_QP_-_Chemistry_1_(F)_Edexcel_Science_GCSE.pdf",
+      "slug": "Science_GCSE_Past-Papers_Edexcel__June_2022_QP_-_Chemistry_1__F__Edexcel_Science",
+      "subject": "GCSE Combined Science",
+      "module": "Chemistry",
+      "cards": {
+        "1": ["Bonding and structure"],
+        "2": ["Using resources and water"],
+        "3": ["Atomic structure","Quantitative chemistry","The periodic table"],
+        "4": ["Quantitative chemistry","Electrolysis"],
+        "5": ["Acids, alkalis and salts"],
+        "6": ["Bonding and structure","Quantitative chemistry","Acids, alkalis and salts"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Science_GCSE_Past-Papers_OCR-A__June_2022_QP_-_Paper_1_OCR_(A)_Science_GCSE.pdf",
+      "slug": "Science_GCSE_Past-Papers_OCR-A__June_2022_QP_-_Paper_1_OCR__A__Science_GCSE",
+      "subject": "GCSE Combined Science",
+      "module": "Biology",
+      "cards": {
+        "1": ["Cell structure and microscopy"],
+        "2": ["Cell structure and microscopy"],
+        "3": ["DNA, reproduction and inheritance"],
+        "4": ["Enzymes and digestion"],
+        "5": ["Hormones"],
+        "6": ["Transport in cells","The heart, lungs and blood"],
+        "7": ["Transport in cells"],
+        "8": ["Hormones"],
+        "9": ["Cell division and stem cells"],
+        "10": ["Cell division and stem cells"],
+        "11": ["The nervous system and homeostasis","Hormones"],
+        "12": ["Enzymes and digestion"],
+        "13": ["Photosynthesis"],
+        "14": ["Respiration and exercise"],
+        "15": ["The heart, lungs and blood","Plant organisation and transport"]
+      }
+    },
+    {
+      "paper": "papers/subjects/English-Language_GCSE_Past-Papers_AQA__November_2018_QP.pdf",
+      "slug": "English-Language_GCSE_Past-Papers_AQA__November_2018_QP",
+      "subject": "GCSE English Language",
+      "module": "GCSE English Language",
+      "cards": {
+        "1": ["Reading: retrieving information"],
+        "2": ["Reading: summarising and synthesising"],
+        "3": ["Reading: analysing language"],
+        "4": ["Reading: comparing viewpoints"],
+        "5": ["Writing to present a viewpoint"]
+      }
+    },
+    {
+      "paper": "papers/subjects/English-Language_GCSE_Past-Papers_AQA__November_2023_QP.pdf",
+      "slug": "English-Language_GCSE_Past-Papers_AQA__November_2023_QP",
+      "subject": "GCSE English Language",
+      "module": "GCSE English Language",
+      "cards": {
+        "1": ["Reading: retrieving information"],
+        "2": ["Reading: analysing language"],
+        "3": ["Reading: analysing structure"],
+        "4": ["Reading: evaluating a text"],
+        "5": ["Creative writing"]
+      }
+    },
+    {
+      "paper": "papers/subjects/English-Language_GCSE_Past-Papers_OCR__November_2021_QP_-_Component_1_OCR_English_Language_GCSE.pdf",
+      "slug": "English-Language_GCSE_Past-Papers_OCR__November_2021_QP_-_Component_1_OCR_Englis",
+      "subject": "GCSE English Language",
+      "module": "GCSE English Language",
+      "cards": {
+        "1": ["Reading: retrieving information"],
+        "2": ["Reading: summarising and synthesising"],
+        "3": ["Reading: analysing language","Reading: analysing structure"],
+        "4": ["Reading: evaluating a text","Reading: comparing viewpoints"],
+        "5": ["Writing to present a viewpoint"],
+        "6": ["Writing to present a viewpoint"]
+      }
+    },
+    {
+      "paper": "papers/subjects/English-Literature_GCSE_Past-Papers_OCR__November_2021_QP_-_Component_2_(22)_OCR_English_Literature_GCSE.pdf",
+      "slug": "English-Literature_GCSE_Past-Papers_OCR__November_2021_QP_-_Component_2__22__OCR",
+      "subject": "GCSE English Literature",
+      "module": "GCSE English Literature",
+      "cards": {
+        "1": ["Romeo and Juliet"],
+        "2": ["Romeo and Juliet"],
+        "3": ["The Merchant of Venice"],
+        "4": ["The Merchant of Venice"],
+        "5": ["Macbeth"],
+        "6": ["Macbeth"],
+        "7": ["Much Ado About Nothing"],
+        "8": ["Much Ado About Nothing"]
+      }
+    },
+    {
+      "paper": "papers/subjects/English-Literature_GCSE_Past-Papers_WJEC-England__June_2022_QP_-_Component_1_(Shakespeare)_Eduqas_English_Literature_GCSE.pdf",
+      "slug": "English-Literature_GCSE_Past-Papers_WJEC-England__June_2022_QP_-_Component_1__Sh",
+      "subject": "GCSE English Literature",
+      "module": "GCSE English Literature",
+      "cards": {
+        "1": ["Romeo and Juliet"],
+        "2": ["Macbeth"],
+        "3": ["Othello"],
+        "4": ["Much Ado About Nothing"],
+        "5": ["Henry V"],
+        "6": ["The Merchant of Venice"]
+      }
+    },
+    {
+      "paper": "papers/subjects/French_GCSE__AQA-8658RF-QP-JUN22.pdf",
+      "slug": "French_GCSE__AQA-8658RF-QP-JUN22",
+      "subject": "GCSE French",
+      "module": "GCSE French",
+      "cards": {
+        "1": ["Future plans and work"],
+        "2": ["Charity and voluntary work","Poverty and homelessness"],
+        "3": ["School and studies"],
+        "4": ["Free-time activities"],
+        "5": ["Future plans and work"],
+        "6": ["Literary texts"],
+        "7": ["The environment"],
+        "8": ["School and studies"],
+        "9": ["Literary texts"],
+        "10": ["Poverty and homelessness","Charity and voluntary work"],
+        "11": ["Free-time activities","Celebrity culture"],
+        "12": ["School and studies"],
+        "13": ["Translation"]
+      }
+    },
+    {
+      "paper": "papers/subjects/French_GCSE__AQA-8658RF-QP-JUN23.pdf",
+      "slug": "French_GCSE__AQA-8658RF-QP-JUN23",
+      "subject": "GCSE French",
+      "module": "GCSE French",
+      "cards": {
+        "1": ["Free-time activities"],
+        "2": ["School and studies"],
+        "3": ["Technology and social media"],
+        "4": ["Future plans and work"],
+        "5": ["Travel and tourism"],
+        "6": ["Literary texts"],
+        "7": ["Customs and festivals"],
+        "8": ["Free-time activities"],
+        "9": ["Future plans and work"],
+        "10": ["Literary texts"],
+        "11": ["Healthy living"],
+        "12": ["Translation"]
+      }
+    },
+    {
+      "paper": "papers/subjects/French_GCSE__AQA-8658WH-QP-JUN22.pdf",
+      "slug": "French_GCSE__AQA-8658WH-QP-JUN22",
+      "subject": "GCSE French",
+      "module": "GCSE French",
+      "cards": {
+        "1": ["Me, my family and friends","Technology and social media","Home, town and region","School and studies","Future plans and work"],
+        "2": ["Free-time activities","Home, town and region","Charity and voluntary work","School and studies","Future plans and work"],
+        "3": ["Translation"]
+      }
+    },
+    {
+      "paper": "papers/used/aqa gcse further maths '24.pdf",
+      "slug": "aqafm24",
+      "subject": "GCSE Further Mathematics (AQA)",
+      "module": "GCSE Further Mathematics",
+      "cards": {
+        "1": ["Number"],
+        "2": ["Algebra"],
+        "3": ["Algebra"],
+        "4": ["Coordinate Geometry"],
+        "5": ["Calculus"],
+        "6": ["Coordinate Geometry"],
+        "7": ["Matrix Transformations"],
+        "8": ["Algebra"],
+        "9": ["Geometry"],
+        "10": ["Algebra"],
+        "11": ["Algebra"],
+        "12": ["Geometry"],
+        "13": ["Algebra"],
+        "14": ["Algebra"],
+        "15": ["Matrix Transformations"],
+        "16": ["Geometry"],
+        "17": ["Algebra"],
+        "18": ["Number"],
+        "19": ["Calculus"],
+        "20": ["Algebra"],
+        "21": ["Algebra"],
+        "22": ["Geometry"],
+        "23": ["Algebra"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Geography_GCSE_Past-Papers_AQA__June_2019_QP.pdf",
+      "slug": "Geography_GCSE_Past-Papers_AQA__June_2019_QP",
+      "subject": "GCSE Geography",
+      "module": "Geographical skills and fieldwork",
+      "cards": {
+        "1": ["Ecosystems and tropical rainforests","Issue evaluation"],
+        "2": ["Ecosystems and tropical rainforests","Issue evaluation"],
+        "3": ["Issue evaluation","Development and the changing economic world"],
+        "4": ["Fieldwork","Geographical skills"],
+        "5": ["Fieldwork"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Geography_GCSE_Past-Papers_AQA__June_2023_QP.pdf",
+      "slug": "Geography_GCSE_Past-Papers_AQA__June_2023_QP",
+      "subject": "GCSE Geography",
+      "module": "Geographical skills and fieldwork",
+      "cards": {
+        "1": ["Issue evaluation","Development and the changing economic world"],
+        "2": ["Issue evaluation"],
+        "3": ["Issue evaluation"],
+        "4": ["Fieldwork","Geographical skills"],
+        "5": ["Fieldwork"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Geography_GCSE_Past-Papers_Edexcel-A__June_2022_QP_-_Paper_1_Edexcel_(A)_Geography_GCSE.pdf",
+      "slug": "Geography_GCSE_Past-Papers_Edexcel-A__June_2022_QP_-_Paper_1_Edexcel__A__Geograp",
+      "subject": "GCSE Geography",
+      "module": "Physical geography",
+      "cards": {
+        "1": ["UK landscapes","Geographical skills"],
+        "3": ["River landscapes"],
+        "4": ["Coastal landscapes","River landscapes","Glaciated landscapes"],
+        "5": ["Weather hazards and climate change"],
+        "6": ["Weather hazards and climate change"],
+        "7": ["Ecosystems and tropical rainforests"]
+      }
+    },
+    {
+      "paper": "papers/subjects/German_GCSE__AQA-8668RF-QP-JUN22.pdf",
+      "slug": "German_GCSE__AQA-8668RF-QP-JUN22",
+      "subject": "GCSE German",
+      "module": "GCSE German",
+      "cards": {
+        "1": ["Free-time activities"],
+        "2": ["Free-time activities","Travel and tourism"],
+        "3": ["Me, my family and friends"],
+        "4": ["Healthy living"],
+        "5": ["Free-time activities"],
+        "6": ["Literary texts"],
+        "7": ["The environment"],
+        "8": ["Technology and social media"],
+        "9": ["Future plans and work"],
+        "10": ["Free-time activities","Customs and festivals"],
+        "11": ["Future plans and work"],
+        "12": ["Literary texts","Travel and tourism"],
+        "13": ["School and studies"],
+        "14": ["Translation"]
+      }
+    },
+    {
+      "paper": "papers/subjects/German_GCSE__AQA-8668WH-QP-JUN23.pdf",
+      "slug": "German_GCSE__AQA-8668WH-QP-JUN23",
+      "subject": "GCSE German",
+      "module": "GCSE German",
+      "cards": {
+        "1": ["Me, my family and friends","School and studies"],
+        "2": ["Free-time activities","The environment"],
+        "3": ["Translation"]
+      }
+    },
+    {
+      "paper": "papers/used/Maths_GCSE_Past-Papers_AQA__June_2024_QP.pdf",
+      "slug": "aqa_gcse_jun24",
+      "subject": "GCSE Mathematics (Edexcel)",
+      "module": "GCSE Mathematics",
+      "cards": {
+        "1": ["Geometry and measures"],
+        "2": ["Ratio, proportion and rates of change","Number"],
+        "3": ["Ratio, proportion and rates of change"],
+        "4": ["Probability"],
+        "5": ["Algebra"],
+        "6": ["Number"],
+        "7": ["Probability"],
+        "8": ["Ratio, proportion and rates of change"],
+        "9": ["Probability"],
+        "10": ["Ratio, proportion and rates of change"],
+        "11": ["Ratio, proportion and rates of change","Geometry and measures"],
+        "12": ["Geometry and measures"],
+        "13": ["Statistics"],
+        "14": ["Algebra"],
+        "15": ["Ratio, proportion and rates of change"],
+        "16": ["Statistics"],
+        "17": ["Geometry and measures","Ratio, proportion and rates of change"],
+        "18": ["Geometry and measures"],
+        "19": ["Algebra"],
+        "20": ["Algebra"],
+        "21": ["Ratio, proportion and rates of change","Number"],
+        "22": ["Algebra"],
+        "23": ["Geometry and measures"],
+        "24": ["Algebra"],
+        "25": ["Geometry and measures","Ratio, proportion and rates of change"]
+      }
+    },
+    {
+      "paper": "papers/used/Maths_GCSE_Past-Papers_Edexcel__June_2022_QP.pdf",
+      "slug": "edx_gcse_jun22",
+      "subject": "GCSE Mathematics (Edexcel)",
+      "module": "GCSE Mathematics",
+      "cards": {
+        "1": ["Number"],
+        "2": ["Number"],
+        "3": ["Number"],
+        "4": ["Algebra"],
+        "5": ["Number"],
+        "6": ["Geometry and measures"],
+        "7": ["Number"],
+        "8": ["Algebra"],
+        "9": ["Geometry and measures"],
+        "10": ["Probability"],
+        "11": ["Number"],
+        "12": ["Number"],
+        "13": ["Geometry and measures","Ratio, proportion and rates of change"],
+        "14": ["Statistics"],
+        "15": ["Number"],
+        "16": ["Geometry and measures"],
+        "17": ["Algebra"],
+        "18": ["Number"],
+        "19": ["Number","Ratio, proportion and rates of change"],
+        "20": ["Geometry and measures"],
+        "21": ["Number"],
+        "22": ["Geometry and measures"],
+        "23": ["Algebra"],
+        "24": ["Ratio, proportion and rates of change","Algebra"],
+        "25": ["Ratio, proportion and rates of change","Number"],
+        "26": ["Statistics"],
+        "27": ["Ratio, proportion and rates of change"],
+        "28": ["Algebra","Geometry and measures"],
+        "29": ["Ratio, proportion and rates of change"],
+        "30": ["Ratio, proportion and rates of change"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Media-Studies_GCSE__AQA-85722-QP-JUN22.pdf",
+      "slug": "Media-Studies_GCSE__AQA-85722-QP-JUN22",
+      "subject": "GCSE Media Studies",
+      "module": "GCSE Media Studies",
+      "cards": {
+        "1": ["Media language","Television"],
+        "2": ["Media contexts","Television"],
+        "3": ["Media industries","Newspapers"],
+        "4": ["Newspapers","Media language"],
+        "5": ["Newspapers","Media industries"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Media-Studies_GCSE__AQA-85722-QP-JUN23.pdf",
+      "slug": "Media-Studies_GCSE__AQA-85722-QP-JUN23",
+      "subject": "GCSE Media Studies",
+      "module": "GCSE Media Studies",
+      "cards": {
+        "1": ["Media language","Television","Media audiences"],
+        "2": ["Media representation","Television","Media contexts"],
+        "3": ["Media audiences","Newspapers"],
+        "4": ["Media audiences","Newspapers"],
+        "5": ["Newspapers"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Physical-Education_GCSE__AQA-85822-QP-JUN22.pdf",
+      "slug": "Physical-Education_GCSE__AQA-85822-QP-JUN22",
+      "subject": "GCSE Physical Education",
+      "module": "GCSE Physical Education",
+      "cards": {
+        "1": ["Sports psychology"],
+        "2": ["Sports psychology"],
+        "3": ["Socio-cultural influences"],
+        "4": ["Health, fitness and well-being"],
+        "5": ["Health, fitness and well-being"],
+        "6": ["Sports psychology"],
+        "7": ["Socio-cultural influences"],
+        "8": ["Socio-cultural influences"],
+        "9": ["Sports psychology"],
+        "10": ["Health, fitness and well-being"],
+        "11": ["Health, fitness and well-being"],
+        "12": ["Socio-cultural influences"],
+        "13": ["Sports psychology","Use of data"],
+        "14": ["Sports psychology"],
+        "15": ["Socio-cultural influences"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Physical-Education_GCSE__AQA-85822-QP-JUN23.pdf",
+      "slug": "Physical-Education_GCSE__AQA-85822-QP-JUN23",
+      "subject": "GCSE Physical Education",
+      "module": "GCSE Physical Education",
+      "cards": {
+        "1": ["Health, fitness and well-being"],
+        "2": ["Health, fitness and well-being"],
+        "3": ["Health, fitness and well-being"],
+        "4": ["Sports psychology"],
+        "5": ["Socio-cultural influences"],
+        "6": ["Sports psychology"],
+        "7": ["Sports psychology"],
+        "8": ["Socio-cultural influences","Sports psychology"],
+        "9": ["Socio-cultural influences"],
+        "10": ["Health, fitness and well-being"],
+        "11": ["Health, fitness and well-being"],
+        "12": ["Health, fitness and well-being"],
+        "13": ["Sports psychology","Use of data"],
+        "14": ["Sports psychology"],
+        "15": ["Socio-cultural influences"],
+        "16": ["Socio-cultural influences"]
+      }
+    },
+    {
+      "paper": "papers/used/Physics_GCSE_Past-Papers_OCR-A__November_2020_QP_-_Paper_1_OCR_(A)_Physics_GCSE.pdf",
+      "slug": "ocra_phys_gcse_nov20",
+      "subject": "GCSE Physics",
+      "module": "GCSE Physics",
+      "cards": {
+        "1": ["Particle model of matter"],
+        "2": ["Forces and Newton's laws"],
+        "3": ["Motion"],
+        "4": ["Magnetism and electromagnetism"],
+        "5": ["Electric circuits"],
+        "6": ["Forces and Newton's laws"],
+        "7": ["Magnetism and electromagnetism"],
+        "8": ["Motion"],
+        "9": ["Motion"],
+        "10": ["Electric circuits"],
+        "11": ["Forces and Newton's laws"],
+        "12": ["Electric circuits"],
+        "13": ["Forces, moments and pressure"],
+        "14": ["Mains electricity and power","Electric circuits"],
+        "15": ["Particle model of matter"],
+        "16": ["Atomic structure and radioactivity","Particle model of matter"],
+        "17": ["Electric circuits"],
+        "18": ["Particle model of matter"],
+        "19": ["Motion","Forces and Newton's laws","Energy stores and transfers"],
+        "20": ["Electric circuits"],
+        "21": ["Forces, moments and pressure"],
+        "22": ["Electric circuits"],
+        "23": ["Motion"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Psychology_GCSE_Past-Papers_AQA__June_2022_QP_-_Paper_1_AQA_Psychology_GCSE.pdf",
+      "slug": "Psychology_GCSE_Past-Papers_AQA__June_2022_QP_-_Paper_1_AQA_Psychology_GCSE",
+      "subject": "GCSE Psychology",
+      "module": "GCSE Psychology",
+      "cards": {
+        "1": ["Memory"],
+        "2": ["Memory"],
+        "3": ["Memory","Research methods"],
+        "4": ["Memory","Research methods"],
+        "5": ["Memory"],
+        "6": ["Perception"],
+        "7": ["Perception"],
+        "8": ["Perception","Research methods"],
+        "9": ["Perception"],
+        "10": ["Perception"],
+        "11": ["Perception"],
+        "12": ["Development and learning"],
+        "13": ["Development and learning"],
+        "14": ["Development and learning"],
+        "15": ["Development and learning"],
+        "16": ["Development and learning"],
+        "17": ["Development and learning"],
+        "18": ["Research methods"],
+        "19": ["Research methods"],
+        "20": ["Research methods"],
+        "21": ["Research methods"],
+        "22": ["Research methods"],
+        "23": ["Research methods"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Religious-Studies_GCSE__AQA-806211-QP-JUN23.pdf",
+      "slug": "Religious-Studies_GCSE__AQA-806211-QP-JUN23",
+      "subject": "GCSE Religious Studies",
+      "module": "Religions: beliefs and practices",
+      "cards": {
+        "1": ["Buddhism: beliefs and teachings"],
+        "2": ["Buddhism: practices"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Religious-Studies_GCSE__AQA-806212-QP-JUN22.pdf",
+      "slug": "Religious-Studies_GCSE__AQA-806212-QP-JUN22",
+      "subject": "GCSE Religious Studies",
+      "module": "Religions: beliefs and practices",
+      "cards": {
+        "1": ["Christianity: beliefs and teachings"],
+        "2": ["Christianity: practices"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Religious-Studies_GCSE__AQA-80622A-QP-JUN23.pdf",
+      "slug": "Religious-Studies_GCSE__AQA-80622A-QP-JUN23",
+      "subject": "GCSE Religious Studies",
+      "module": "Thematic studies",
+      "cards": {
+        "1": ["Relationships and families"],
+        "2": ["Religion and life"],
+        "3": ["The existence of God and revelation"],
+        "4": ["Religion, peace and conflict"],
+        "5": ["Religion, crime and punishment"],
+        "6": ["Religion, human rights and social justice"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Sociology_GCSE__AQA-81921-QP-JUN22.pdf",
+      "slug": "Sociology_GCSE__AQA-81921-QP-JUN22",
+      "subject": "GCSE Sociology",
+      "module": "GCSE Sociology",
+      "cards": {
+        "1": ["Families"],
+        "2": ["Families"],
+        "3": ["Families"],
+        "4": ["Families"],
+        "5": ["Research methods","Families"],
+        "6": ["Families"],
+        "7": ["Research methods","Families"],
+        "8": ["Families"],
+        "9": ["Research methods","Families"],
+        "10": ["Families"],
+        "11": ["Families"],
+        "12": ["Education"],
+        "13": ["Education"],
+        "14": ["Education"],
+        "15": ["Education"],
+        "16": ["Research methods","Education"],
+        "17": ["Education"],
+        "18": ["Research methods","Education"],
+        "19": ["Education"],
+        "20": ["Research methods","Education"],
+        "21": ["Education"],
+        "22": ["Education"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Sociology_GCSE__AQA-81921-QP-JUN23.pdf",
+      "slug": "Sociology_GCSE__AQA-81921-QP-JUN23",
+      "subject": "GCSE Sociology",
+      "module": "GCSE Sociology",
+      "cards": {
+        "1": ["Families"],
+        "2": ["Families"],
+        "3": ["Families"],
+        "4": ["Families"],
+        "5": ["Research methods","Families"],
+        "6": ["Families","Research methods"],
+        "7": ["Research methods","Families"],
+        "8": ["Families"],
+        "9": ["Research methods","Families"],
+        "10": ["Families"],
+        "11": ["Families"],
+        "12": ["Education"],
+        "13": ["Education"],
+        "14": ["Education"],
+        "15": ["Education"],
+        "16": ["Research methods","Education"],
+        "17": ["Research methods","Education"],
+        "18": ["Research methods","Education"],
+        "19": ["Education"],
+        "20": ["Research methods","Education"],
+        "21": ["Education"],
+        "22": ["Education"]
+      }
+    },
+    {
+      "paper": "papers/used/Spanish_GCSE__AQA-8698RH-QP-JUN23.pdf",
+      "slug": "aqa_spanish_rh_jun23",
+      "subject": "GCSE Spanish",
+      "module": "GCSE Spanish",
+      "cards": {
+        "1": ["Home, town and region"],
+        "2": ["The environment"],
+        "3": ["Travel and tourism"],
+        "4": ["Celebrity culture"],
+        "5": ["Technology and social media"],
+        "6": ["Healthy living","Charity and voluntary work"],
+        "7": ["Literary texts"],
+        "8": ["Travel and tourism"],
+        "9": ["Healthy living"],
+        "10": ["Poverty and homelessness"],
+        "11": ["Literary texts","Future plans and work"],
+        "12": ["Free-time activities"],
+        "13": ["School and studies","Healthy living"],
+        "14": ["Customs and festivals"],
+        "15": ["Translation"]
+      }
+    },
+    {
+      "paper": "papers/subjects/Spanish_GCSE__AQA-8698RF-QP-JUN22.pdf",
+      "slug": "Spanish_GCSE__AQA-8698RF-QP-JUN22",
+      "subject": "GCSE Spanish",
+      "module": "GCSE Spanish",
+      "cards": {
+        "1": ["Poverty and homelessness","Charity and voluntary work"],
+        "2": ["Customs and festivals"],
+        "3": ["Technology and social media"],
+        "4": ["The environment","Healthy living"],
+        "5": ["Literary texts","Home, town and region"],
+        "6": ["Charity and voluntary work","School and studies"],
+        "7": ["Technology and social media"],
+        "8": ["Home, town and region"],
+        "9": ["The environment"],
+        "10": ["Free-time activities","Home, town and region"],
+        "11": ["Technology and social media"],
+        "12": ["School and studies"],
+        "13": ["Literary texts"],
+        "14": ["Future plans and work"],
+        "15": ["Translation"]
+      }
+    }
+  ]
+}

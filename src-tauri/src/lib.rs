@@ -23,6 +23,9 @@ mod source_pages;
 pub(crate) mod stroke_census;
 mod taxonomy;
 pub mod topic_lists;
+pub mod topic_model;
+pub mod topic_scoring;
+pub mod topic_suggestions;
 #[cfg(test)]
 mod test_support;
 pub mod validate;
@@ -34,6 +37,8 @@ pub struct AppState {
     /// Only one import runs at a time: an import attempts a non-blocking
     /// `try_lock` and rejects an overlapping one instead of queueing it.
     pub extraction_in_progress: tokio::sync::Mutex<()>,
+    /// The local topic model, loaded the first time it is needed.
+    pub topic_model: Arc<topic_suggestions::TopicModelSlot>,
 }
 
 // ---------------------------------------------------------------------------
@@ -86,10 +91,16 @@ pub fn run() {
                 }
             };
 
+            // The topic model ships with the app, in its resources
+            // (MERGEMARK_TOPIC_MODEL names another folder, for development).
+            let topic_model_dir = std::env::var_os("MERGEMARK_TOPIC_MODEL")
+                .map(std::path::PathBuf::from)
+                .or_else(|| app_handle.path().resource_dir().ok().map(|d| d.join("topic-model")));
             app.manage(AppState {
                 db: Arc::new(Mutex::new(pool)),
                 cancel_flag: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 extraction_in_progress: tokio::sync::Mutex::new(()),
+                topic_model: Arc::new(topic_suggestions::TopicModelSlot::from_dir(topic_model_dir)),
             });
 
             Ok(())
@@ -125,7 +136,14 @@ pub fn run() {
             taxonomy::delete_module,
             taxonomy::add_topic,
             taxonomy::rename_topic,
+            taxonomy::set_topic_description,
             taxonomy::delete_topic,
+            topic_suggestions::accept_topic_suggestion,
+            topic_suggestions::dismiss_topic_suggestion,
+            topic_suggestions::get_topic_settings,
+            topic_suggestions::set_topic_auto_assign,
+            topic_suggestions::suggest_topics_for_text,
+            topic_suggestions::suggest_topics_for_untagged,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

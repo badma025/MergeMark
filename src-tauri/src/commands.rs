@@ -48,6 +48,11 @@ pub struct Question {
     pub is_code: bool,
     pub answer_content: Option<String>,
     pub topics: Option<String>,
+    /// Topics the topic model suggests for the card, not yet accepted (a
+    /// JSON array of names).
+    #[sqlx(default)]
+    #[serde(default)]
+    pub suggested_topics: Option<String>,
     #[sqlx(default)]
     pub paper_name: String,
     #[sqlx(default)]
@@ -415,6 +420,7 @@ pub async fn get_all_questions(state: State<'_, AppState>) -> Result<Vec<Questio
             COALESCE(is_code, 0) AS is_code,
             answer_content,
             topics,
+            suggested_topics,
             COALESCE(paper_name, '') AS paper_name,
             question_number,
             module,
@@ -1386,13 +1392,6 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "Selected module not found in database.".to_string())?;
 
-    let topics_rows: Vec<(String,)> = sqlx::query_as("SELECT name FROM topics WHERE module_id = ?")
-        .bind(&module_id)
-        .fetch_all(&*pool)
-        .await
-        .map_err(|e| e.to_string())?;
-    let allowed_topics = topics_rows.into_iter().map(|(n,)| n).collect();
-
     let subject_name: (String,) = sqlx::query_as("SELECT name FROM subjects WHERE id = ?")
         .bind(&subject)
         .fetch_optional(&*pool)
@@ -1407,7 +1406,6 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
         module_name.0,
         Some(std::path::PathBuf::from(&file_path)),
     );
-    config.allowed_topics = allowed_topics;
     config.diagrams_dir = diagrams_dir;
     // Load the document's character/run/rule geometry ONCE for this import so
     // the deterministic layout repairs (stacked fractions, formulas, nuclides)
@@ -1436,7 +1434,24 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
     if let Ok(Some(cached_json)) = crate::db::get_cached_extraction(&pool_check, &cache_key).await {
         if let Ok(cached_questions) = serde_json::from_str::<Vec<Question>>(&cached_json) {
             host.stage("Loaded from cache — syncing to repository.");
-            for q in &cached_questions {
+            let mut cached_questions = cached_questions;
+            for q in &mut cached_questions {
+                // A card's topics are kept over the cached import's.
+                let existing: Option<(Option<String>, Option<String>, Option<String>)> =
+                    sqlx::query_as("SELECT topics, suggested_topics, dismissed_topics FROM questions WHERE paper_name = ? AND question_number = ?")
+                        .bind(&config.paper_name)
+                        .bind(q.question_number)
+                        .fetch_optional(&*pool_check)
+                        .await
+                        .ok()
+                        .flatten();
+                let (topics, suggested) = crate::topic_suggestions::merge_imported(
+                    existing,
+                    crate::topic_suggestions::names(q.topics.as_deref()),
+                    crate::topic_suggestions::names(q.suggested_topics.as_deref()),
+                );
+                q.topics = Some(crate::topic_suggestions::json(&topics));
+                q.suggested_topics = Some(crate::topic_suggestions::json(&suggested));
                 let topics_json = q.topics.as_deref().unwrap_or("[]");
                 let subtopic = if q.subtopic.is_empty() { "Imported" } else { &q.subtopic };
                 // Same sanitizer gate as the fresh-import path so cached cards
@@ -1445,12 +1460,13 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
                     crate::sanitize::sanitize_question_content(&q.content, q.question_number.unwrap_or(0) as u32);
                 let _ = sqlx::query(
                     r#"
-                    INSERT INTO questions (id, subject, subtopic, topics, marks, content, math_snippet, is_code, paper_name, question_number, module, needs_review, answer_stale, source_path, source_sha256, source_first_page, source_last_page)
-                    VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+                    INSERT INTO questions (id, subject, subtopic, topics, suggested_topics, marks, content, math_snippet, is_code, paper_name, question_number, module, needs_review, answer_stale, source_path, source_sha256, source_first_page, source_last_page)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
                     ON CONFLICT(paper_name, question_number) DO UPDATE SET
                         subject = excluded.subject,
                         subtopic = excluded.subtopic,
-                        topics = CASE WHEN excluded.topics != '[]' THEN excluded.topics ELSE questions.topics END,
+                        topics = excluded.topics,
+                        suggested_topics = excluded.suggested_topics,
                         marks = excluded.marks,
                         content = excluded.content,
                         is_code = excluded.is_code,
@@ -1466,6 +1482,7 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
                 .bind(&config.subject)
                 .bind(subtopic)
                 .bind(topics_json)
+                .bind(q.suggested_topics.as_deref().unwrap_or("[]"))
                 .bind(q.marks)
                 .bind(&content)
                 .bind(q.is_code)
@@ -1531,6 +1548,13 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
         page_figures.len()
     );
 
+    // ── Topics: the local topic model, prepared for this subject ─────────
+    // Compared with the subject's topics and its tagged cards (not this
+    // paper's own, which the import replaces).
+    host.stage("Preparing topic suggestions…");
+    let topics = crate::topic_suggestions::prepare(state, &config.subject, Some(&config.module_name), Some(&config.paper_name)).await;
+    config.topic_classifier = topics.classifier.clone().map(|c| c as std::sync::Arc<dyn pipeline::TopicClassifier>);
+
     let (built, mut report): (Vec<BuiltQuestion>, ImportReport) =
         pipeline::run_question_pipeline(
             &pages,
@@ -1545,6 +1569,9 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
         return Err("Import cancelled by user".to_string());
     }
 
+    if report.topics_note.is_none() {
+        report.topics_note = topics.note.clone();
+    }
     // Surface the report to the UI — nothing fails silently anymore.
     host.report(&report);
 
@@ -1558,6 +1585,8 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
 
     // ── Persist: idempotent upserts keyed by (paper_name, question_number) ──
     let mut final_questions = Vec::with_capacity(built.len());
+    // The cards' vectors from the topic model, kept for comparing later cards.
+    let mut vectors = Vec::new();
     let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
 
     for q in built {
@@ -1567,41 +1596,41 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
         // balances rogue `$` delimiters, unwraps sentence-level math,
         // reconstructs scrambled isotope notation, and tightens MCQ lists.
         let content = crate::sanitize::sanitize_question_content(&q.content, q.question_number);
-        let topics_json = if q.topics.is_empty() {
-            "[]".to_string()
-        } else {
-            serde_json::to_string(&q.topics).unwrap_or_else(|_| "[]".to_string())
-        };
-        let subtopic = q
-            .topics
-            .first()
-            .cloned()
-            .unwrap_or_else(|| "Imported".to_string());
-
-        // Keep the existing row's UUID when we're refreshing it.
-        let existing: Option<(String,)> = sqlx::query_as(
-            "SELECT id FROM questions WHERE paper_name = ? AND question_number = ? LIMIT 1",
+        // Keep the existing row's UUID when we're refreshing it, and the
+        // topics it has (a user's, or an earlier import's).
+        let existing: Option<(String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT id, topics, suggested_topics, dismissed_topics FROM questions WHERE paper_name = ? AND question_number = ? LIMIT 1",
         )
         .bind(&config.paper_name)
         .bind(q.question_number as i64)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
+        let (existing_id, existing_topics) = match existing {
+            Some((id, topics, suggested, dismissed)) => (Some(id), Some((topics, suggested, dismissed))),
+            None => (None, None),
+        };
+        let (topics, suggested) = crate::topic_suggestions::merge_imported(existing_topics, q.topics.clone(), q.suggested_topics.clone());
+        let topics_json = crate::topic_suggestions::json(&topics);
+        let suggested_json = crate::topic_suggestions::json(&suggested);
+        let subtopic = topics.first().cloned().unwrap_or_else(|| "Imported".to_string());
 
-        let id = existing
-            .map(|(i,)| i)
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let id = existing_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        if !q.topic_vector.is_empty() {
+            vectors.push((id.clone(), content.clone(), q.topic_vector.clone()));
+        }
 
         let (first_page, last_page) = (*q.pages.start() as i64 + 1, *q.pages.end() as i64 + 1);
         let db_start = Instant::now();
         sqlx::query(
             r#"
-            INSERT INTO questions (id, subject, subtopic, topics, marks, content, math_snippet, is_code, paper_name, question_number, module, needs_review, answer_stale, source_path, source_sha256, source_first_page, source_last_page)
-            VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+            INSERT INTO questions (id, subject, subtopic, topics, suggested_topics, marks, content, math_snippet, is_code, paper_name, question_number, module, needs_review, answer_stale, source_path, source_sha256, source_first_page, source_last_page)
+            VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
             ON CONFLICT(paper_name, question_number) DO UPDATE SET
                 subject = excluded.subject,
                 subtopic = excluded.subtopic,
-                topics = CASE WHEN excluded.topics != '[]' THEN excluded.topics ELSE questions.topics END,
+                topics = excluded.topics,
+                suggested_topics = excluded.suggested_topics,
                 marks = excluded.marks,
                 content = excluded.content,
                 is_code = excluded.is_code,
@@ -1617,6 +1646,7 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
         .bind(&config.subject)
         .bind(&subtopic)
         .bind(&topics_json)
+        .bind(&suggested_json)
         .bind(q.marks)
         .bind(&content)
         .bind(q.is_code)
@@ -1649,6 +1679,7 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
             is_code: q.is_code,
             answer_content: None,
             topics: Some(topics_json),
+            suggested_topics: Some(suggested_json),
             paper_name: config.paper_name.clone(),
             question_number: Some(q.question_number as i64),
             module: Some(q.module),
@@ -1662,6 +1693,11 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
     }
 
     tx.commit().await.map_err(|e| e.to_string())?;
+    if let Some(classifier) = &topics.classifier {
+        if let Err(e) = crate::topic_suggestions::keep_card_vectors(&pool, classifier.embedder(), &vectors).await {
+            eprintln!("[TOPICS] the cards' vectors were not kept: {e}");
+        }
+    }
 
     // ── Store in extraction cache for instant re-ingestion ────────────────
     if !final_questions.is_empty() {
@@ -1740,21 +1776,31 @@ pub async fn update_question(
     new_answer_content: Option<String>,
     new_topics: Option<String>,
     new_module: Option<String>,
-) -> Result<(), String> {
+) -> Result<crate::topic_suggestions::CardTopics, String> {
     use tauri::Manager;
     let state = app.state::<AppState>();
-    let pool = state.db.lock().await;
-    sqlx::query("UPDATE questions SET content = ?, marks = ?, answer_content = ?, topics = COALESCE(?, topics), module = COALESCE(?, module), math_snippet = '' WHERE id = ?")
+    let pool = state.db.lock().await.clone();
+    // Topics chosen by hand settle the card's suggestions.
+    let (suggested, dismissed) = match new_topics.as_deref() {
+        Some(topics) => {
+            let (suggested, dismissed) = crate::topic_suggestions::after_edit(&pool, &id, &crate::topic_suggestions::names(Some(topics))).await?;
+            (Some(suggested), Some(dismissed))
+        }
+        None => (None, None),
+    };
+    sqlx::query("UPDATE questions SET content = ?, marks = ?, answer_content = ?, topics = COALESCE(?, topics), suggested_topics = COALESCE(?, suggested_topics), dismissed_topics = COALESCE(?, dismissed_topics), module = COALESCE(?, module), math_snippet = '' WHERE id = ?")
         .bind(new_content)
         .bind(new_marks)
         .bind(new_answer_content)
         .bind(new_topics)
+        .bind(suggested)
+        .bind(dismissed)
         .bind(new_module)
-        .bind(id)
-        .execute(&*pool)
+        .bind(&id)
+        .execute(&pool)
         .await
         .map_err(|e| format!("Failed to update question: {}", e))?;
-    Ok(())
+    crate::topic_suggestions::shown(&pool, &id).await
 }
 
 #[tauri::command]
@@ -2266,6 +2312,7 @@ mod tests {
             db: Arc::new(tokio::sync::Mutex::new(pool)),
             cancel_flag: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             extraction_in_progress: tokio::sync::Mutex::new(()),
+            topic_model: Arc::new(crate::topic_suggestions::TopicModelSlot::from_dir(None)),
         };
         (state, TestHost { dir, reports: Default::default() })
     }
@@ -2289,6 +2336,107 @@ mod tests {
 
     fn fixture(rel: &str) -> Option<String> {
         crate::test_support::corpus_paper(rel).map(|path| path.to_string_lossy().into_owned())
+    }
+
+    /// The topic model the app bundles (scripts/fetch-topic-model.sh puts it
+    /// in src-tauri/topic-model), or `None` after saying it is missing.
+    fn bundled_topic_model() -> Option<std::path::PathBuf> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("topic-model");
+        let weights = dir.join(crate::topic_model::WEIGHTS_8BIT);
+        if std::fs::metadata(&weights).is_ok_and(|m| m.len() > 0) {
+            Some(dir)
+        } else {
+            crate::test_support::unavailable("the topic model is missing: run scripts/fetch-topic-model.sh")
+        }
+    }
+
+    /// The ids of a shipped subject and one of its modules.
+    async fn shipped_subject(state: &AppState, subject: &str, module: &str) -> (String, String) {
+        let pool = state.db.lock().await.clone();
+        sqlx::query_as("SELECT s.id, m.id FROM subjects s JOIN modules m ON m.subject_id = s.id WHERE s.name = ? AND m.name = ?")
+            .bind(subject)
+            .bind(module)
+            .fetch_one(&pool)
+            .await
+            .unwrap_or_else(|e| panic!("{subject} / {module}: {e}"))
+    }
+
+    /// Imports a paper as the app does, into a subject and module by id.
+    async fn import_into(state: &AppState, host: &TestHost, file_path: String, (subject, module): (String, String), paper_name: &str) -> Result<Vec<Question>, String> {
+        import_question_paper(state, host, QuestionImportRequest { file_path, pdf_base64_pages: None, subject, module_override: Some(module), paper_name: paper_name.into() }).await
+    }
+
+    /// A paper's topics as labelled by hand (scripts/fixtures/topic-labels.json),
+    /// by question number.
+    fn labelled_topics(paper: &str) -> std::collections::HashMap<i64, Vec<String>> {
+        #[derive(Deserialize)]
+        struct Labels {
+            papers: Vec<Paper>,
+        }
+        #[derive(Deserialize)]
+        struct Paper {
+            paper: String,
+            cards: std::collections::BTreeMap<String, Vec<String>>,
+        }
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fixtures/topic-labels.json");
+        let labels: Labels = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let paper = labels.papers.into_iter().find(|p| p.paper == paper).unwrap_or_else(|| panic!("{paper} is not labelled"));
+        paper.cards.into_iter().map(|(n, topics)| (n.parse().unwrap(), topics)).collect()
+    }
+
+    /// A real paper imported with the bundled topic model: the topics it
+    /// tags are right, and most cards show a right topic, tagged or
+    /// suggested. The evaluation (examples/topic_eval.rs) measures this
+    /// paper at 7 of 30 cards tagged, all right, and a right topic on 28;
+    /// the bars below leave room for another computer's arithmetic.
+    #[tokio::test]
+    async fn a_papers_cards_get_their_topics_from_the_bundled_model() {
+        let _pdfium = crate::pdf_render::pdfium_test_lock();
+        let Some(model) = bundled_topic_model() else { return };
+        let paper = "papers/used/Maths_GCSE_Past-Papers_Edexcel__June_2022_QP.pdf";
+        let Some(file_path) = fixture(paper) else { return };
+        let (mut state, host) = app_with_a_provider_key().await;
+        state.topic_model = Arc::new(crate::topic_suggestions::TopicModelSlot::from_dir(Some(model)));
+        let subject = shipped_subject(&state, "GCSE Mathematics (Edexcel)", "GCSE Mathematics").await;
+        let questions = import_into(&state, &host, file_path, subject, "Edexcel GCSE Maths June 2022").await.expect("the paper is read locally");
+        let labels = labelled_topics(paper);
+        let names = |json: &Option<String>| crate::topic_suggestions::names(json.as_deref());
+        let (mut cards, mut tagged, mut tagged_right, mut shown_right) = (0, 0, 0, 0);
+        for q in &questions {
+            let Some(right) = q.question_number.and_then(|n| labels.get(&n)) else { continue };
+            let (topics, suggested) = (names(&q.topics), names(&q.suggested_topics));
+            cards += 1;
+            tagged += !topics.is_empty() as usize;
+            tagged_right += topics.iter().any(|t| right.contains(t)) as usize;
+            shown_right += topics.iter().chain(&suggested).any(|t| right.contains(t)) as usize;
+            assert!(topics.len() + suggested.len() > 0, "Q{:?} has neither topics nor suggestions", q.question_number);
+        }
+        assert_eq!(cards, labels.len(), "every labelled question is imported");
+        assert!(tagged * 6 >= cards, "a sixth of the cards are tagged: {tagged} of {cards}");
+        assert!(tagged_right + 1 >= tagged, "the tagged topics are right: {tagged_right} of {tagged}");
+        assert!(shown_right * 10 >= cards * 8, "a right topic shows on most cards: {shown_right} of {cards}");
+    }
+
+    /// With no topic model (missing or failing to load), a paper imports
+    /// whole and untagged, and its report says why.
+    #[tokio::test]
+    async fn a_missing_topic_model_leaves_an_import_whole_and_untagged() {
+        let _pdfium = crate::pdf_render::pdfium_test_lock();
+        let Some(file_path) = fixture("papers/used/Chemistry_GCSE_Past-Papers_AQA__June_2024_QP.pdf") else { return };
+        let (mut state, host) = app_with_a_provider_key().await;
+        let nowhere = std::env::temp_dir().join(format!("mm_no_topic_model_{}", uuid::Uuid::new_v4()));
+        state.topic_model = Arc::new(crate::topic_suggestions::TopicModelSlot::from_dir(Some(nowhere)));
+        let subject = shipped_subject(&state, "GCSE Chemistry", "GCSE Chemistry").await;
+        let questions = import_into(&state, &host, file_path, subject, "AQA GCSE Chemistry June 2024").await.expect("an import without topics is still an import");
+        assert!(questions.len() >= 5, "{} cards", questions.len());
+        for q in &questions {
+            let topics = crate::topic_suggestions::names(q.topics.as_deref());
+            assert!(topics.iter().all(|t| t == crate::topic_suggestions::NEEDS_REVIEW), "Q{:?}: {topics:?}", q.question_number);
+            assert!(crate::topic_suggestions::names(q.suggested_topics.as_deref()).is_empty(), "Q{:?}", q.question_number);
+        }
+        let reports = host.reports.lock().unwrap();
+        let note = reports.last().expect("the import reports")["topicsNote"].as_str().unwrap_or_default().to_string();
+        assert!(note.starts_with("Topics were not suggested"), "{note:?}");
     }
 
     /// A scanned paper on a computer with no local OCR engine is reported as

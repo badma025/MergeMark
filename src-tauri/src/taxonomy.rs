@@ -7,6 +7,9 @@ pub struct Topic {
     pub id: String,
     pub module_id: String,
     pub name: String,
+    /// What a question on the topic asks about, in a line: what MergeMark
+    /// compares a card with to suggest the topic.
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, sqlx::FromRow)]
@@ -53,7 +56,7 @@ pub async fn get_taxonomy_tree(app: tauri::AppHandle) -> Result<Vec<Subject>, St
         .await
         .map_err(|e| e.to_string())?;
 
-    let topics_rows = sqlx::query_as::<_, Topic>("SELECT id, module_id, name FROM topics ORDER BY name")
+    let topics_rows = sqlx::query_as::<_, Topic>("SELECT id, module_id, name, description FROM topics ORDER BY name")
         .fetch_all(&*pool)
         .await
         .map_err(|e| e.to_string())?;
@@ -64,11 +67,7 @@ pub async fn get_taxonomy_tree(app: tauri::AppHandle) -> Result<Vec<Subject>, St
         for m_row in modules_rows.iter().filter(|m| m.subject_id == s_row.id) {
             let mut topics = Vec::new();
             for t_row in topics_rows.iter().filter(|t| t.module_id == m_row.id) {
-                topics.push(Topic {
-                    id: t_row.id.clone(),
-                    module_id: t_row.module_id.clone(),
-                    name: t_row.name.clone(),
-                });
+                topics.push(t_row.clone());
             }
             modules.push(Module {
                 id: m_row.id.clone(),
@@ -187,6 +186,20 @@ pub async fn rename_topic(app: tauri::AppHandle, id: String, name: String) -> Re
     let pool = state.db.lock().await;
     sqlx::query("UPDATE topics SET name = ? WHERE id = ?")
         .bind(&name)
+        .bind(&id)
+        .execute(&*pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Sets what a question on the topic asks about (empty: none).
+#[tauri::command]
+pub async fn set_topic_description(app: tauri::AppHandle, id: String, description: String) -> Result<(), String> {
+    let state: State<'_, AppState> = app.state();
+    let pool = state.db.lock().await;
+    sqlx::query("UPDATE topics SET description = ? WHERE id = ?")
+        .bind(description.trim())
         .bind(&id)
         .execute(&*pool)
         .await
