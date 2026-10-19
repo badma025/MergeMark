@@ -22,4 +22,7 @@ node scripts/fixtures.mjs check "$L/$s-fixtures.log" >> "$L/$s-cargo-test.log" 2
 echo "cargo-test exit=$t" | tee "$L/$s-status.txt"
 node scripts/run-zero-cost-calibration.mjs --stamp "$s" > "$L/$s-calibration.log" 2>&1; echo "calibration exit=$?" | tee -a "$L/$s-status.txt"
 node scripts/triage-papers.mjs --stamp "unused-$s" > "$L/$s-triage.log" 2>&1; echo "triage exit=$?" | tee -a "$L/$s-status.txt"
+# Card text: a lost currency sign, page furniture, and LaTeX errors on the question paper
+node scripts/card-text-check.mjs "output/zero-cost-orchestration/c-calibration/run-$s" --latex > "$L/$s-card-text.log" 2>&1; echo "card-text calibration exit=$?" | tee -a "$L/$s-status.txt"
+node scripts/card-text-check.mjs "output/triage/run-unused-$s" --latex >> "$L/$s-card-text.log" 2>&1; echo "card-text triage exit=$?" | tee -a "$L/$s-status.txt"
 echo DONE >> "$L/$s-status.txt"

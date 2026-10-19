@@ -135,6 +135,50 @@ export function textCoverage(pages, cards) {
   return hit / source.size;
 }
 
+// Maths spans, `\$` (an escaped currency sign) not being a delimiter.
+const MATH_SPAN = /\$\$[\s\S]*?\$\$|(?<!\\)\$[^$\n]+?(?<!\\)\$/g;
+// Outside maths, a `\` before a number, or alone in brackets, is what is left
+// of a currency sign `\$` that lost its `$`: "earns \336", "dollars (\)".
+const LOST_CURRENCY = /(?<!\\)\\(?= ?\d)|\((?<!\\)\\\)/;
+
+// A card line as it reads, for matching printed furniture: maths delimiters,
+// bold, letters set one by one as maths and a stray subscript letter (AQA's
+// bold "Turn over ▶") taken off.
+const plainLine = (line) =>
+  line
+    .replace(/\\math(?:bf|rm|it)\{(\w)\}/g, "$1")
+    .replace(/_\{?[A-Za-z]\}?/g, "")
+    .replace(/[$*�▶►]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+// Lines a paper prints on its pages, not in its questions.
+const FURNITURE = [
+  // "Turn over", after the paper's reference and the page number ("N10605A 3 Turn over", "(1420U50-1A) Turn over.")
+  /^(?:\(?(?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{4,}\)?\s+)?(?:\d{1,3}\s+)?turn over\.?$/i,
+  /^turn over for (?:question|section)\b/i,
+  /^question \d+ continued\.?$/i,
+  /^do not write (?:in|outside) (?:this|the) (?:area|margin|box|space)\.?$/i,
+  /^© (?:wjec|aqa|ocr|pearson|ucles|cambridge|edexcel)\b/i,
+];
+
+/// What a card's text holds that the paper's question does not: a currency
+/// sign that lost its `$`, a line of page furniture.
+export function cardTextFindings(content) {
+  const findings = [];
+  const text = String(content ?? "");
+  const outsideMaths = text.replace(MATH_SPAN, " ");
+  const lost = LOST_CURRENCY.exec(outsideMaths);
+  if (lost) {
+    findings.push({ severity: "fail", code: "lost-currency", detail: `a currency sign lost its $: "${outsideMaths.slice(Math.max(0, lost.index - 30), lost.index + 12).replace(/\s+/g, " ")}"` });
+  }
+  const furniture = text.split("\n").find((line) => FURNITURE.some((re) => re.test(plainLine(line))));
+  if (furniture !== undefined) {
+    findings.push({ severity: "fail", code: "page-furniture", detail: `page furniture in the card: "${furniture.trim().slice(0, 60)}"` });
+  }
+  return findings;
+}
+
 export function checkPaper({ cards, sourcePdf, cardsDir, cert }) {
   const findings = [];
   const add = (severity, code, detail, question = null) =>
@@ -176,6 +220,7 @@ export function checkPaper({ cards, sourcePdf, cardsDir, cert }) {
     if (c.needs_review) flagged += 1;
     if (content.trim().length < 20) add("fail", "empty-card", `content is ${content.trim().length} characters`, q);
     if (content.includes("�")) add("fail", "unidentified-glyph", "contains U+FFFD", q);
+    for (const f of cardTextFindings(content)) add(f.severity, f.code, f.detail, q);
     if (/[-]/u.test(content)) add("fail", "private-use-glyph", "contains an unmapped private-use glyph", q);
     if (!Number.isFinite(c.marks) || c.marks <= 0) add("warn", "no-marks", `marks=${JSON.stringify(c.marks)}`, q);
     const tagged = [...content.matchAll(MARK_TAG)].map((m) => Number(m[1]));

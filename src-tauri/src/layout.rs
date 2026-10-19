@@ -2321,6 +2321,11 @@ pub fn resolve_identity(raw: u32, font: &str) -> char {
     if let Some(c) = mathmagic(raw, &lower).or_else(|| advent(raw, &lower)) {
         return c;
     }
+    // The black pointer of AQA's "Turn over ►" is "U" in its Arrows1 font
+    // (the rendered outline; AQA Further Jun 2023 and Jun 2025).
+    if lower.starts_with("arrows1") && (raw == 0x55 || raw == 0xF055) {
+        return '►';
+    }
     if is_decoration_font(font) {
         // Word sets its "-->" / "<--" arrows in Wingdings (the light barb
         // arrows 0xDF–0xE2) and the tick of "Tick (✓) one box" (0xFC);
@@ -2897,7 +2902,10 @@ static MARGIN_TEXT_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::
 static NAVIGATION_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     // (WJEC's blank pages: "BLANK PAGE / PLEASE DO NOT WRITE / ON THIS PAGE".)
     regex::Regex::new(concat!(
-        r"(?i)^(?:do not write on this page|blank page|section [a-z0-9]{1,2} (?:starts|begins) on the next page\.?|answer in the spaces provided|turn over for the next question|turn over for question \d+|question \d+ continues on the next page\.?|turn over\s*[►>]*|\(?\s*question \d+ continues? (?:on|over)(?: the)? (?:next|following) page\s*\)?\.?",
+        r"(?i)^(?:do not write on this page|blank page|section [a-z0-9]{1,2} (?:starts|begins) on the next page\.?|answer in the spaces provided|turn over for the next question|turn over for question \d+(?:\s*\([a-z]{1,4}\))?|turn over for section [a-z0-9]{1,2}\.?|question \d+ continues on the next page\.?|turn over\s*[►>]*|\(?\s*question \d+ continues? (?:on|over)(?: the)? (?:next|following) page\s*\)?\.?",
+        // The paper's reference and the page number before "Turn over",
+        // wherever the page sets them ("N16611A 3 Turn over", Edexcel S1 Nov 2003)
+        r"|[a-z]{1,3}\d{4,6}[a-z]\d{0,4}\s+\d{1,3}\s+turn over\s*[►>]*",
         // Section totals and the candidate's instructions printed around
         // the questions ("TOTAL FOR SECTION A = 20 MARKS", "Your answer").
         r"|total for (?:section [a-z]|statistics|mechanics)\s*(?:is|=|:)?\s*\d+\s*marks?|turn over for the next section\.?",
@@ -2936,7 +2944,7 @@ static BOILERPLATE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::
 });
 
 static CONTINUED_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r"(?i)^\(?\s*question\s+\d{1,3}(?:\s*\([a-z]\))?\s+continued\s*\)?\s*$").unwrap()
+    regex::Regex::new(r"(?i)^\(?\s*question\s+\d{1,3}(?:\s*\([a-z]\))?\s+continued\.?\s*\)?\s*$").unwrap()
 });
 
 static ANSWER_RUN_RE: std::sync::LazyLock<regex::Regex> =
@@ -6011,6 +6019,11 @@ fn parse_box_in(pg: &PageGlyphs, items: Vec<Item>, in_script: bool) -> (Vec<Node
             if it.force_base {
                 return Role::Base;
             }
+            // The pointer of "Turn over ►" is set smaller and lower than its
+            // words, and is no script (AQA Further Jun 2025).
+            if matches!(it.node, Node::G(g) if matches!(pg.glyphs[g].ch, '►' | '▶' | '◄' | '◀')) {
+                return Role::Base;
+            }
             // A stacked fraction whose parts span the line's baseline, its bar
             // on the text's maths axis, stands on the line however small its
             // parts ("is 11/25" in Edexcel M2 Jan 2009). An exponent fraction
@@ -8775,6 +8788,56 @@ mod tests {
     fn body(pages: &[LayoutPage], map: &LayoutMap, n: u32) -> String {
         let q = map.questions.iter().find(|q| q.number == n).unwrap_or_else(|| panic!("Q{n} not mapped"));
         question_body(pages, q).text
+    }
+
+    /// AQA's "Turn over ►" is page furniture. Its pointer is "U" in an
+    /// Arrows1 font (the rendered outline is ►, in every corpus paper that
+    /// uses the font), read as a subscript that set the line as maths:
+    /// "Turn $\mathbf{o}\mathbf{v}\mathbf{e}\mathbf{r}_U$", on the strict cards
+    /// of AQA Further Jun 2023 (holdout). Here on Jun 2025's pages.
+    #[test]
+    fn aqas_turn_over_pointer_is_furniture() {
+        assert_eq!(resolve_identity(0x55, "Arrows1-Regular"), '►');
+        assert_eq!(resolve_identity(0xF055, "Arrows1-Regular"), '►');
+        let _guard = crate::pdf_render::pdfium_test_lock();
+        let Some(pages) = corpus_pages("papers/used/Maths_A-level_Papers_AQA-Further__June_2025_QP.pdf") else { return };
+        let left: Vec<&str> = pages.iter().flat_map(|p| p.lines.iter()).map(|l| l.text.as_str()).filter(|t| t.starts_with("Turn")).collect();
+        assert!(left.is_empty(), "{left:?}");
+        let furniture: Vec<(usize, &str, Option<FurnitureKind>)> = pages.iter().flat_map(|p| p.furniture.iter().map(move |l| (p.page, l.text.as_str(), l.furniture))).filter(|(_, t, _)| t.contains("Turn")).collect();
+        assert!(furniture.iter().any(|(_, t, _)| *t == "Turn over ►"), "{furniture:?}");
+    }
+
+    /// The navigation and footer lines a paper prints among its questions
+    /// are not their text: Edexcel S1 Nov 2003's "N16611A 3 Turn over"
+    /// (the paper's reference, the page number), OCR A Chemistry Jun 2022's
+    /// "TURN OVER FOR QUESTION 22(c)", Edexcel IGCSE Jun 2022's "Question 19
+    /// continued." and AQA Spanish Jun 2023's "Turn over for Section B".
+    #[test]
+    fn navigation_printed_among_the_questions_is_furniture() {
+        let _guard = crate::pdf_render::pdfium_test_lock();
+        for (paper, n, line, kept) in [
+            ("papers/used/Maths_A-level_S1_Papers-Edexcel__November_2003_QP.pdf", 3, "Turn over", "Find"),
+            ("papers/used/Chemistry_A-level_Past-Papers_OCR-A__June_2022_QP.pdf", 22, "TURN OVER", "(c)"),
+            ("papers/used/Maths_GCSE_Past-Papers_Edexcel-IGCSE-A__June_2022_QP.pdf", 19, "continued", "19"),
+            ("papers/used/Spanish_GCSE__AQA-8698RH-QP-JUN23.pdf", 9, "Turn over", "tuna fish"),
+        ] {
+            let Some(pages) = corpus_pages(paper) else { return };
+            let map = build_layout_map(&pages);
+            let text = body(&pages, &map, n);
+            assert!(!text.contains(line) && text.contains(kept), "{paper} Q{n}: {text}");
+        }
+    }
+
+    /// CIE S1 Jun 2019 Q6's dollars reach its card ("Amy pays $1", "Amy's
+    /// gain ($)"): the card read "Amy pays \1".
+    #[test]
+    fn cie_s1_2019_dollars_reach_the_card() {
+        let _guard = crate::pdf_render::pdfium_test_lock();
+        let Some(pages) = corpus_pages("papers/used/Maths_A-level_Papers_CIE__June_2019_(v1)_QP_-_S1.pdf") else { return };
+        let map = build_layout_map(&pages);
+        let card = crate::sanitize::sanitize_question_content(&body(&pages, &map, 6), 6);
+        assert!(card.contains(r"Amy pays \$1 for two attempts"), "{card}");
+        assert!(card.contains(r"gain (\$)"), "{card}");
     }
 
     #[test]

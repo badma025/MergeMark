@@ -2,7 +2,37 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { checkPaper } from "../lib/triage-invariants.mjs";
+import { cardTextFindings, checkPaper } from "../lib/triage-invariants.mjs";
+
+const codes = (content) => cardTextFindings(content).map((f) => f.code);
+
+test("a currency sign that lost its $ is found", () => {
+  // CIE GCSE Jun 2007 Q2, Edexcel GCSE Mar 2013 Q6, Edexcel IGCSE Jan Q6
+  for (const text of ["Marguerite earns \\336 per month.", "between pounds (£) and dollars (\\).", "Dilip buys a painting for \\ 675"]) {
+    assert.deepEqual(codes(text), ["lost-currency"], text);
+  }
+  for (const text of ["It costs \\$3 to run.", "$\\begin{pmatrix}1 \\\\ 2\\end{pmatrix}$", "Line one\\\\ 2 more", "$a \\ 2$"]) {
+    assert.deepEqual(codes(text), [], text);
+  }
+});
+
+test("page furniture left in a card is found", () => {
+  for (const line of ["N10605A 3 Turn over", "Turn $\\mathbf{o}\\mathbf{v}\\mathbf{e}\\mathbf{r}_U$", "TURN OVER FOR QUESTION 22(c)", "Turn over for Section B", "Question 19 continued.", "(1420U50-1A) Turn over.", "© WJEC CBAC Ltd.", "DO NOT WRITE IN THIS AREA"]) {
+    assert.deepEqual(codes(`Find x.\n${line}\n(b) Find y.`), ["page-furniture"], line);
+  }
+  // What the question prints for itself is not furniture
+  for (const line of ["Turn over for $\\mathbf{a}$ spare diagram if you need to redraw your Venn diagram.", "She turns over the top card.", "(Source: © Peter Voronov/Shutterstock)", "Do not write about active sites in your answer.", "till his brains turn o’ th’ toe like a parish-top."]) {
+    assert.deepEqual(codes(`Find x.\n${line}`), [], line);
+  }
+});
+
+test("checkPaper reports what is left in a card's text", () => {
+  const cards = [{ question_number: 1, marks: 2, content: "Marguerite earns \\336 per month.\nN16611A 3 Turn over", needs_review: false }];
+  const { findings } = checkPaper({ cards, sourcePdf: null, cardsDir: ".", cert: {} });
+  for (const code of ["lost-currency", "page-furniture"]) {
+    assert.ok(findings.some((f) => f.code === code && f.severity === "fail" && f.question === 1), JSON.stringify(findings));
+  }
+});
 
 // AQA Economics Jun 2021 prints a total of 80: Context 1 (Q1-4) or Context 2
 // (Q5-8), 40 marks each, and one of three 40-mark essays (Q9-10, Q11-12,

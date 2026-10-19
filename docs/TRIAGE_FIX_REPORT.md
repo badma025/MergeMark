@@ -914,17 +914,48 @@ Wrong strict cards: the word "sin" is set as `$\sin$` in English literature ("so
 - **Triage unused-rc7b:** one card changed, AQA Biology Jun 2024 Q7: in "18 min, 14 min 30 s", the "min," before a comma is now plain text (minutes; `\min` was never right there). Two papers lost their cards to the laptop sleeping mid-import (the 20-minute timeout fired on waking); re-run alone (`unused-rc7b-redo`), their cards match w1r4 exactly. Counts as w1r4 otherwise.
 - **Subjects v2** (the 65 papers left in `papers/subjects`): no word set as a function anywhere; 5 cards changed, every one a "sin" now prose, among them the three English literature and two Spanish A-level cards on papers that are not fixtures. Paper verdicts as in v1 less the two fixtures.
 
+## Round 5: what the audits did not sample (19 Oct 2026)
+
+Compiling every imported card as a question paper (the worksheet work of 18 Oct) found wrong strict cards that no sampled audit had: on 16, every currency `$` was gone ("Marguerite earns \336 per month"), and 7 kept a page's "Turn over" line. A 43-card audit cannot show that a defect is absent, so the user chose to add checks over every card first, then fix what they found. Runs cardtext1 and cardtext2 compare with topics1. Layout dumps and the audit scripts: `output/fix-log/round5/`.
+
+**Checks** (`scripts/lib/triage-invariants.mjs`; `scripts/card-text-check.mjs`, which `verify.sh` runs on the calibration and triage runs):
+- `lost-currency` (fail): outside maths, a `\` before a number or alone in brackets.
+- `page-furniture` (fail): a line a paper prints on its pages, not in its questions ("N16611A 3 Turn over", "Turn over ►", "TURN OVER FOR QUESTION 22(c)", "Question 19 continued.", a board's copyright line). Photo credits and "figure removed for copyright" are the question's own.
+- `latex-error` (warn): each paper's cards compiled as one question paper, every error given to its question.
+
+Before the fixes: calibration 8 strict and 1 flagged card with a lost currency sign, 3 and 1 with furniture; the holdout 8 and 1, 4 and 10.
+
+**Causes and fixes:**
+- **Currency** (`sanitize.rs`). The layout writes a prose `$` as `\$`. The sanitizer's own `balance_math_delimiters` (not validate.rs's, which reads escapes) counted every `$` and, on a line with an odd count, dropped the last: the currency sign. An escaped `$` before an amount or a bracket is now held out of the delimiter repairs and put back after them. A first form, an escape-aware balancer, changed physics '21 Q25's repaired "$90\$%" through `wrap_orphan_latex`'s count over the card, and was withdrawn.
+- **The structure gate** (`validate.rs`, `card_structure_errors`) then read the words between two currency signs as a sentence set as maths, and maths after one as outside its delimiters: four cards flagged in cardtext1 (CIE GCSE Nov 2016 Q2, CIE IGCSE Nov 2022 Q4, CIE GCSE Jun 2007 Q2, Edexcel IGCSE Jun 2018 Q4). It masks currency signs before pairing dollars now. Its checks are unchanged.
+- **Furniture** (`layout.rs`). The pointer of AQA's "Turn over ►" is "U" in an Arrows1 font: ► from the rendered outline, and the font's only glyph in the corpus (four papers). Read as a letter, it was set as a subscript and the line as maths, `Turn $\mathbf{o}\mathbf{v}\mathbf{e}\mathbf{r}_U$`. A pointer is never a script now. The navigation rule takes "Turn over for Question 22(c)", "Turn over for Section B", and the paper's reference and page number before "Turn over" wherever the page sets them; "Question 19 continued" may end in a full stop.
+- `EXTRACTION_CACHE_VERSION` 11 → 12 (`db.rs`).
+- **The worksheet** (print only, found by cardtext2's LaTeX check). The repair of flattened powers ("x 2" to "x^2") ran inside figure paths: `run-cardtext2` became `run-cardtext^2` and the paper had no figures. A user whose figure path holds such a pair (named "Albert2", say) got the same. A figure is held out of the text's repairs now (`format_markdown_for_latex`).
+
+**Tests**, each red first: `a_currency_sign_keeps_its_dollar` (sanitize), `cie_s1_2019_dollars_reach_the_card`, `aqas_turn_over_pointer_is_furniture` (on AQA Further Jun 2025, a fixture), `navigation_printed_among_the_questions_is_furniture` (layout, four fixtures), `a_currency_sign_is_no_maths_delimiter_to_the_structure_gate` and `a_figures_path_is_not_repaired_as_text` (validate), and three script tests. No paper was promoted: every fix was shown on a fixture.
+
+**Numbers** (run cardtext2):
+- **cargo test:** 517 passed, 4 ignored, with `MERGEMARK_REQUIRE_FIXTURES=1` (518 with the figure-path test, after the chain); script tests 59.
+- **Calibration:** 96/96 OK. Historical 243/244 strict, test papers 69/69, zero attempts and tokens. The fixture cohort holds 866 strict of 1048 (865 before: AQA Spanish Jun 2023 Q9 lost its "Turn over for Section B" and its flag). m3_com's ID mismatch as before.
+- **Calibration cards changed:** 13, each intended. Nine get their currency signs back (CIE GCSE Nov 2016 Q2, Q5; CIE IGCSE Nov 2022 Q1, Q4, Q9; CIE S1 Jun 2019 Q6; Edexcel-A Economics Jun 2021 Q1, Q6; Edexcel IGCSE Jun 2022 Q13), and four lose a furniture line (Edexcel S1 Nov 2003 Q3, OCR A Chemistry Jun 2022 Q22, Edexcel IGCSE Jun 2022 Q19, AQA Spanish Jun 2023 Q9).
+- **Triage unused-cardtext2:** 17 cards changed, each intended. Nine get their currency signs back, in six papers. Edexcel M2 Jan 2003 Q3, Q6 and AQA Further Jun 2023 Q1, Q3–Q7 lose their footer; the footer had stopped Q1's four diagram options from being read as its options A–D, and they are now. Verdicts: PASS 27, REVIEW 5, FLAGGED 38, FAIL 26. WJEC Physics Jun 2017 Unit 5 moves from FLAGGED to FAIL on the new furniture check (its flagged Q2 holds "(1420U50-1A) Turn over." and "© WJEC CBAC Ltd.").
+- **Card text:** no lost currency sign in either run; furniture on no strict card (6 flagged holdout cards, 3 papers, below); LaTeX errors on one strict card (Eduqas CS Jun 2023 Q9, below) and one flagged.
+- **Targeted audit:** all 51 restored currency signs are printed in their source papers. Each furniture line removed is page furniture in the layout dump, and nothing else left those cards. AQA Further Jun 2023 Q1's page prints four diagrams with a tick box each.
+
 ## What is left
 
-On the 96 holdout papers after 1.0 W1 round 4 (run unused-w1r4); round 4 changed none of these findings. No holdout paper's card marks differ from its printed total now (87 match; 9 print no total the triage reads). The papers this table named before for marks over or under their totals, for render errors and for no cards all became fixtures in rounds 2 and 3, so they are no longer counted here.
+On the 96 holdout papers after round 5 (run unused-cardtext2). Round 5 added the furniture row; the others are as after 1.0 W1 round 4 (run unused-w1r4). No holdout paper's card marks differ from its printed total now (87 match; 9 print no total the triage reads). The papers this table named before for marks over or under their totals, for render errors and for no cards all became fixtures in rounds 2 and 3, so they are no longer counted here.
 
 | remaining hard finding | papers | cards | cause |
 |---|---|---|---|
 | unidentified glyph | 24 | 35, all flagged | symbol-font glyphs no fixture established (each is `�`, never a guess): symbols drawn as curves (VectorOutline) and font families of one or two papers each (Advent variants, MathExtn, NewMathExtn, CIDFont) |
+| page furniture in the card | 3 | 6, all flagged | AQA-Old Physics Jun 2010 and Jun 2012 "Turn over �" (the pointer's glyph is not established); WJEC Physics Jun 2017 Unit 5 Q2 "(1420U50-1A) Turn over.", "© WJEC CBAC Ltd." |
 | marks tags exceed the card's marks | 1 | 1, flagged | 06_community_pmt_pack Q9 (48 vs 7). Holdout, not investigated |
 | a question with no card | 2 | | Biology OCR-A Nov 2021 Q14; WJEC Physics Jun 2017 Unit 5 Q1, a practical task with a placeholder card, a quarantined card and 42% of its words in the cards. Not debugged |
 
 Known gaps outside these numbers:
+- Found by round 5, for the next round (holdout, strict): Edexcel Jun 2022 Statistics Q5 sets the bold "a" of "Turn over for a spare diagram" as `$\mathbf{a}$`; AQA Further Jun 2023 Q1's "Tick (✓) one box" loses its tick. On the worksheet, Eduqas CS Jun 2023 Q9's cipher text "Epksvmxlq\Xiwxmrk" is read as a command, and its second half is not printed. Cards imported before round 5 keep their text until the paper is imported again (the cache version is bumped, so a re-import reads it afresh).
+- Exports only (worksheet and flashcard files): the repair of flattened powers also sets a name's digit as a power in text ("NHE3", a protein, as NHE³).
 - Scanned papers are imported but their text needs a person (cluster 5's audit). The macOS (Vision) backend first ran on 10 Oct 2026, on the user's Mac, and passed (`docs/MACOS_TEST.md`). On GitHub's macOS runner, a virtual Mac, Vision's reading of a whole page dropped question numbers standing alone in the margin. The margin is now read again by itself, and the numbers the page's reading lacks are added: only "3." or "(3)" forms, level with a line of the text (1.0 release dry run, `docs/RELEASE_1_0_PLAN.md`). The Linux (Tesseract) backend is untested at run time: Tesseract is not installed on this machine. With no engine, a scan is reported as not transcribed, never sent anywhere.
 - Mark schemes are not imported in 1.0 (cut in W4 step 2).
 - The CIE M2 rotation arrow and its "5 rad s⁻¹" label lie 25pt beside the drawing and are not joined to its crop (the label's text is still on the card).

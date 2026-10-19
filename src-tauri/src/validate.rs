@@ -1886,7 +1886,18 @@ fn escape_outside_math(text: &str) -> String {
 /// Robust full pipeline to convert exam question Markdown into valid, beautifully formatted LaTeX.
 pub fn format_markdown_for_latex(raw_content: &str) -> String {
     let relocated = relocate_misplaced_marks(raw_content);
-    let sanitized = sanitize_for_latex(&relocated);
+    // A figure's path is a file's name: held out of the text's repairs ("x 2"
+    // to "x^2" made ".../cardtext2/" ".../cardtext^2/"), each as a token of
+    // noncharacters, which no text contains.
+    let mut figures: Vec<String> = Vec::new();
+    let held = RE_MARKDOWN_IMG_SAFE.replace_all(&relocated, |c: &regex::Captures| {
+        figures.push(c[0].to_string());
+        format!("\u{FDD3}{}\u{FDD3}", figures.len() - 1)
+    });
+    let mut sanitized = sanitize_for_latex(&held);
+    for (i, figure) in figures.iter().enumerate() {
+        sanitized = sanitized.replace(&format!("\u{FDD3}{i}\u{FDD3}"), figure);
+    }
     let (mut text, tables) = take_markdown_tables(&mark_answer_blanks(&escape_percent(&sanitized.replace("\r\n", "\n"))));
 
     // A part's marks become \partmark{N}: the paper (worksheet.rs) prints
@@ -2326,9 +2337,32 @@ fn math_span_structure_error(span: &str) -> Option<&'static str> {
 
 /// Structural quality gate for a fully assembled card. Returns actionable
 /// error strings; an empty vec means the card is structurally sound.
+/// `text` with each currency sign `\$` as `¤`: no maths delimiter for the
+/// checks that pair dollars. (`\\` before a `$` is a row break, not an escape.)
+fn mask_currency_signs(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('$') => out.push('¤'),
+            Some(n) => {
+                out.push('\\');
+                out.push(n);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
 pub fn card_structure_errors(content: &str, _question_number: u32) -> Vec<String> {
     let mut errors = Vec::new();
-    let trimmed = content.trim();
+    let masked = mask_currency_signs(content.trim());
+    let trimmed = masked.as_str();
     if trimmed.is_empty() {
         return errors;
     }
@@ -3122,6 +3156,24 @@ mod tests {
         assert!(out.contains("- [MCQ:A] 10"), "{out}");
     }
 
+    /// A currency sign (`\$`) is no maths delimiter to the structure gate.
+    /// Once cards kept theirs, the gate read the words between two of them
+    /// as a sentence set as maths (CIE GCSE Nov 2016 Q2: "The hire cost is
+    /// \$8.50 … and then \$7.75 …") and real maths after one as outside its
+    /// delimiters (Edexcel IGCSE Jun 2018 Q4), and flagged both cards.
+    #[test]
+    fn a_currency_sign_is_no_maths_delimiter_to_the_structure_gate() {
+        let hire = "Javier hires a four-seater bike.\nThe hire cost is \\$8.50 for the first hour and then \\$7.75 for each extra hour.\n\n**[2 marks]**";
+        assert_eq!(card_structure_errors(hire, 2), Vec::<String>::new());
+        let share = "Anna and Lionel share \\$675 in the ratio 4 : 5\nLionel gives $\\frac{3}{5}$ of his share of the money to his mother.\nHow much money does Lionel give to his mother?\n\n**[3 marks]**";
+        assert_eq!(card_structure_errors(share, 4), Vec::<String>::new());
+        // The gate still finds a sentence set as maths, and maths outside its delimiters
+        assert!(!card_structure_errors("$the charge stored on a capacitor of this area$ is given.", 1).is_empty());
+        assert!(!card_structure_errors("Lionel gives \\frac{3}{5} of it to \\$5 of his.", 1).is_empty());
+        // and a row break before a display's close is no currency sign
+        assert_eq!(mask_currency_signs("$$a \\\\$$ costs \\$5"), "$$a \\\\$$ costs ¤5");
+    }
+
     #[test]
     fn delimiter_balancer_strips_nested_dollars_and_closes_display() {
         let out = balance_math_delimiters("$$\\int $x$ dx");
@@ -3479,6 +3531,17 @@ mod tests {
         // A brace a set closes in text, after its maths, prints as one
         let closing = format_markdown_for_latex("$S = \\{0, 1, 2, 3, 4$, 5}");
         assert!(closing.contains("$, 5\\}"), "{closing}");
+    }
+
+    /// A figure's path is a file's name, not text to repair: the repair of
+    /// flattened powers made ".../run-cardtext2/..." ".../run-cardtext^2/...",
+    /// and the paper printed no figures. (A user named "Albert2" would see the same.)
+    #[test]
+    fn a_figures_path_is_not_repaired_as_text() {
+        let path = "C:/Users/Albert2/AppData/run-cardtext2/diagrams/x3-q1.png";
+        let print = format_markdown_for_latex(&format!("![Diagram]({path})\n\nFind x 2 here. **[2 marks]**"));
+        assert!(print.contains(&format!("{{{path}}}")), "{print}");
+        assert!(print.contains("Find x\\ensuremath{^{2}} here."), "the text is still repaired: {print}");
     }
 
     /// A temperature in a sentence ("at 50°C and 60◦C") prints its degree

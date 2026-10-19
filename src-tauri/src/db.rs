@@ -356,7 +356,9 @@ async fn repair_old_library(pool: &SqlitePool) -> Result<(), sqlx::Error> {
 /// two drawings): a cached v9 card can hold one of those defects.
 /// v11: 1.0 topics: a cached v10 card's topics are the old keyword matcher's,
 /// and it has no suggestions; the topic model gives them on a fresh import.
-pub const EXTRACTION_CACHE_VERSION: u32 = 11;
+/// v12: a cached v11 card can have lost its currency signs ("\336" for
+/// "$336") or kept a page's "Turn over" line.
+pub const EXTRACTION_CACHE_VERSION: u32 = 12;
 
 /// Compute a deterministic cache key from file content + parameters.
 /// Uses a fast FNV-1a hash of the file bytes (not cryptographic, just

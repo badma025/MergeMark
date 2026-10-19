@@ -838,8 +838,17 @@ fn stem_label_re() -> &'static regex::Regex {
 
 // ── Orchestrator ───────────────────────────────────────────────────────────
 
+/// Stands for a currency sign while the delimiter repairs run (a Unicode
+/// noncharacter, which no source text contains).
+const CURRENCY: char = '\u{FDD2}';
+/// A currency sign the layout escaped: `\$` before an amount ("\$336",
+/// "\$ 675") or a bracket ("dollars (\$)"). The delimiter repairs count every
+/// `$`, and dropped these as unpaired.
+static CURRENCY_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\\\$( ?\d|\))").unwrap());
+
 pub fn sanitize_question_content(content: &str, question_number: u32) -> String {
     let t = content.replace("\r\n", "\n");
+    let t = CURRENCY_RE.replace_all(&t, |c: &regex::Captures| format!("{CURRENCY}{}", &c[1])).into_owned();
     let t = strip_question_heading(&t, question_number);
     let t = strip_ocr_boilerplate(&t);
     let t = normalize_unicode_math(&t);
@@ -853,7 +862,7 @@ pub fn sanitize_question_content(content: &str, question_number: u32) -> String 
     let t = crate::marker_client::ensure_diagrams_above_mcq(&t);
     let t = repair_flattened_layout_artifacts(&t);
     let t = unwrap_math_wrapped_table_rows(&t);
-    collapse_blank_lines(t.trim()).to_string()
+    collapse_blank_lines(t.trim()).replace(CURRENCY, "\\$")
 }
 
 /// A Markdown table delimiter row accidentally wrapped in `$ … $`.
@@ -896,6 +905,22 @@ fn collapse_blank_lines(t: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// A currency sign keeps its `$`: the layout writes it `\$`, and the
+    /// sanitizer kept only the `\`, so 16 strict cards printed "\336" for
+    /// "$336" (CIE GCSE and S1, Edexcel IGCSE, Edexcel Economics).
+    #[test]
+    fn a_currency_sign_keeps_its_dollar() {
+        for (raw, kept) in [
+            (r"Marguerite earns \$336 per month.", r"earns \$336 per"),
+            (r"between pounds (£) and dollars (\$).", r"dollars (\$)."),
+            (r"Dilip buys a painting for \$ 675", r"for \$ 675"),
+            (r"It costs \$3 and $x = 2$ here.", r"costs \$3 and $x = 2$ here."),
+        ] {
+            let out = super::sanitize_question_content(raw, 2);
+            assert!(out.contains(kept), "{raw} -> {out}");
+        }
+    }
+
     /// An escaped dollar sign opens no maths: a unit after it is repaired,
     /// and one inside maths after it is not wrapped again.
     #[test]
