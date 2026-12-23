@@ -2,9 +2,13 @@
 
 ## Current work
 
-**Start with [docs/TOPICS_1_0_PLAN.md](docs/TOPICS_1_0_PLAN.md)** (decided 18 Oct 2026): topic
-classification with a local embedding model, for every subject, is the work that now stands
-between MergeMark and v1.0.0. It extends the release plan below and says where things stand.
+**Start with [docs/CARD_FORMAT_1_0_PLAN.md](docs/CARD_FORMAT_1_0_PLAN.md)** (decided 23 Dec 2026): the
+23 faults a blind audit found in how cards are set all block v1.0.0. The task is
+[docs/CARD_FORMAT_FIX_PROMPT.md](docs/CARD_FORMAT_FIX_PROMPT.md); the plan records its status, on the
+branch `card-format-1.0`. The two plans below are done apart from their release steps.
+
+[docs/TOPICS_1_0_PLAN.md](docs/TOPICS_1_0_PLAN.md) (decided 18 Oct 2026): topic classification with a
+local embedding model, for every subject. It extends the release plan below.
 
 The release plan is [docs/RELEASE_1_0_PLAN.md](docs/RELEASE_1_0_PLAN.md) — MergeMark 1.0,
 approved 5 October 2026. Read it before starting work on the import engine, the
