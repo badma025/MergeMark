@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Checks the text of every card in an import run, calibration or triage: what
 // the card holds that its question does not (scripts/lib/triage-invariants.mjs
-// cardTextFindings), and, with --latex, the LaTeX errors its paper's question
-// paper compiles with (each card's text set as the worksheet sets it).
+// cardTextFindings), what the app's display code does to it (displayFindings),
+// and, with --latex, the LaTeX errors its paper's question paper compiles with
+// (each card's text set as the worksheet sets it).
 //
 //   node scripts/card-text-check.mjs <run dir> [--latex]
 //
@@ -15,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { promisify } from "node:util";
 
-import { cardTextFindings } from "./lib/triage-invariants.mjs";
+import { cardTextFindings, displayFindings } from "./lib/triage-invariants.mjs";
 
 const run = process.argv[2];
 const latex = process.argv.includes("--latex");
@@ -47,7 +48,7 @@ for (const file of cardFiles) {
   const paper = path.basename(file).replace(/_cards\.json$/, "");
   papers.push({ paper, file, cards });
   for (const c of cards) {
-    for (const f of cardTextFindings(c.content)) findings.push({ paper, question: c.question_number, strict: !c.needs_review, ...f });
+    for (const f of [...cardTextFindings(c.content), ...displayFindings(c.content)]) findings.push({ paper, question: c.question_number, strict: !c.needs_review, ...f });
   }
 }
 

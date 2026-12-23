@@ -54,3 +54,58 @@ test('keeps flattened radical and variable rows as printed', () => {
   assert.ok(!out.includes('\\frac'), out);
   assert.ok(out.includes('\\sqrt[3]{2}') && out.includes('\\sqrt[3]{16}'), out);
 });
+
+const optionsOf = (text) => [...text.matchAll(/^- \[MCQ:([A-Z])\] ?(.*)$/gm)].map((m) => `${m[1]} ${m[2]}`);
+
+test('a list longer than E keeps every option apart', () => {
+  // Edexcel GCSE French 2023 Q6
+  const raw = 'Put a cross next to the three correct statements.\nA Dominica was hit first.\nB Schools stayed open.\nC The winds were light.\nD Nobody was hurt.\nE There was a power cut on one island.\nF Buildings were destroyed on all three islands.\nG There were floods in Guadeloupe.\nAnswer the following questions in English.\n\n(ii) What was cut?\n\n**[1 mark]**';
+  const out = normalizeMCQOptions(raw);
+  assert.deepEqual(optionsOf(out).map((o) => o[0]), [...'ABCDEFG']);
+  assert.ok(out.includes('- [MCQ:G] There were floods in Guadeloupe.\n\nAnswer the following questions in English.'), out);
+});
+
+test('every part of a question keeps its own option list', () => {
+  // Edexcel GCSE Business 2023 P2 Q2: the text after a list is the next part's
+  const raw = '(a) Which two are documents?\n\n**[2 marks]**\nSelect two answers.\nA Application form\nB Curriculum vitae (CV)\nC Job autonomy\nD Letter of application\nE Person specification\n\n(b) Which two are services?\n\n**[2 marks]**\nA Accountancy\nB Biscuits\nC Furniture\nD Hairdressing\nE Shoes\nTable 1 contains financial information about a business.\n\n| | £ |\n| --- | --- |\n| Sales | 9 |\n\n(c) Calculate.\n\n![Diagram](c.png)';
+  const out = normalizeMCQOptions(raw);
+  assert.deepEqual(optionsOf(out).map((o) => o[0]), [...'ABCDEABCDE']);
+  assert.ok(out.includes('- [MCQ:E] Shoes\n\nTable 1 contains'), out);
+  assert.ok(out.startsWith('(a) Which two'), out);
+  assert.ok(out.trimEnd().endsWith('(c) Calculate.\n\n![Diagram](c.png)'), out);
+  assert.equal(normalizeMCQOptions(out), out);
+});
+
+test('letters that label rows are not options', () => {
+  // CIE A-level Computer Science Nov 2020 P4 Q1 (a GANTT chart), MEI Further Jun 2019 Q3 (distances), AQA GCSE Biology Jun 2022 Q2 (a match-up)
+  for (const raw of [
+    'Complete the GANTT chart.\nA\nB\nC\nD\nE\nF\nWeek\n1 2 3 4 5\nnumber\n\n**[5 marks]**',
+    'The table shows the distances.\nA B: 5; C: 8; D: 16\nB A: 5; C: 2\nC A: 8; B: 2; D: 8\nD A: 16; C: 8\nFig. 3',
+    'Part of nerve pathway Name of part\nA\nReceptor\nB\nC\nSpinal cord\n\n(c) Next.',
+    'Which is a cause?\nIncreased energy use leads to\nA\nfossil fuel extraction.\nIncreasing wealth leads to\nB\nretail facilities.\nPopulation growth leads to\nC\nfarming.\n\n(b) Next.',
+  ]) {
+    assert.equal(normalizeMCQOptions(raw), raw);
+  }
+});
+
+test('a mark, an answer label or a part after the options is not in the last one', () => {
+  const out = normalizeMCQOptions('Which is it?\n- [MCQ:A] one\n- [MCQ:B] two\n- [MCQ:C] three\n- [MCQ:D] four\n**[1 mark]**\n(ii) Name it.');
+  assert.ok(out.includes('- [MCQ:D] four\n\n**[1 mark]**\n(ii) Name it.'), out);
+  // A number of marks an option speaks of is the option's own
+  assert.deepEqual(optionsOf(normalizeMCQOptions('Q\nA 10 marks\nB 20 marks\nC 30 marks')), ['A 10 marks', 'B 20 marks', 'C 30 marks']);
+});
+
+test('letters printed under their pictures name the picture above them', () => {
+  // AQA A-level Physics Jun 2023 Q18
+  const raw = `Which diagram?\n\n**[1 mark]**\n\n${[...'ABCD'].map((l, i) => `![Diagram](${i + 1}.png)\n\n${l}`).join('\n\n')}`;
+  const out = normalizeMCQOptions(raw);
+  assert.deepEqual(optionsOf(out), ['A ![Diagram](1.png)', 'B ![Diagram](2.png)', 'C ![Diagram](3.png)', 'D ![Diagram](4.png)']);
+  assert.equal((out.match(/!\[/g) ?? []).length, 4, out);
+  const below = `Which diagram?\n\n${[...'ABCD'].map((l, i) => `${l}\n\n![Diagram](${i + 1}.png)`).join('\n\n')}`;
+  assert.deepEqual(optionsOf(normalizeMCQOptions(below)), ['A ![Diagram](1.png)', 'B ![Diagram](2.png)', 'C ![Diagram](3.png)', 'D ![Diagram](4.png)']);
+});
+
+test('options printed on one line are options, a sentence about points is not', () => {
+  assert.deepEqual(optionsOf(normalizeMCQOptions('¿Quién?\nA Lucía B Hugo C Elena D Alejandro')), ['A Lucía', 'B Hugo', 'C Elena', 'D Alejandro']);
+  for (const raw of ['A line through B and C meets the circle at D again.', 'A curve passes through B , C and D as shown']) assert.equal(normalizeMCQOptions(raw), raw);
+});

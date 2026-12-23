@@ -101,11 +101,14 @@ export function fixTabMangledLatex(text: string): string {
 export function normalizeMarkdownTables(text: string): string {
   if (!text || !text.includes('|')) return text;
 
-  // Un-wrap any table rows or delimiter lines accidentally wrapped in math delimiters ($| ... |$)
-  let cleaned = text
+  // Un-wrap any table rows or delimiter lines accidentally wrapped in math delimiters ($| ... |$).
+  // A row has another beside it; "$|z - 3| = 4|z + 1|$" on its own is an equation.
+  const wrapped = text
     .replace(/^[ \t]*\$(\|(?:\s*:?-+:?\s*\|)+)\$?[ \t]*$/gm, '$1')
     .replace(/^[ \t]*\$?(\|(?:\s*:?-+:?\s*\|)+)\$[ \t]*$/gm, '$1')
-    .replace(/^[ \t]*\$(\|.*\|)\$[ \t]*$/gm, '$1');
+    .split('\n');
+  const besideRow = (i: number) => /^\s*\$?\|.*\|/.test(wrapped[i - 1] ?? '') || /^\s*\$?\|.*\|/.test(wrapped[i + 1] ?? '');
+  const cleaned = wrapped.map((l, i) => (besideRow(i) ? l.replace(/^[ \t]*\$(\|.*\|)\$[ \t]*$/, '$1') : l)).join('\n');
 
   const rawLines = cleaned.split('\n');
   const lines: string[] = [];
@@ -161,6 +164,11 @@ export function normalizeMarkdownTables(text: string): string {
 
   const flushTable = (tbl: string[]) => {
     if (tbl.length === 0) return;
+    // One line between bars is no table: "|z - 3| = 4|z + 1|"
+    if (tbl.length === 1) {
+      result.push(tbl[0]);
+      return;
+    }
 
     // Filter out duplicate or redundant delimiter rows
     const cleanedRows: string[] = [];
@@ -283,11 +291,17 @@ export function stripOrphanedDollars(text: string): string {
   // 1. Triple or more dollars -> $$
   s = s.replace(/\${3,}/g, '$$$$');
 
-  // 2. Strip trailing $ immediately following mark allocations: [4 marks]$ or (3 marks)$
-  s = s.replace(/((?:\[|\()\s*(?:Total:?\s*)?\d+\s*marks?\s*(?:\]|\)))\$/gi, '$1');
-
-  // 3. Strip trailing $ right after punctuation at end of line: "value of $x$.$" -> "value of $x$."
-  s = s.replace(/([.?!,;:])\$(?=\s|$)/g, '$1');
+  // On a line whose dollars do not pair (in one that does, "$x = 3.$ Find" keeps its closing $):
+  s = s
+    .split('\n')
+    .map((line) => {
+      if ((line.match(/(?<!\\)\$/g) ?? []).length % 2 === 0) return line;
+      // 2. Strip trailing $ immediately following mark allocations: [4 marks]$ or (3 marks)$
+      const marked = line.replace(/((?:\[|\()\s*(?:Total:?\s*)?\d+\s*marks?\s*(?:\]|\)))\$/gi, '$1');
+      // 3. Strip trailing $ right after punctuation: "value of $x$.$" -> "value of $x$."
+      return marked === line ? line.replace(/([.?!,;:])\$(?=\s|$)/g, '$1') : marked;
+    })
+    .join('\n');
 
   // 4. Strip stray double-dollar with an extra single dollar: "$$ $" or "$ $$"
   //    on ONE line. Across a line break these are two spans (an inline
@@ -359,12 +373,11 @@ export function healMatrixEnvironments(text: string): string {
     }
   );
 
-  // 2. Single $ containing matrix environments -> elevate to $$ ... $$
+  // 2. A line that is one $...$ holding a matrix -> elevate to $$ ... $$. One in a
+  //    sentence ("has position vector $...$ relative to O") stays in its line.
   s = s.replace(
-    /(?:^|[\n \t])\$(?!\$)([^\n\$]*?\\begin\{(?:pmatrix|bmatrix|vmatrix|Vmatrix|matrix|cases|aligned)\}[\s\S]*?\\end\{(?:pmatrix|bmatrix|vmatrix|Vmatrix|matrix|cases|aligned)\}[^\n\$]*?)\$(?!\$)/g,
-    (_match, content) => {
-      return `\n\n$$${content.trim()}$$\n\n`;
-    }
+    /^[ \t]*\$([^$\n]*\\begin\{(?:pmatrix|bmatrix|vmatrix|Vmatrix|matrix|cases|aligned)\}[^$]*\\end\{(?:pmatrix|bmatrix|vmatrix|Vmatrix|matrix|cases|aligned)\}[^$\n]*)\$([.,;]?)[ \t]*$/gm,
+    (_match, content, stop) => `\n\n$$${content.trim()}${stop}$$\n\n`
   );
 
   // 3. Isolated bare \begin{matrix} ... \end{matrix} without any $ on its own lines
@@ -831,48 +844,51 @@ export function ensureDisplayMathLineBreaks(text: string): string {
   return out.join('\n');
 }
 
+const isTableRow = (line: string) => /^\s*\|.*\|\s*$/.test(line);
+
 /**
- * Heals fractured math expressions and exponents split across dollar delimiters or OCR:
+ * Joins an index or a unit that stands outside the maths it belongs to:
  * e.g. "$4.0 \times 10$−6 \text{kg}" -> "$4.0 \times 10^{-6}\ \text{kg}$"
- * e.g. "$10$−6" -> "$10^{-6}$"
- * e.g. "−$7.1\times10^{7}" -> "$-7.1\times10^{7}$"
- * e.g. "$7.1\times10^{7}\text{C} \text{kg}$−1" -> "$7.1\times10^{7}\text{ C kg}^{-1}$"
- * e.g. "$4.0 \times 10^{-6}$ \text{kg}" -> "$4.0 \times 10^{-6}\ \text{kg}$"
+ * e.g. "−$7.1\times10^{7}$" -> "$-7.1\times10^{7}$"
+ * e.g. "$7.1\times10^{7}\text{C} \text{kg}$−1" -> "$7.1\times10^{7}\text{C} \text{kg}^{-1}$"
+ *
+ * It reads the line's maths spans as they are paired, cell by cell in a table:
+ * taking a closing `$` for an opening one turned the row "| $-2$ | $-1$ |"
+ * into "| ^{-2}$$ | ^{-1}$$ |". A line whose dollars do not pair is left for
+ * the delimiter repairs.
  */
+function healFracturedLine(line: string): string {
+  if (!line.includes('$') || line.includes('$$')) return line;
+  if (isTableRow(line)) return line.split(/(?<!\\)\|/).map(healFracturedLine).join('|');
+  const parts = line.split(/(?<!\\)\$/);
+  if (parts.length % 2 === 0) return line;
+  for (let i = 1; i < parts.length; i += 2) {
+    // A minus touching an opening $. (A dash set apart by a space is prose
+    // punctuation; an opening $ is followed by its maths.)
+    const minus = /(^|[\s(])[−–-]$/.exec(parts[i - 1]);
+    if (minus && /^\S/.test(parts[i])) {
+      parts[i - 1] = parts[i - 1].slice(0, -1);
+      parts[i] = `-${parts[i]}`;
+    }
+    // Only a power of ten or a unit takes a bare index: "$x$ -5" is a subtraction
+    const index = /^([−–-]|\^)(\d+)(?![\d.])/.exec(parts[i + 1]);
+    if (index && /(?:(?<![\d.])10|\\(?:text|mathrm)\{[^{}]*\})$/.test(parts[i])) {
+      parts[i] += `^{${index[1] === '^' ? '' : '-'}${index[2]}}`;
+      parts[i + 1] = parts[i + 1].slice(index[0].length);
+    }
+    for (let unit; (unit = /^[ \t]*(\\text\{[^{}]+\})/.exec(parts[i + 1])); ) {
+      parts[i] += `\\ ${unit[1]}`;
+      parts[i + 1] = parts[i + 1].slice(unit[0].length);
+    }
+  }
+  return parts.join('$');
+}
+
 export function healFracturedMath(text: string): string {
   if (!text) return '';
-  let s = text;
+  let s = text.split('\n').map(healFracturedLine).join('\n');
 
-  // 1. Minus sign touching an opening $: −$7.1 \times 10^7$ -> $-7.1 \times 10^7$.
-  //    (A dash set apart by a space is prose punctuation and stays; an
-  //    opening $ is followed by its maths, a closing one by a space.)
-  s = s.replace(/(^|[\s(])[−–\-]\$([^\s\$][^\$\n]*)\$/g, '$1$$-$2$$');
-
-  // 2. Exponent and unit outside closing $: `$4.0 \times 10$−6 \text{kg}` or `$4.0 \times 10$-6 kg`
-  s = s.replace(
-    /\$([^\$\n]+?)\$[ \t]*[−–\-^](\d+)[ \t]*(\\text\{[^\}]+\}|[a-zA-Z]+)(?=[ \t.,;:\n]|$)/g,
-    '$$$1^{-\$2}\\ \$3$$'
-  );
-
-  // 3. Simple power outside closing $: `$10$−6` or `$10$-6` or `$10$^6`
-  s = s.replace(
-    /\$([^\$\n]+?)\$[ \t]*[−–\-^](\d+)(?=[ \t.,;:\n]|$)/g,
-    '$$$1^{-\$2}$$'
-  );
-
-  // 4. `\text{...}` directly following closing $: `$4.0 \times 10^{-6}$ \text{kg}` -> `$4.0 \times 10^{-6}\ \text{kg}$`
-  s = s.replace(
-    /\$([^\$\n]+?)\$[ \t]*(\\text\{[^\}]+\})/g,
-    '$$$1\\ \$2$$'
-  );
-
-  // 5. Trailing exponent outside closing $: `$7.1\times10^{7}\text{C} \text{kg}$−1` -> `$7.1\times10^{7}\text{C} \text{kg}^{-1}$`
-  s = s.replace(
-    /\$([^\$\n]+?)\$[ \t]*[−–\-^](\d+)/g,
-    '$$$1^{-\$2}$$'
-  );
-
-  // 6. Strip multi-line AQA margin warnings, watermark PMT and stray box tokens
+  // Strip multi-line AQA margin warnings, watermark PMT and stray box tokens
   s = s.replace(/(?:^|\r?\n)[ \t]*(?:Do not write[ \t]*\r?\n+[ \t]*outside the[ \t]*\r?\n+[ \t]*box|outside the[ \t]*\r?\n+[ \t]*box|Do not write outside the box|\bdo not write in this area\b|\bdo not write on this page\b)[ \t]*(?=\r?\n|$)/gi, '');
   s = s.replace(/(?:^|\r?\n)[ \t]*box[ \t]*(?=\r?\n+[ \t]*(?:0\s*)?\d)/gmi, '');
   s = s.replace(/^[ \t]*(?:box[ \t]+(?:0\s*)?\d+(?:[ \t]*\d+)?(?:[ \t]*\.[ \t]*\d+)?|\([a-z]\)[ \t]*box[ \t]*|box[ \t]+)/gmi, '');

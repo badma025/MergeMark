@@ -123,7 +123,7 @@ function extractMcqInfo(children: React.ReactNode): { mcqKey: string | null; cle
   if (typeof children === 'string') {
     const trimmed = children.trim();
     if (!trimmed) return { mcqKey: null, cleanContent: children };
-    const match = children.match(/^\s*\[MCQ:([A-E])\]\s*([\s\S]*)$/i);
+    const match = children.match(/^\s*\[MCQ:([A-Z])\]\s*([\s\S]*)$/i);
     if (match) {
       return { mcqKey: match[1].toUpperCase(), cleanContent: match[2] };
     }
@@ -312,6 +312,8 @@ export const ExamMarkdownRenderer = memo(function ExamMarkdownRenderer({
         className={cn(
           "prose prose-sm dark:prose-invert max-w-none",
           "prose-p:my-1.5 prose-headings:font-bold prose-headings:tracking-tight",
+          // The typography plugin prints backticks around inline code
+          "prose-code:before:content-none prose-code:after:content-none",
           "break-words [overflow-wrap:anywhere] min-w-0",
           className
         )}
@@ -378,7 +380,7 @@ export const ExamMarkdownRenderer = memo(function ExamMarkdownRenderer({
             ),
             th: ({ node, ...thProps }) => (
               <th
-                className="p-2.5 px-3.5 font-semibold text-xs text-foreground/90 uppercase tracking-wider border-r border-border/40 last:border-r-0 text-left align-middle"
+                className="p-2.5 px-3.5 font-semibold text-xs text-foreground/90 border-r border-border/40 last:border-r-0 text-left align-middle"
                 {...thProps}
               />
             ),

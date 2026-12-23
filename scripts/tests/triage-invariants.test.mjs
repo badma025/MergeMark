@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { cardTextFindings, checkPaper } from "../lib/triage-invariants.mjs";
+import { cardTextFindings, checkPaper, displayFindings } from "../lib/triage-invariants.mjs";
 
 const codes = (content) => cardTextFindings(content).map((f) => f.code);
 
@@ -24,6 +24,30 @@ test("page furniture left in a card is found", () => {
   for (const line of ["Turn over for $\\mathbf{a}$ spare diagram if you need to redraw your Venn diagram.", "She turns over the top card.", "(Source: © Peter Voronov/Shutterstock)", "Do not write about active sites in your answer.", "till his brains turn o’ th’ toe like a parish-top."]) {
     assert.deepEqual(codes(`Find x.\n${line}`), [], line);
   }
+});
+
+test("the app shows what a card's text says", () => {
+  // Citizenship Q36, French 3H Q6, CIE CS Q4, OCR B Biology Q3, Eduqas maths Q10
+  for (const text of [
+    "Which four countries are members of the Commonwealth?\nA Australia\nB China\nC France\nD Germany\nE India\nF Jamaica\n\n**[4 marks]**",
+    "(a) Which is a gas?\n- [MCQ:A] iron\n- [MCQ:B] neon\n- [MCQ:C] gold\n- [MCQ:D] lead\nYour answer\n**[1 mark]**",
+    "The ........................ system is run on the firmware.\n**[1 mark]**",
+    "Mean $=$........................ lumps\n**[1 mark]**",
+    "| $x$ | $-2$ | $-1$ | 0 |\n|---|---|---|---|\n| $y$ |  |  | 900 000 |",
+    "Use `print` to show the `total`.",
+  ]) {
+    assert.deepEqual(displayFindings(text), [], text);
+  }
+  // What the display code did before each of these was found
+  const shows = (text, shown) => displayFindings(text, shown).map((f) => f.code);
+  const list = "Which is it?\nA one\nB two\nC three\nD four\nE five\nF six";
+  assert.deepEqual(shows(list, "Which is it?\n\n- [MCQ:A] one\n- [MCQ:B] two\n- [MCQ:C] three\n- [MCQ:D] four\n- [MCQ:E] five\nF six"), ["option-box"]);
+  assert.deepEqual(shows("Which?\n- [MCQ:D] lead\nYour answer", "Which?\n\n- [MCQ:D] lead\nYour answer"), ["option-box"]);
+  assert.deepEqual(shows("Which?\n- [MCQ:D] lead\n**[1 mark]**", "Which?\n\n- [MCQ:D] lead **[1 mark]**"), ["option-box"]);
+  assert.deepEqual(shows("(a) Which?\n(b) Why?", "Which?\n(b) Why?"), ["part-label-dropped"]);
+  assert.deepEqual(shows("The .............. system is run", "The system is run"), ["gap-hidden"]);
+  assert.deepEqual(shows("6 $\\text{dm}^{3}$", "6 \\text{dm}$^{3}$"), ["latex-shown"]);
+  assert.deepEqual(shows("| a | $-2$ | $-1$ |", "| a | ^{-2}$$ | $-1$ |"), ["table-row-changed"]);
 });
 
 test("checkPaper reports what is left in a card's text", () => {

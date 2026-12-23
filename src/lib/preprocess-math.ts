@@ -11,8 +11,8 @@
  * 6. Detects and normalizes sequential MCQ options (A, B, C, D)
  */
 
-import { MATH_ENVS, healLatexDelimiters, fixSpacedCommands, stripPlaceholderTokens, stripEmptyDisplayMath, fixTabMangledLatex, protectCode } from './preprocess-exam-markdown';
-import { normalizeMCQOptions } from './preprocess-mcq';
+import { MATH_ENVS, healLatexDelimiters, fixSpacedCommands, stripPlaceholderTokens, stripEmptyDisplayMath, fixTabMangledLatex, protectCode } from './preprocess-exam-markdown.ts';
+import { normalizeMCQOptions } from './preprocess-mcq.ts';
 
 /**
  * State machine to track if we're inside a math environment
@@ -275,8 +275,10 @@ function wrapOrphanedMath(text: string): string {
     const isMathEnvMarker = trimmed.startsWith('\\begin{') || trimmed.startsWith('\\end{');
     const isDelimiterOnly = trimmed === '$$' || trimmed === '$';
     const isEmpty = trimmed === '';
+    // "the speed of P when x = 2," is a sentence
+    const isProse = (trimmed.replace(/\\[a-zA-Z]+/g, ' ').match(/[A-Za-z]{3,}/g) ?? []).length >= 2;
 
-    if ((isStandalone || isLikelyEquation) && hasNoDelimiters && hasMathSyntax && !isMathEnvMarker && !isDelimiterOnly && !isEmpty) {
+    if ((isStandalone || isLikelyEquation) && hasNoDelimiters && hasMathSyntax && !isMathEnvMarker && !isDelimiterOnly && !isEmpty && !isProse) {
       result.push('$$');
       result.push(line);
       result.push('$$');
@@ -290,18 +292,18 @@ function wrapOrphanedMath(text: string): string {
 
 /**
  * Normalizes unicode math debris that survives legacy imports (trap class T4):
- * - U+2212 MINUS SIGN / en dash -> ASCII hyphen-minus
+ * - U+2212 MINUS SIGN / en dash in maths -> ASCII hyphen-minus
  * - "\text{kg} \text{m}-3"      -> "\text{kg} \text{m}^{-3}"
- * - "x × 10-15" / "10-15 m"     -> "x \times 10^{-15}" / "$10^{-15}$ m"
+ * - "x × 10-15"                 -> "x \times 10^{-15}"
+ * "10-15" alone is a range as often as a power ("lines 10-14"), so it stays.
  * Runs before any structural pass so later $-balancing sees clean input.
  */
 export function normalizeUnicodeMath(text: string): string {
   if (!text) return text;
-  let s = text.replace(/\u2212/g, '-').replace(/\u2013/g, '-');
-  s = s.replace(/\\text\{([A-Za-z]+)\}[ ]?-(\d)/g, '\\text{$1}^{-$2}');
-  s = s.replace(/(?:×|\\times)[ \t]*10-(\d+)/g, (_m, d: string) => `\\times 10^{-${d}}`);
-  // Bare "10-15" outside math: preceding char consumed & re-emitted (no lookbehind in JS).
-  s = s.replace(/(^|[^$\w^{])10-(\d+)(?![\w}])/g, (_m, pre: string, d: string) => `${pre}$10^{-${d}}$`);
+  let s = text.replace(/\$\$[\s\S]*?\$\$|(?<!\\)\$[^$\n]+?(?<!\\)\$/g, (maths) => maths.replace(/[\u2212\u2013]/g, '-'));
+  // (A unit's index, not a name's number: "americium-241")
+  s = s.replace(/\\text\{(m|s|g|kg|mol|K|J|N|W|V|A|C|T|F|Pa|Hz|Wb|eV|[cdkmnμ]m|h)\}[ ]?-(\d)(?!\d)/g, '\\text{$1}^{-$2}');
+  s = s.replace(/(?:×|\\times)[ \t]*10[-−–](\d+)/g, (_m, d: string) => `\\times 10^{-${d}}`);
   return s;
 }
 

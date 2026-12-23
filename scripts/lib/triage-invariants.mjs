@@ -15,6 +15,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { displayMarkdown } from "../../src/lib/display-markdown.ts";
+
 export function pdfPages(pdfPath) {
   try {
     const raw = execFileSync("pdftotext", ["-layout", pdfPath, "-"], {
@@ -179,6 +181,65 @@ export function cardTextFindings(content) {
   return findings;
 }
 
+// Text with the parts the app may leave off or set differently taken out: gaps,
+// answer labels, mark tags, option markup, pictures, maths delimiters, spaces.
+const bareWords = (text) =>
+  text
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/^\s*- \[MCQ:([A-Z])\]/gm, "$1")
+    .replace(/^(?:\*\*)?Your answer:?(?:\*\*)?$/gm, "")
+    .replace(/\*{0,2}\[\d+\s*marks?\]\*{0,2}/g, "")
+    .replace(/\\[lc]?dots|\\_|(?:[.…_]\s*){2,}/g, "")
+    .replace(/[−–]/g, "-")
+    .replace(/[\s$]|\\\\|\\ /g, "");
+
+const GAP_RUN = /(?:[._…]\s*){6,}/;
+
+/// What the app's display code does to a card's stored text that it should not
+/// do: words of the question in the wrong option or gone, a gap to fill in
+/// hidden, a part label dropped, LaTeX left outside maths.
+export function displayFindings(content, shown = displayMarkdown(String(content ?? ""))) {
+  const findings = [];
+  const add = (code, detail) => findings.push({ severity: "fail", code, detail });
+  const text = String(content ?? "");
+  const lines = shown.split("\n");
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const option = /^\s*- \[MCQ:([A-Z])\]\s*(.*)$/.exec(lines[i]);
+    if (!option) continue;
+    let body = option[2];
+    for (let j = i + 1; j < lines.length && lines[j].trim() && !/^\s*- /.test(lines[j]); j += 1) body += `\n${lines[j]}`;
+    const next = String.fromCharCode(option[1].charCodeAt(0) + 1);
+    if (/Your answer/.test(body)) add("option-box", `"Your answer" inside option ${option[1]}`);
+    else if (/\[\d+\s*marks?\]/.test(body)) add("option-box", `a mark tag inside option ${option[1]}`);
+    else if (new RegExp(`\\n${next}[ .)]+\\S`).test(body) && !new RegExp(`^\\s*- \\[MCQ:${next}\\]`, "m").test(shown)) add("option-box", `option ${next} inside option ${option[1]}`);
+  }
+
+  const labels = (s) => (s.match(/^\**\((?:[a-z]|[ivx]+)\)/gm) ?? []).length;
+  if (labels(shown) < labels(text)) add("part-label-dropped", `${labels(text) - labels(shown)} part label(s) of the card are not shown`);
+
+  // A gap with words on both sides, or before its full stop, is part of the question
+  for (const line of text.split("\n")) {
+    if (/!\[|`/.test(line) || !/[A-Za-z]{2,}\W*(?:[._…]\s*){6,}\W*(?:[A-Za-z]{2,}|\.$)/.test(line)) continue;
+    const words = bareWords(line);
+    // (Blanks for amounts, "...... cm, ...... cm", are answer space)
+    if (!/[A-Za-z]{4,}/.test(words)) continue;
+    if (!lines.some((l) => bareWords(l).includes(words) && (GAP_RUN.test(l) || /\\ldots/.test(l)))) {
+      add("gap-hidden", `a gap to fill in is not shown: "${line.trim().slice(0, 60)}"`);
+      break;
+    }
+  }
+
+  const loose = /\\(?:text|frac|mathrm|mathbf|times|begin|sqrt|circ|rightarrow)\b/.exec(shown.replace(/```[\s\S]*?```|`[^`\n]*`/g, " ").replace(/\$\$[\s\S]*?\$\$|(?<!\\)\$[^$]+?(?<!\\)\$/g, " "));
+  if (loose && !/\\(?:text|frac|mathrm|mathbf|times|begin|sqrt|circ|rightarrow)\b/.test(text.replace(MATH_SPAN, " "))) add("latex-shown", `LaTeX outside maths on the card: ${loose[0]}`);
+
+  // Rows of a table keep what they say
+  const have = new Set(lines.map(bareWords));
+  const row = text.split("\n").find((l) => /^\|.*\|$/.test(l.trim()) && !have.has(bareWords(l)));
+  if (row !== undefined) add("table-row-changed", `a table row is not shown as stored: "${row.slice(0, 60)}"`);
+  return findings;
+}
+
 export function checkPaper({ cards, sourcePdf, cardsDir, cert }) {
   const findings = [];
   const add = (severity, code, detail, question = null) =>
@@ -220,7 +281,7 @@ export function checkPaper({ cards, sourcePdf, cardsDir, cert }) {
     if (c.needs_review) flagged += 1;
     if (content.trim().length < 20) add("fail", "empty-card", `content is ${content.trim().length} characters`, q);
     if (content.includes("�")) add("fail", "unidentified-glyph", "contains U+FFFD", q);
-    for (const f of cardTextFindings(content)) add(f.severity, f.code, f.detail, q);
+    for (const f of [...cardTextFindings(content), ...displayFindings(content)]) add(f.severity, f.code, f.detail, q);
     if (/[-]/u.test(content)) add("fail", "private-use-glyph", "contains an unmapped private-use glyph", q);
     if (!Number.isFinite(c.marks) || c.marks <= 0) add("warn", "no-marks", `marks=${JSON.stringify(c.marks)}`, q);
     const tagged = [...content.matchAll(MARK_TAG)].map((m) => Number(m[1]));

@@ -11,7 +11,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { useTaxonomy } from "@/lib/TaxonomyContext";
 import { toast } from "sonner";
 import { ExamMarkdownRenderer } from "@/components/common/ExamMarkdownRenderer";
-import { preprocessExamMarkdown } from "@/lib/preprocess-math";
+import { displayMarkdown } from "@/lib/display-markdown";
 import { pagesLabel } from "@/lib/source-pages";
 import { resolveImageSrc } from "@/lib/image-src";
 import { SourcePagesDialog } from "./SourcePagesDialog";
@@ -159,26 +159,6 @@ function DiagramImg({
   );
 }
 
-/**
- * Strip Answer Spaces (dots, underscores, coordinate tuples)
- */
-export function stripAnswerSpaces(raw: string): string {
-  if (!raw) return "";
-  let s = raw;
-
-  // 1. Coordinate Answer Spaces e.g. (..........,..........) or (_____,_____)
-  // Matches coordinates with 2 or more components, where each component is an answer line of 4+ dots/underscores.
-  s = s.replace(/\(\s*(?:(?:[.][ \t]*){4,}|(?:[_][ \t]*){4,})(?:\s*,\s*(?:(?:[.][ \t]*){4,}|(?:[_][ \t]*){4,}))+\s*\)/g, "");
-
-  // 2. Main Answer Spaces
-  // Matches 8 or more dots or underscores, optionally separated by spaces.
-  // Also captures preceding currency symbols (£, $, €) and commonly attached
-  // proceeding units (cm^2, %, mm, etc.) without partially stripping words.
-  s = s.replace(/(?:[£$€]\s*)?(?:(?:[.][ \t]*){8,}|(?:[_][ \t]*){8,})(?:\s*(?:cm\^?[23]?|mm\^?[23]?|m\^?[23]?|km|g|grams?|kg|kilograms?|mg|l|litres?|ml|seconds?|secs?|s|mins?|minutes?|hours?|hrs?|p|pence|%|°|degrees?|m\/s|km\/h|m\/s\^?2)(?![a-zA-Z]))?/gi, "");
-
-  return s;
-}
-
 export interface QuestionCardProps {
   id: string;
   subject: string;
@@ -254,8 +234,8 @@ export const QuestionCard = memo(function QuestionCard(props: QuestionCardProps)
   // A subject with no topics: the card says where to add them, since there is nothing to suggest.
   const noTopicsHint = !taxonomyLoading && parsedTopics.length === 0 && suggested.length === 0 && !subjectHasTopics(topicsBySubject[displaySubject]);
 
-  let displayContent = preprocessExamMarkdown(stripAnswerSpaces(content ?? ""));
-  const strippedAnswerContent = preprocessExamMarkdown(stripAnswerSpaces(answerContent ?? ""));
+  const displayContent = displayMarkdown(content);
+  const strippedAnswerContent = displayMarkdown(answerContent);
 
   // Task 4: math_snippet logic removed — content is the single source of truth.
   // The DB migration sets math_snippet = '' for all existing rows.

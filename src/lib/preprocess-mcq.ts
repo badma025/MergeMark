@@ -1,19 +1,15 @@
 /**
- * MCQ Option Normalizer
+ * Option lists
  *
- * Detects unstructured multiple-choice options (uppercase A, B, C, D) produced by LLMs
- * and converts them into structured Markdown list items tagged with `[MCQ:X]`.
+ * Finds the answer options of a card (A, B, C, … each on its own line, or all
+ * on one) and sets them as Markdown list items tagged `[MCQ:X]`, which the
+ * renderer draws as option boxes.
  *
- * CRITICAL GUARDRAIL:
- * Exam sub-questions (e.g. "(a) Find the value of...", "(b) Show that...") MUST NEVER
- * be treated as multiple-choice options. Only strict uppercase choice patterns (A, B, C, D)
- * that represent answer alternatives are converted.
+ * Parts of a question ("(a) Find the value of...", "(b) Show that...") are
+ * never options: only capital letters in order are, and a part ends a list.
  */
 
 const SUBQUESTION_VERB_REGEX = /^(?:find|show|prove|calculate|determine|evaluate|state|hence|given|verify|describe|explain|sketch|differentiate|integrate|solve|write|express|suggest|estimate|deduce)\b/i;
-
-const MCQ_OPTION_LINE_RE = /^[ \t]*-[ \t]+(?:\[MCQ:[A-E]\]|\*\*(?:\([A-E]\)|[A-E][).:])\*\*)/m;
-const IMAGE_LINE_RE = /^[ \t]*!\[[^\]]*\]\([^)]+\)[ \t]*$/gm;
 
 /**
  * Checks if a string or link target is an image URL/file
@@ -31,73 +27,30 @@ function isImageTarget(url: string): boolean {
 }
 
 /**
- * Enforce the structural invariant: a referenced diagram/image ALWAYS renders
- * ABOVE the MCQ options grid, never below it. Mirrors the backend
- * `ensure_diagrams_above_mcq` — this is the rendering-side safety net for
- * legacy rows saved before the backend reorder existed.
+ * Moves the question's own pictures above its options, where an older import
+ * put them at the end of the card. Only pictures straight after the last list,
+ * with nothing but its mark below them: one with text around it is where the
+ * paper prints it, and may belong to a later part.
  */
 export function promoteDiagramsAboveMcq(markdown: string): string {
-  if (!markdown) return markdown;
-  const mcqMatch = MCQ_OPTION_LINE_RE.exec(markdown);
-  if (!mcqMatch) return markdown;
-  const mcqIndex = mcqMatch.index;
-
-  const moved: string[] = [];
-  const ranges: Array<{ start: number; end: number }> = [];
-  IMAGE_LINE_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = IMAGE_LINE_RE.exec(markdown)) !== null) {
-    if (m.index <= mcqIndex) continue;
-    // An image directly below an MCQ option line belongs to THAT option
-    // (image-based option payload) — look back across any blank lines.
-    const beforeText = markdown.slice(0, m.index);
-    const beforeLines = beforeText.split('\n');
-    let isOptionImage = false;
-    for (let i = beforeLines.length - 1; i >= 0; i--) {
-      const l = beforeLines[i].trim();
-      if (l === '') continue;
-      if (
-        /^-\s+\[MCQ:[A-E]\]\s*$/.test(l) ||
-        /^(?:[-*+][ \t]+)?(?:\*\*)?[A-E][.:)]?\s*$/.test(l)
-      ) {
-        isOptionImage = true;
-      }
-      break;
-    }
-    if (isOptionImage || /^\s*!\[(?:Option|Choice)\s+[A-E]\]/i.test(m[0])) continue;
-
-    moved.push(m[0].trim());
-    ranges.push({ start: m.index, end: m.index + m[0].length });
-  }
-  if (moved.length === 0) return markdown;
-
-  // Remove the offending image lines (swallow one adjacent newline so no
-  // blank husk is left behind).
-  let cleaned = '';
-  let last = 0;
-  for (const r of ranges) {
-    let start = r.start;
-    let end = r.end;
-    if (markdown[end] === '\n') {
-      end += 1;
-    } else if (start > 0 && markdown[start - 1] === '\n') {
-      start -= 1;
-    }
-    cleaned += markdown.slice(last, start);
-    last = end;
-  }
-  cleaned += markdown.slice(last);
-
-  // Re-locate the MCQ block in the cleaned string and insert the images
-  // directly above it.
-  const reMatch = MCQ_OPTION_LINE_RE.exec(cleaned);
-  const insertAt = reMatch ? reMatch.index : 0;
-  const block = `\n\n${moved.join('\n')}\n\n`;
-  return (
-    cleaned.slice(0, insertAt).replace(/\s+$/, '') +
-    block +
-    cleaned.slice(insertAt).replace(/^\n+/, '')
-  );
+  if (!markdown?.includes('[MCQ:')) return markdown;
+  const lines = markdown.split('\n');
+  const isOption = (l: string) => TAGGED_OPTION_RE.test(l);
+  let end = lines.length - 1;
+  while (end >= 0 && !isOption(lines[end])) end -= 1;
+  let start = end;
+  while (start > 0 && (isOption(lines[start - 1]) || (!lines[start - 1].trim() && start > 1 && isOption(lines[start - 2])))) start -= 1;
+  const after = lines.slice(end + 1);
+  const pictures = after.filter((l) => PICTURE_RE.test(l.trim()));
+  if (!pictures.length || TAGGED_OPTION_RE.exec(lines[end])?.[2] === '') return markdown;
+  if (pictures.some((l) => OPTION_PICTURE_RE.test(l.trim())) || after.some((l) => l.trim() && !PICTURE_RE.test(l.trim()) && !MARK_LINE_RE.test(l.trim()))) return markdown;
+  const rest = after.filter((l) => !PICTURE_RE.test(l.trim())).join('\n').trim();
+  return [
+    lines.slice(0, start).join('\n').trimEnd(),
+    pictures.map((l) => l.trim()).join('\n\n'),
+    lines.slice(start, end + 1).join('\n'),
+    rest,
+  ].filter(Boolean).join('\n\n') + '\n';
 }
 
 /**
@@ -109,6 +62,9 @@ export function convertStandaloneImagesToMcq(text: string): string {
   if (!text) return '';
   // If already has explicit MCQ tags, leave untouched
   if (text.includes('[MCQ:')) return text;
+  // Pictures at the end of a question of several parts, or of one that asks for
+  // nothing to be picked, are its figures
+  if (/^\([a-z]\)/m.test(text) || !/\b(?:which|what|select|choose|identify|tick|circle|one of)\b/i.test(text)) return text;
 
   const lines = text.split('\n');
   const LETTERS = ['A', 'B', 'C', 'D', 'E'];
@@ -223,7 +179,6 @@ export function convertStandaloneImagesToMcq(text: string): string {
  */
 export function formatMcqOptionBody(rawBody: string): string {
   let body = rawBody.trim();
-  body = body.replace(/((?:\*\*|\*|\[)?\s*\[?\s*\d+\s*marks?\s*\]?\s*(?:\*\*|\*|\])?)\s*$/i, '').trim();
 
   if (body.includes('$')) {
     return body.replace(/\${3,}/g, '$');
@@ -252,223 +207,195 @@ export function formatMcqOptionBody(rawBody: string): string {
 }
 
 /**
- * Fuses multi-line MCQ options where unit lines or continuation phrases
- * have been broken across newlines beneath option letters:
- * e.g.:
- * A 4.0\times10^{7}
- * W
- * B 1.0\times10^{8}
- * W
- * C 6.0\times10^{8}
- * W
- * D 3.6\times10^{10}\text{W} **[1 mark]**
+ * An option list: options A, B, C … in order, each starting its own line. The
+ * import tags the four options of a multiple-choice question ("- [MCQ:A] …");
+ * a longer list, or one inside a question of several parts, it leaves as
+ * printed ("A Australia"). A card can hold several lists, one for each part.
  */
-export function fuseSplitMcqLines(text: string): string {
-  if (!text) return '';
-  text = text.replace(/\r/g, '');
-  // NOTE: a generic "number line then short token line" rule used to turn any
-  // `9\nF` into `\frac{9}{F}`. That is an unsafe guess (product? value+unit?
-  // flattened fraction?), so it is intentionally gone. Reconstructing a real
-  // stacked fraction requires fraction-bar glyph evidence from the backend; the
-  // backend leaves such runs un-tagged and flags them as local recoveries.
-  if (text.includes('[MCQ:')) return text;
+interface OptionLine {
+  letter: string;
+  body: string;
+  tagged: boolean;
+}
 
-  const lines = text.split('\n');
-  let mcqStart = -1;
-  // Search from the end backwards to find the start of the valid contiguous MCQ options block
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const trimmed = lines[i].trim();
-    const m = trimmed.match(/^(?:\*\*|\[)?\s*A(?:[\s.:)\]]+|$)(.*)$/i);
-    if (m) {
-      if (SUBQUESTION_VERB_REGEX.test(m[1].trim())) continue;
-      const remaining = lines.slice(i + 1);
-      let foundB = false;
-      let foundC = false;
-      for (const rl of remaining) {
-        const rt = rl.trim();
-        if (/^(?:\*\*|\[)?\s*B(?:[\s.:)\]]+|$)/.test(rt)) foundB = true;
-        if (foundB && /^(?:\*\*|\[)?\s*C(?:[\s.:)\]]+|$)/.test(rt)) foundC = true;
-      }
-      if (foundB && foundC) {
-        mcqStart = i;
-        break;
-      }
-    }
-  }
+const TAGGED_OPTION_RE = /^[ \t]*-[ \t]+\[MCQ:([A-Z])\][ \t]*(.*)$/;
+const PRINTED_OPTION_RE = /^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|\[)?\s*([A-Z])(?:[\s.:)\]]+|\*\*[\s.:)\]]*|$)(.*)$/;
+const PICTURE_RE = /^!\[/;
+const OPTION_PICTURE_RE = /^!\[(?:Option|Choice)\s+[A-Z]\]/i;
+const PART_LABEL_RE = /^\((?:[a-z]|[ivx]+)\)(?:\s|$)/;
+const MARK_LINE_RE = /^(?:\*\*)?[[(]\s*(?:Total\b[^\])]*|\d+\s*marks?|\d+)\s*[\])](?:\*\*)?$/i;
+const TRAILING_MARK_RE = /\s*(\*\*\[\s*(\d+)\s*marks?\s*\]\*\*|\[\s*(\d+)\s*marks?\s*\])\s*$/i;
+/** Lines after an option before its list is taken to have ended without it. */
+const MAX_OPTION_LINES = 8;
 
-  if (mcqStart === -1) return text;
+function optionLine(line: string): OptionLine | null {
+  const tagged = TAGGED_OPTION_RE.exec(line);
+  if (tagged) return { letter: tagged[1], body: tagged[2].trim(), tagged: true };
+  const printed = PRINTED_OPTION_RE.exec(line);
+  return printed ? { letter: printed[1], body: printed[2].replace(/^\*\*/, '').trim(), tagged: false } : null;
+}
 
-  const stemLines = lines.slice(0, mcqStart);
-  const optLines = lines.slice(mcqStart);
+/** A line no option runs on into: a part, a mark, a table, a heading. */
+const endsList = (line: string) => PART_LABEL_RE.test(line) || MARK_LINE_RE.test(line) || /^(?:\||#|\*\*\[)/.test(line);
+const endsSentence = (line: string) => /[.?!…](?:["'’”)]|\$)*$/.test(line);
 
-  let currentLetter: string | null = null;
-  let currentContent: string[] = [];
-  const parsedOpts: Array<{ letter: string; body: string }> = [];
-  // A part printed after the options ("(iv) Describe …", "(c) …") ends the
-  // option list: it and everything after it stay as written, below the list.
-  const tailAt = optLines.findIndex((l, i) => i > 0 && optLines[i - 1].trim() === '' && /^\((?:[a-z]|[ivx]+)\)(?:\s|$)/.test(l.trim()));
-  const tail = tailAt === -1 ? '' : optLines.slice(tailAt).join('\n').trim();
-  const listLines = tailAt === -1 ? optLines : optLines.slice(0, tailAt);
+/** Options printed across one line: "A Lucía B Hugo C Elena D Alejandro". */
+function optionsOnOneLine(line: string): string[] | null {
+  const m = /^\s*A[.:)]?\s+(\S.*?)\s+B[.:)]?\s+(\S.*?)\s+C[.:)]?\s+(\S.*?)\s+D[.:)]?\s+(\S.*?)\s*$/.exec(line);
+  if (!m) return null;
+  const bodies = m.slice(1, 5);
+  // "A line through B and C meets D again at E" is a sentence
+  if (bodies.slice(0, 3).some((b) => /(?:^|\s)(?:and|or|at|to|from|of|is|are|points?|line|through|between|with|by|that)$|,$/i.test(b)) || endsSentence(bodies[3])) return null;
+  return bodies;
+}
 
-  for (const l of listLines) {
-    const trimmed = l.trim();
-    if (trimmed === '') continue;
-    if (/^!\[/.test(trimmed) && currentContent.length > 0 && !/^!\[(?:Option|Choice)\s+[A-E]\]/i.test(trimmed)) {
-      stemLines.push('', l, '');
+interface OptionList {
+  options: Array<{ letter: string; body: string }>;
+  /** The list's first line: A, or A's picture above it */
+  start: number;
+  /** Pictures printed among the options that belong to the question, not to one of them */
+  stemPictures: string[];
+  /** First line after the list */
+  end: number;
+}
+
+/** The nearest line above `i` with something on it, or -1. */
+function lineBefore(lines: string[], i: number): number {
+  let j = i - 1;
+  while (j >= 0 && !lines[j].trim()) j -= 1;
+  return j;
+}
+
+/** Reads the option list whose A is on line `start`, or null when there is none. */
+function readOptionList(lines: string[], start: number): OptionList | null {
+  const first = optionLine(lines[start]);
+  if (!first || first.letter !== 'A') return null;
+  const options: Array<{ letter: string; body: string; more: Array<{ text: string; line: number }>; line: number }> = [{ letter: 'A', body: first.body, more: [], line: start }];
+  const stemPictures: string[] = [];
+  let pictures: string[] = [];
+  let tagged = first.tagged;
+
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const text = lines[i].trim();
+    if (!text) continue;
+    const current = options[options.length - 1];
+    const option = optionLine(lines[i]);
+    if (option && option.letter.charCodeAt(0) === current.letter.charCodeAt(0) + 1 && (!tagged || option.tagged)) {
+      stemPictures.push(...pictures);
+      pictures = [];
+      tagged ||= option.tagged;
+      options.push({ letter: option.letter, body: option.body, more: [], line: i });
       continue;
     }
-    const optM = trimmed.match(/^(?:\*\*|\[)?\s*([A-E])(?:[\s.:)\]]+|$)(.*)$/);
-    if (optM && ['A', 'B', 'C', 'D', 'E'].includes(optM[1].toUpperCase())) {
-      if (currentLetter) {
-        parsedOpts.push({ letter: currentLetter, body: currentContent.join(' ').trim() });
-      }
-      currentLetter = optM[1].toUpperCase();
-      currentContent = optM[2].trim() ? [optM[2].trim()] : [];
-    } else {
-      if (currentLetter) {
-        currentContent.push(trimmed);
-      } else {
-        stemLines.push(l);
-      }
+    if (option?.letter === 'A' || endsList(text)) break;
+    if (PICTURE_RE.test(text) && (current.body || current.more.length) && !OPTION_PICTURE_RE.test(text)) {
+      pictures.push(text);
+      continue;
     }
-  }
-  if (currentLetter) {
-    parsedOpts.push({ letter: currentLetter, body: currentContent.join(' ').trim() });
-  }
-
-  if (parsedOpts.length < 3) return text;
-
-  // Check if any option contains a subquestion command verb
-  if (parsedOpts.some(o => SUBQUESTION_VERB_REGEX.test(o.body))) {
-    return text;
+    current.more.push({ text, line: i });
+    if (current.more.length > MAX_OPTION_LINES) break;
   }
 
-  // Strip mark allocation from last option if present
-  let trailingMark: string | null = null;
-  const lastOpt = parsedOpts[parsedOpts.length - 1];
-  const markMatch = lastOpt.body.match(/((?:\*\*|\*|\[)?\s*\[?\s*\d+\s*marks?\s*\]?\s*(?:\*\*|\*|\])?)\s*$/i);
-  if (markMatch) {
-    trailingMark = markMatch[1].trim();
-    lastOpt.body = lastOpt.body.slice(0, markMatch.index).trim();
+  // Where the last option ends. The others show how an option runs on here: by
+  // a line each (a value and its unit), or not at all. Otherwise a line goes on
+  // with the option when the sentence does.
+  const last = options[options.length - 1];
+  const shared = options.length > 1 ? Math.min(...options.slice(0, -1).map((o) => o.more.length)) : 0;
+  let kept = 0;
+  let previous = { text: last.body, line: last.line };
+  for (const more of last.more) {
+    const follows = more.line === previous.line + 1 || (!previous.text && kept === 0);
+    const runsOn = !previous.text || kept < shared || (!endsSentence(previous.text) && /^(?:[\p{Ll}(]|\$|\d)/u.test(more.text));
+    if (!follows || !runsOn) break;
+    kept += 1;
+    previous = more;
   }
+  last.more.length = kept;
 
-  let stem = stemLines.join('\n').trim();
-  // Strip leading stray subquestion letters `(a)`, `(a) `, `(b)` from MCQ stem
-  stem = stem.replace(/^\s*\([a-z0-9]+\)\s*/i, '');
-  // Strip stray margin `box ` at start of stem
-  stem = stem.replace(/^(?:box[ \t]+(?:0\s*)?\d+(?:[ \t]*\d+)?(?:[ \t]*\.[ \t]*\d+)?|\([a-z]\)[ \t]*box[ \t]*|box[ \t]+)/i, '');
+  const read = options.map((o) => ({ letter: o.letter, body: [o.body, ...o.more.map((m) => m.text)].filter(Boolean).join(' ') }));
+  const list: OptionList = { options: read, stemPictures, start, end: previous.line + 1 };
+  // Pictures with their letters printed below them: each letter stands after its
+  // own picture, the first of them before "A" and nothing after the last letter
+  const above = lineBefore(lines, start);
+  const isPicture = (s: string) => PICTURE_RE.test(s) && !/\)\s*\S/.test(s);
+  if (above >= 0 && isPicture(lines[above].trim()) && !read[read.length - 1].body && read.slice(0, -1).every((o) => isPicture(o.body))) {
+    const pictures = [lines[above].trim(), ...read.slice(0, -1).map((o) => o.body)];
+    return { ...list, options: read.map((o, n) => ({ letter: o.letter, body: pictures[n] })), start: above };
+  }
+  if (tagged) return list;
+  if (read.length < 3) return null;
+  const bodies = read.map((o) => o.body);
+  // Letters on lines of their own: options only when each has the same after it,
+  // a picture or as many lines. Otherwise they label the rows of a chart, a
+  // drawing or a match-up, or stand beside the middle of what they letter.
+  if (options.some((o) => !o.body) && !bodies.every(isPicture)) {
+    if (options.some((o) => o.body || o.more.length !== options[0].more.length) || !bodies[0]) return null;
+  }
+  // Rows of figures for one another ("A B: 5; C: 8")
+  if (bodies.filter((b) => /^[A-Z]\s*[:=]\s*\d/.test(b)).length > 1) return null;
+  // Parts of a question lettered in capitals
+  if (SUBQUESTION_VERB_REGEX.test(bodies[0]) && bodies.filter((b) => SUBQUESTION_VERB_REGEX.test(b)).length > 1) return null;
+  return list;
+}
 
-  if (trailingMark && !/\[\s*\d+\s*marks?\s*\]/i.test(stem)) {
-    const numMatch = trailingMark.match(/\d+/);
-    if (numMatch) {
-      const n = numMatch[0];
-      stem += ` **[${n} mark${parseInt(n, 10) > 1 ? 's' : ''}]**`;
+/** Sets every option list of a card as tagged list items, on lines of their own. */
+export function structureOptionLists(text: string): string {
+  const lines = text.split('\n');
+  const out: string[] = [];
+  const blank = () => {
+    if (out.length && out[out.length - 1].trim()) out.push('');
+  };
+  for (let i = 0; i < lines.length; ) {
+    const row = optionsOnOneLine(lines[i]);
+    const list = row ? { options: row.map((body, n) => ({ letter: 'ABCD'[n], body })), stemPictures: [], start: i, end: i + 1 } : readOptionList(lines, i);
+    if (!list) {
+      out.push(lines[i]);
+      i += 1;
+      continue;
     }
+    for (let taken = i - list.start; taken > 0; taken -= 1) out.pop();
+    // A mark at the end of the last option is the question's
+    const last = list.options[list.options.length - 1];
+    const mark = TRAILING_MARK_RE.exec(last.body);
+    if (mark) last.body = last.body.slice(0, mark.index);
+    if (list.stemPictures.length) {
+      blank();
+      out.push(...list.stemPictures);
+    }
+    blank();
+    for (const o of list.options) out.push(`- [MCQ:${o.letter}] ${formatMcqOptionBody(o.body)}`.trimEnd());
+    out.push('');
+    if (mark) out.push(`**[${mark[2] ?? mark[3]} mark${(mark[2] ?? mark[3]) === '1' ? '' : 's'}]**`, '');
+    i = list.end;
+    // One blank line already follows
+    while (i < lines.length && !lines[i].trim()) i += 1;
   }
-
-  const formatted = parsedOpts.map(opt => {
-    const body = formatMcqOptionBody(opt.body);
-    return `- [MCQ:${opt.letter}] ${body}`;
-  });
-
-  return `${stem}\n\n${formatted.join('\n')}\n${tail ? `\n${tail}\n` : ''}`;
+  return out.join('\n');
 }
 
 export function normalizeMCQOptions(markdown: string): string {
   if (!markdown) return '';
-  let text = markdown;
+  let text = structureOptionLists(markdown.replace(/\r/g, ''));
 
-  // ── Step -2: Fuse multi-line split MCQ options with continuation lines ──
-  text = fuseSplitMcqLines(text);
-
-  // ── Step -1: Convert standalone visual options (3-5 trailing images) into MCQ options ──
+  // Options printed as pictures alone
   text = convertStandaloneImagesToMcq(text);
 
-  // ── Step 0: Convert image links inside MCQ options to markdown images ──
-  // e.g. "- [MCQ:A] [Option A](img.png)" -> "- [MCQ:A] ![Option A](img.png)"
-  // e.g. "A) [Option A](img.png)" -> "A) ![Option A](img.png)"
+  // A picture linked from an option is that option's picture:
+  // "- [MCQ:A] [Option A](img.png)" -> "- [MCQ:A] ![Option A](img.png)"
   text = text.replace(
-    /((?:^|\n)[ \t]*(?:[-*+][ \t]+)?(?:\[MCQ:[A-E]\]|\(?\b[A-E]\)?[.:]?)[ \t]+)(?:!\[([^\]]*)\]|\[([^\]]*)\])\(([^)]+)\)/gi,
-    (_match, prefix, alt1, alt2, url) => {
-      const alt = alt1 ?? alt2 ?? '';
-      if (isImageTarget(url) || alt.toLowerCase().includes('option') || alt.toLowerCase().includes('diagram') || alt.toLowerCase().includes('figure')) {
-        return `${prefix}![${alt}](${url})`;
-      }
-      return _match;
-    }
+    /(^[ \t]*-[ \t]+\[MCQ:[A-Z]\][ \t]+)\[([^\]]*)\]\(([^)]+)\)/gm,
+    (link, prefix, alt, url) => (isImageTarget(url) || /option|diagram|figure/i.test(alt) ? `${prefix}![${alt}](${url})` : link)
   );
 
-  // ── Step 0b: Join stranded image lines onto their parent MCQ option ──
-  // e.g. "- [MCQ:A]\n![Option A](...)" or "- [MCQ:A]\n\n![Option A](...)" -> "- [MCQ:A] ![Option A](...)"
-  text = text.replace(
-    /(^[ \t]*-[ \t]+\[MCQ:[A-E]\])[ \t]*\n+[ \t]*(!\[[^\]]*\]\([^)]+\))/gm,
-    '$1 $2'
-  );
-
-  // ── Pattern 1: Single-line crammed MCQs (e.g. "A: 10 m   B: 20 m   C: 30 m   D: 40 m") ──
-  // STRICT UPPERCASE only
-  const singleLineMcqRegex = /(?:^|\n)(?:\*\*|\[)?\s*([A-D])[\s.:)\]]+(.+?)\s+(?:\*\*|\[)?\s*B[\s.:)\]]+(.+?)\s+(?:\*\*|\[)?\s*C[\s.:)\]]+(.+?)\s+(?:\*\*|\[)?\s*D[\s.:)\]]+(.+?)(?=\n|$)/;
-
-  text = text.replace(singleLineMcqRegex, (_match, _lead, a, b, c, d) => {
-    // If any option starts with an exam prompt command verb, this is subquestions not MCQ
-    if (SUBQUESTION_VERB_REGEX.test(a.trim()) || SUBQUESTION_VERB_REGEX.test(b.trim())) {
-      return _match;
-    }
-    return `\n\n- [MCQ:A] ${a.trim()}\n- [MCQ:B] ${b.trim()}\n- [MCQ:C] ${c.trim()}\n- [MCQ:D] ${d.trim()}\n\n`;
-  });
-
-  // ── Pattern 2: Multi-line MCQs (Strictly UPPERCASE A, B, C, D each on its own line, permitting blank lines) ──
-  // Do NOT match lowercase (a), (b), (c)
-  const multiLineMcqBlockRegex = /(?:^|\n)(?:[ \t]*(?:\*\*|\[)?\s*A[\s.:\]]+([^\n]+))\n+[ \t]*(?:\*\*|\[)?\s*B[\s.:\]]+([^\n]+)\n+[ \t]*(?:\*\*|\[)?\s*C[\s.:\]]+([^\n]+)(?:\n+[ \t]*(?:\*\*|\[)?\s*D[\s.:\]]+([^\n]+))?/g;
-
-  text = text.replace(multiLineMcqBlockRegex, (match, a, b, c, d) => {
-    // Protect sub-questions from being mangled into MCQs
-    if (
-      SUBQUESTION_VERB_REGEX.test(a.trim()) ||
-      SUBQUESTION_VERB_REGEX.test(b.trim()) ||
-      SUBQUESTION_VERB_REGEX.test(c.trim()) ||
-      (d && SUBQUESTION_VERB_REGEX.test(d.trim()))
-    ) {
-      return match;
-    }
-    let result = `\n\n- [MCQ:A] ${a.trim()}\n- [MCQ:B] ${b.trim()}\n- [MCQ:C] ${c.trim()}`;
-    if (d) {
-      result += `\n- [MCQ:D] ${d.trim()}`;
-    }
-    return result + '\n\n';
-  });
-
-  // ── Pattern 3: Standard markdown list items that start explicitly with UPPERCASE A, B, C, D ──
-  text = text.replace(/^[ \t]*[-*+][ \t]+(?:\*\*|\[)?\s*([A-D])[\s.:\]]+(.+)$/gm, (match, letter, content) => {
-    if (SUBQUESTION_VERB_REGEX.test(content.trim())) {
-      return match;
-    }
-    return `- [MCQ:${letter}] ${content.trim()}`;
-  });
-
-  // ── Step 3c: Wrap bare LaTeX math in existing - [MCQ:X] options & strip misplaced marks ──
-  text = text.replace(/^[ \t]*-[ \t]+\[MCQ:([A-E])\][ \t]+(.+)$/gm, (_match, letter, rawBody) => {
-    let body = formatMcqOptionBody(rawBody);
-    // Delimiters are local to an option, including malformed display markers.
-    body = body.replace(/(?<!\\)\${2,}/g, '$');
+  // Delimiters are local to an option, including malformed display markers
+  text = text.replace(/^[ \t]*-[ \t]+\[MCQ:([A-Z])\][ \t]+(.+)$/gm, (_match, letter, rawBody) => {
+    let body = rawBody.replace(/(?<!\\)\${2,}/g, '$');
     if ((body.match(/(?<!\\)\$/g) || []).length % 2) body += '$';
     return `- [MCQ:${letter}] ${body}`;
   });
 
-  // ── Step 3d: Strip leading stray subquestion letters `(a)`, `(b)` from MCQ question stem ──
-  if (text.includes('- [MCQ:')) {
-    text = text.replace(/^\s*\([a-z0-9]+\)\s*/i, '');
-  }
+  // Margin text an older import left at the start of a question
+  text = text.replace(/^(?:box[ \t]+(?:0\s*)?\d+(?:[ \t]*\d+)?(?:[ \t]*\.[ \t]*\d+)?[ \t]*|box[ \t]+)(?=[A-Z])/, '');
 
-  // ── Pattern 3b: Tighten loose MCQ lists by removing blank lines between - [MCQ:X] items ──
-  text = text.replace(/(^[ \t]*-[ \t]+\[MCQ:[A-E]\][^\n]+)\n+(?=[ \t]*-[ \t]+\[MCQ:[A-E]\])/gm, '$1\n');
-
-  // ── Pattern 4: Drop option bullets left empty (e.g. by placeholder-token
-  // stripping) so the grid never renders blank cards.
-  text = text.replace(/^[ \t]*[-*+][ \t]+\[MCQ:[A-E]\][ \t]*$/gim, '');
-
-  // ── Pattern 5: Referenced diagrams always render ABOVE the options grid.
-  text = promoteDiagramsAboveMcq(text);
-
-  return text;
+  return promoteDiagramsAboveMcq(text);
 }
