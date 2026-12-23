@@ -5,23 +5,52 @@
 //   node scripts/build-audit-pack.mjs --run output/triage/run-unused-001
 //        [--out <dir>] [--seed 7] [--dpi 90] [--papers papers/unused]
 //        [--ids <file>]   (exactly the cards listed, one "<slug>-q<n>" per line)
+//   node scripts/build-audit-pack.mjs --add-paper-pages <pack dir> --papers <dir> [--dpi 90]
+//        (an existing pack: the rest of each card's paper, as otherPagePngs. The
+//        pages beside a card are found by the card's own words, so a source the
+//        card lost is on a page the pack left out.)
 //
 // Output: <out>/manifest.json plus <out>/<id>/{card.md,page-NN.png}. Nothing is
 // changed in the run itself. The sample is reproducible for a given seed.
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 
 
 const args = process.argv.slice(2);
 const arg = (n, d = null) => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
+if (args.includes("--add-paper-pages")) {
+  await addPaperPages(arg("--add-paper-pages"), arg("--papers", "papers/unused"), arg("--dpi", "90"));
+  process.exit(0);
+}
 const runDir = arg("--run");
 if (!runDir) throw new Error("usage: build-audit-pack.mjs --run <triage run dir>");
 const out = arg("--out", path.join(runDir, "audit-pack"));
 const seed = Number(arg("--seed", "7"));
 const dpi = Number(arg("--dpi", "90"));
 const papersDir = arg("--papers", "papers/unused");
+
+// Every page of each paper in the pack, rendered once, four papers at a time.
+async function addPaperPages(pack, papers, res) {
+  const file = path.join(pack, "manifest.json");
+  const pack_ = JSON.parse(readFileSync(file, "utf8"));
+  const names = [...new Set(pack_.items.map((it) => it.paper))];
+  const pagesOf = new Map();
+  const queue = [...names];
+  const worker = async () => {
+    for (let name = queue.shift(); name; name = queue.shift()) {
+      const dir = path.join(pack, "paper-pages", name.replace(/\.pdf$/i, ""));
+      mkdirSync(dir, { recursive: true });
+      await new Promise((ok, fail) => execFile("pdftoppm", ["-r", String(res), "-png", path.join(papers, name), path.join(dir, "page")], { maxBuffer: 64 * 1024 * 1024 }, (e) => (e ? fail(e) : ok())));
+      pagesOf.set(name, readdirSync(dir).filter((f) => /^page-\d+\.png$/.test(f)).map((f) => [Number(/\d+/.exec(f)[0]), path.resolve(dir, f)]).sort((a, b) => a[0] - b[0]));
+    }
+  };
+  await Promise.all([1, 2, 3, 4].map(worker));
+  for (const it of pack_.items) it.otherPagePngs = pagesOf.get(it.paper).filter(([n]) => !it.pages.includes(n)).map(([, f]) => f);
+  writeFileSync(file, JSON.stringify(pack_, null, 2));
+  console.log(`${names.length} papers, ${[...pagesOf.values()].reduce((a, v) => a + v.length, 0)} pages added to ${pack}`);
+}
 
 const results = JSON.parse(readFileSync(path.join(runDir, "results.json"), "utf8"));
 

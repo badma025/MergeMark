@@ -7,6 +7,12 @@
 //   node scripts/triage-papers.mjs [--dir papers/unused] [--stamp <id>]
 //        [--out output/triage] [--only substr,substr] [--limit N]
 //        [--manifest papers/manifest.json] [--no-render] [--timeout-min 20]
+//        [--exe <e2e_import binary>] [--shard i/n]
+//
+// --exe runs a built importer directly instead of `cargo run` for each paper
+// (put pdfium.dll beside it): for when the running app locks the build folder.
+// --shard i/n takes every nth paper, so n runs with one --stamp can go side by
+// side; run once more without it for the render check and the reports.
 //
 // Resumable: finished papers are appended to results.jsonl as they complete
 // and are skipped when the same --stamp is run again. This script changes no
@@ -29,6 +35,9 @@ const limit = arg("--limit") ? Number(arg("--limit")) : Infinity;
 const manifestPath = arg("--manifest", "papers/manifest.json");
 const timeoutMs = Number(arg("--timeout-min", "20")) * 60_000;
 const skipRender = args.includes("--no-render");
+const exe = arg("--exe") ? path.resolve(arg("--exe")) : null;
+if (exe && !existsSync(exe)) throw new Error(`--exe: no such file ${exe}`);
+const shard = arg("--shard") ? arg("--shard").split("/").map(Number) : null;
 const rescore = args.includes("--rescore");
 
 const outRoot = path.join(outBase, `run-${stamp}`);
@@ -70,6 +79,7 @@ let files = readdirSync(dir)
   .filter((f) => f.toLowerCase().endsWith(".pdf") && !notQuestionPaper(f))
   .sort();
 if (only) files = files.filter((f) => only.some((o) => f.toLowerCase().includes(o)));
+if (shard) files = files.filter((_, i) => i % shard[1] === shard[0] - 1);
 files = files.slice(0, limit);
 
 const done = new Map();
@@ -85,14 +95,16 @@ function paperSpawn(logFile) {
   return (cmd, cargoArgs) => {
     const fd = openSync(logFile, "a");
     try {
-      return spawnSync(cmd, cargoArgs, { stdio: ["ignore", fd, fd], timeout: timeoutMs, killSignal: "SIGKILL" });
+      // (With --exe, only what follows cargo's "--" is for the importer.)
+      const [bin, binArgs] = exe ? [exe, cargoArgs.slice(cargoArgs.indexOf("--") + 1)] : [cmd, cargoArgs];
+      return spawnSync(bin, binArgs, { stdio: ["ignore", fd, fd], timeout: timeoutMs, killSignal: "SIGKILL" });
     } finally {
       closeSync(fd);
     }
   };
 }
 
-console.log(`[triage] ${files.length} question papers in ${dir}; run ${stamp}; ${done.size} already done`);
+console.log(`[triage] ${files.length} question papers in ${dir}; run ${stamp}; ${done.size} already done${exe ? `; importer ${exe}` : ""}`);
 let n = 0;
 for (const f of files) {
   n += 1;

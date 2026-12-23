@@ -78,6 +78,7 @@ const HUBS = [
   "/past-papers/gcse-english-language/",
   "/past-papers/gcse-english-literature/",
   "/past-papers/gcse-geography/",
+  "/past-papers/gcse-history/",
   "/past-papers/gcse-psychology/",
   "/past-papers/gcse-science/",
   "/maths-revision/a-level-edexcel/papers/",

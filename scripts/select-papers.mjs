@@ -2,13 +2,18 @@
 // Pick a balanced triage set from papers/manifest-raw.json.
 //
 //   node scripts/select-papers.mjs [--in papers/manifest-raw.json] [--out papers/manifest.json] [--verify]
+//   node scripts/select-papers.mjs --picks <file.json> --in <raw.json>[,<raw.json>...] --out <manifest.json> --verify
+//
+// --picks takes exactly the papers listed instead of the quotas: a JSON array
+// of { group, dest, match }, where match is the end of one entry's rel or url.
+// A pick already downloaded under any papers/download-log*.json is refused.
 //
 // Deterministic: within each quota the candidates are ordered by year and taken
 // at evenly spaced positions, so a re-run selects the same papers. Variants
 // (v2-v4), specimens, mock and practice papers are skipped unless nothing else
 // is left. With --verify each pick is checked with a HEAD request (PDF, size).
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 const arg = (name, dflt) => (args.includes(name) ? args[args.indexOf(name) + 1] : dflt);
@@ -16,7 +21,7 @@ const inPath = arg("--in", "papers/manifest-raw.json");
 const outPath = arg("--out", "papers/manifest.json");
 const verify = args.includes("--verify");
 
-const raw = JSON.parse(readFileSync(inPath, "utf8")).entries;
+const raw = inPath.split(",").flatMap((f) => JSON.parse(readFileSync(f, "utf8")).entries);
 
 // [group, path prefix (matched on the folder, then "/"), how many]
 const QUOTAS = [
@@ -131,6 +136,27 @@ function spread(list, n) {
 const picked = [];
 const shortfalls = [];
 const seen = new Set();
+const picksPath = arg("--picks", null);
+if (picksPath) {
+  // (This manifest's own log is left out, so a pick can be swapped and the rest kept.)
+  const ownLog = outPath.split(/[\\/]/).pop().replace(/^manifest/, "download-log");
+  const had = new Map();
+  for (const f of readdirSync("papers").filter((n) => /^download-log.*\.json$/.test(n) && n !== ownLog)) {
+    for (const l of JSON.parse(readFileSync(`papers/${f}`, "utf8")).log) had.set(l.url ?? l.rel, l.dest ?? l.duplicateOf);
+  }
+  for (const p of JSON.parse(readFileSync(picksPath, "utf8"))) {
+    const hits = [...new Map(raw.filter((e) => e.rel.endsWith(p.match) || e.url.endsWith(p.match)).map((e) => [e.url, e])).values()];
+    if (hits.length !== 1) {
+      shortfalls.push(`${p.match}: ${hits.length} entries match`);
+      continue;
+    }
+    const e = hits[0];
+    if (had.has(e.url) || had.has(e.rel)) shortfalls.push(`${p.match}: already downloaded as ${had.get(e.url) ?? had.get(e.rel)}`);
+    else if (picked.some((x) => x.dest === p.dest || x.url === e.url)) shortfalls.push(`${p.match}: picked twice`);
+    else picked.push({ ...e, group: p.group, dest: p.dest });
+  }
+  QUOTAS.length = 0;
+}
 for (const [group, prefix, count] of QUOTAS) {
   const pool = raw.filter((e) => e.rel.startsWith(prefix));
   let candidates = pool.filter((e) => !skippable(e));

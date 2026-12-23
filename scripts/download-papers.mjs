@@ -5,7 +5,8 @@
 //
 // Skips files that already exist, rejects anything that is not a PDF (%PDF
 // magic), and drops a download whose bytes are identical to a paper already in
-// papers/used or papers/unused. Sequential and rate limited.
+// papers/used, papers/unused, papers/subjects or the destination. Sequential and
+// rate limited.
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
@@ -26,7 +27,7 @@ mkdirSync(dest, { recursive: true });
 
 const sha = (buf) => createHash("sha256").update(buf).digest("hex");
 const known = new Map();
-for (const dir of ["papers/used", "papers/unused"]) {
+for (const dir of new Set(["papers/used", "papers/unused", "papers/subjects", dest])) {
   if (!existsSync(dir)) continue;
   for (const f of readdirSync(dir)) {
     if (f.toLowerCase().endsWith(".pdf")) known.set(sha(readFileSync(path.join(dir, f))), path.join(dir, f));

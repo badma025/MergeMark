@@ -16,7 +16,7 @@ if (cmd === "split") {
   const slices = Array.from({ length: k }, () => []);
   items.forEach((it, i) => slices[i % k].push({
     id: it.id, paper: it.paper, question: it.question, cardMarksField: it.marks,
-    cardFile: it.cardFile, pagePngs: it.pagePngs, figurePngs: it.figurePngs,
+    cardFile: it.cardFile, cardPngs: it.cardPngs, pagePngs: it.pagePngs, otherPagePngs: it.otherPagePngs, figurePngs: it.figurePngs,
   }));
   slices.forEach((s, i) => writeFileSync(path.join(dir, `blind-slice-${i + 1}.json`), JSON.stringify(s, null, 2)));
   console.log(slices.map((s) => s.length).join(" + "), "items");
