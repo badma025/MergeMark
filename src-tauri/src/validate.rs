@@ -38,12 +38,16 @@ fn re(pattern: &'static str) -> &'static regex::Regex {
 /// Requires the literal word "mark"/"marks" so `(2024)`-style numbers and
 /// maths like `(4)` in equations are NOT counted.
 pub fn sum_inline_marks(content: &str) -> u32 {
-    let re_marks = re(r"(?i)\*?\*?(?:\[|\()\s*(\d{1,2})\s*marks?\s*(?:\]|\))\*?\*?");
+    let re_marks = re(r"(?i)\*?\*?(\[|\()\s*(\d{1,2})\s*marks?\s*(?:\]|\))\*?\*?");
     let line_marks = |l: &str| -> u32 {
         re_marks
             .captures_iter(l)
-            .filter_map(|c| c[1].parse::<u32>().ok())
-            .filter(|&m| m <= 25) // per-part sanity bound
+            .filter_map(|c| Some((c[1].starts_with('['), c[2].parse::<u32>().ok()?)))
+            // In round brackets a larger number is a section's total ("SECTION
+            // B (45 marks)"). In square ones it is what one essay carries:
+            // "[30 marks]" (AQA History), "[60]" (Eduqas English Literature).
+            .filter(|&(square, m)| square || m <= 25)
+            .map(|(_, m)| m)
             .sum()
     };
     // Parts printed "EITHER (f) … OR (g) …" are alternatives: a candidate
@@ -71,7 +75,8 @@ pub fn sum_inline_marks(content: &str) -> u32 {
     let mut choice: Option<Choice> = None;
     for line in content.lines() {
         let t = line.trim();
-        if t == "EITHER" {
+        let word = t.trim_matches(|c: char| c == '*' || c == '_' || c == ',' || c == ':').trim();
+        if word.eq_ignore_ascii_case("either") {
             total += choice.take().map_or(0, largest);
             choice = Some(Choice { answered: Vec::new(), current: 0, kind: None, opening: true });
             continue;
@@ -80,7 +85,7 @@ pub fn sum_inline_marks(content: &str) -> u32 {
             total += line_marks(t);
             continue;
         };
-        if t == "OR" {
+        if word.eq_ignore_ascii_case("or") {
             c.answered.push(c.current);
             c.current = 0;
             c.opening = true;
@@ -1154,7 +1159,7 @@ static RE_DEGREE_BEFORE_LETTER: LazyLock<regex::Regex> = LazyLock::new(|| {
 });
 
 /// How many `$` in `text` are maths delimiters, not an escaped `\$`.
-fn unescaped_dollars(text: &str) -> usize {
+pub(crate) fn unescaped_dollars(text: &str) -> usize {
     let mut count = 0;
     let mut prev = '\0';
     for c in text.chars() {
@@ -1246,7 +1251,7 @@ pub fn sanitize_for_latex(content: &str) -> String {
         .replace("≠", r"\ensuremath{\ne}")
         .replace("×", r"\ensuremath{\times}")
         .replace("·", r"\ensuremath{\cdot}")
-        .replace("√", r"\ensuremath{\sqrt}")
+        .replace("√", r"\ensuremath{\surd}")
         .replace("α", r"\ensuremath{\alpha}")
         .replace("β", r"\ensuremath{\beta}")
         .replace("γ", r"\ensuremath{\gamma}")
@@ -1883,6 +1888,19 @@ fn escape_outside_math(text: &str) -> String {
     out
 }
 
+/// Maths mode drops the space printed between a number and its unit and
+/// between the parts of a unit ("5 m s⁻²" would print "5ms⁻²"): a thin space
+/// takes its place, as on the card (`spaceUnits`).
+fn space_units(math: &str) -> String {
+    static GAP: LazyLock<regex::Regex> = LazyLock::new(|| {
+        let scripts = r"(?:[_^](?:\{[^{}]*\}|[A-Za-z0-9]))*";
+        regex::Regex::new(&format!(r"(\d{scripts}|\\(?:mathrm|text)\{{[^{{}}]*[^{{}} ]\}}{scripts}) +(\\(?:mathrm|text)\{{[^{{}} ])")).unwrap()
+    });
+    // (Twice: the end of one gap's unit is the start of the next's.)
+    let once = GAP.replace_all(math, "${1}\\,${2}");
+    GAP.replace_all(&once, "${1}\\,${2}").into_owned()
+}
+
 /// Robust full pipeline to convert exam question Markdown into valid, beautifully formatted LaTeX.
 pub fn format_markdown_for_latex(raw_content: &str) -> String {
     let relocated = relocate_misplaced_marks(raw_content);
@@ -1898,6 +1916,8 @@ pub fn format_markdown_for_latex(raw_content: &str) -> String {
     for (i, figure) in figures.iter().enumerate() {
         sanitized = sanitized.replace(&format!("\u{FDD3}{i}\u{FDD3}"), figure);
     }
+    // (The wide space between columns, which text fonts have no glyph for.)
+    let sanitized = sanitized.replace(crate::deterministic::COLUMN_SPACE, "\\qquad ");
     let (mut text, tables) = take_markdown_tables(&mark_answer_blanks(&escape_percent(&sanitized.replace("\r\n", "\n"))));
 
     // A part's marks become \partmark{N}: the paper (worksheet.rs) prints
@@ -1918,7 +1938,7 @@ pub fn format_markdown_for_latex(raw_content: &str) -> String {
             let non_math = &text[last_idx..mat.start()];
             processed.push_str(&process_non_math_latex(non_math));
         }
-        processed.push_str(mat.as_str());
+        processed.push_str(&space_units(mat.as_str()));
         last_idx = mat.end();
     }
     if last_idx < text.len() {

@@ -1312,7 +1312,38 @@ fn subpart_paragraphs(lines: &[String], decimal_labels: bool) -> Vec<String> {
     out
 }
 
+/// Allocations printed with something more than their number, read as "[N
+/// marks]": WJEC's "[6 QER]" (its writing is assessed too) and "[4+4]" (each
+/// of two parts has its share) keep what they add before them. The star of
+/// OCR English's "[40]*" points at the paper's front page and is left off.
+fn plain_allocations(line: &str) -> Option<String> {
+    static QER_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\s*\[\s*(\d{1,2})\s*QER\s*\]\s*$").unwrap());
+    static STARRED_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\s*\[\s*(\d{1,2})\s*\]\s*\\?\*\s*$").unwrap());
+    static SHARED_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?:^|\s+)(\$?)\[\s*(\d{1,2}(?:\s*\$?\+\$?\s*\d{1,2})+)\s*\](\$?)\s*$").unwrap());
+    if let Some(c) = QER_RE.captures(line) {
+        return Some(format!("{} [QER] [{} marks]", &line[..c.get(0)?.start()], &c[1]));
+    }
+    if let Some(c) = STARRED_RE.captures(line) {
+        return Some(format!("{} [{} marks]", &line[..c.get(0)?.start()], &c[1]));
+    }
+    let c = SHARED_RE.captures(line)?;
+    // (Not the end of a sum: "Work out 5 × [3 + 4]".)
+    let before = line[..c.get(0)?.start()].trim_end();
+    let in_maths = crate::validate::unescaped_dollars(before) % 2 == 1 || c[1] != c[3];
+    let sum = before.trim_end_matches('$').trim_end();
+    if in_maths || sum.ends_with(['+', '-', '−', '–', '×', '÷', '*', '/', '=', '(', '^']) || sum.ends_with("\\times") {
+        return None;
+    }
+    let shares: Vec<u32> = c[2].split('+').filter_map(|n| n.trim_matches(|c: char| c == '$' || c.is_whitespace()).parse().ok()).collect();
+    let shown = shares.iter().map(u32::to_string).collect::<Vec<_>>().join(" + ");
+    Some(format!("{} [{shown}] [{} marks]", &line[..c.get(0)?.start()], shares.iter().sum::<u32>()))
+}
+
 fn format_marks(blocks: &[String]) -> (Vec<String>, u32) {
+    let blocks: &[String] = &blocks
+        .iter()
+        .map(|b| if b.contains("```") { b.clone() } else { b.split('\n').map(|l| plain_allocations(l).unwrap_or_else(|| l.to_string())).collect::<Vec<_>>().join("\n") })
+        .collect::<Vec<_>>();
     let mut out = Vec::with_capacity(blocks.len());
     let mut total = 0u32;
     // Code is verbatim: an index in a listing is no allocation (AQA's CS
@@ -2281,6 +2312,35 @@ fn join_gapped_formulas(line: &str) -> String {
     out
 }
 
+/// The space between things a line sets apart (the words of a word bank, a
+/// speaker and the speech, two column headings): wide enough to tell
+/// "stays the same" from the words beside it. Neither the screen nor
+/// Markdown closes it up.
+pub(crate) const COLUMN_SPACE: &str = "\u{2003}\u{2003}";
+
+/// A line's column gaps, wide where they part two things and a word space
+/// after its label or before its allocation. A row of lettered options is
+/// left to the option list.
+fn column_spaces(line: &str) -> String {
+    static LABEL_RE: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"^\**(?:\(?(?:[a-z]|[ivx]{1,4}|\d{1,2})\)|\(?[A-Za-z]\)?|\d[\d .]*|[•●–\-*]|either|or|EITHER|OR|Either|Or)(?:\s*\((?:[a-z]|[ivx]{1,4})\))*[.)]?\**$").unwrap());
+    static TAG_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\**[\[(]\s*\d{1,2}(?:\s*[+×]\s*\d{1,2})?\s*(?:marks?)?\s*[\])]\**$").unwrap());
+    let cells: Vec<&str> = line.split('\t').map(str::trim).filter(|c| !c.is_empty()).collect();
+    let option = |c: &str, k: usize| c.starts_with((b'A' + k as u8) as char) && c[1..].starts_with(' ');
+    let options = cells.len() >= 2 && cells.len() <= 8 && cells.iter().enumerate().all(|(k, c)| option(c, k));
+    let mut out = String::with_capacity(line.len() + 16);
+    for (k, cell) in cells.iter().enumerate() {
+        if k > 0 {
+            // (A row of letters or numbers names columns; one alone at the
+            // start is the line's label.)
+            let labelled = k == 1 && LABEL_RE.is_match(cells[0]) && !LABEL_RE.is_match(cell);
+            out.push_str(if options || labelled || TAG_RE.is_match(&cell.replace('$', "")) { " " } else { COLUMN_SPACE });
+        }
+        out.push_str(cell);
+    }
+    out
+}
+
 fn normalize_layout(raw: &str) -> Normalized {
     let mut in_code = false;
     let lines: Vec<String> = raw
@@ -2295,13 +2355,12 @@ fn normalize_layout(raw: &str) -> Normalized {
             if in_code {
                 return t.to_string();
             }
-            // Column gaps are tab-separated; outside tables they read as a
-            // space (a leading tab would render as a code block), except
-            // between two formulas, where the gap stays wide.
+            // Column gaps are tab-separated; outside tables they stay wide
+            // (a tab would close up, or open a code block).
             if t.trim_start().starts_with('|') {
                 t.to_string()
             } else {
-                join_gapped_formulas(t).replace('\t', " ").trim().to_string()
+                column_spaces(&join_gapped_formulas(t))
             }
         })
         .collect();
@@ -2332,7 +2391,7 @@ fn layout_transcription(span: &QuestionSpan, body: &crate::layout::QuestionBody)
     // AQA part numbers are printed in boxes: this question's own number, then
     // a spaced dot ("0 1 . 2", "1 3 . 1"). A decimal at a line start ("2.4%
     // for the first year") is never a part label.
-    let aqa_part = regex::Regex::new(&format!(r"(?m)^[ \t]*(?:0[ \t]*)?{}[ \t]+\.[ \t]*([1-9])(?:[ \t]+|$)", digits)).unwrap();
+    let aqa_part = regex::Regex::new(&format!(r"(?m)^[ \t]*(?:0[ \t]*)?{}[ \t]+\.[ \t]*(1[0-9]|[1-9])(?:[ \t]+|$)", digits)).unwrap();
     let text = aqa_part
         .replace_all(&text, |c: &regex::Captures| format!("({}) ", (b'a' + c[1].parse::<u8>().unwrap_or(1) - 1) as char))
         .into_owned();
@@ -2351,7 +2410,7 @@ fn layout_transcription(span: &QuestionSpan, body: &crate::layout::QuestionBody)
 }
 
 /// The span lies on a page local OCR read.
-fn read_by_ocr(config: &PipelineConfig, span: &QuestionSpan) -> bool {
+pub(crate) fn read_by_ocr(config: &PipelineConfig, span: &QuestionSpan) -> bool {
     (span.start_page..=span.end_page).any(|p| config.ocr_pages.contains(&p))
 }
 
@@ -2703,7 +2762,7 @@ fn transcribe_span_with_marks(
     // Check the SANITIZED content: a run present pre-sanitize but dropped by
     // the sanitizer must still fail the gate.
     let sanitized_for_gate =
-        crate::sanitize::sanitize_question_content(&norm.content, span.number);
+        crate::pipeline::sanitize_card(config, span, &norm.content);
     if let Some(sup) = unrepresented_inline_superscript(config, span, &sanitized_for_gate) {
         eprintln!("[SUPERSCRIPT] Q{} unrecovered {:?}", span.number, sup);
         return Err("source_superscript_unrecovered");
@@ -2777,7 +2836,7 @@ pub fn try_deterministic_extraction(
     } else {
         crate::marker_client::clean_marker_markdown(&content)
     };
-    let sanitized = crate::sanitize::sanitize_question_content(&cleaned, span.number);
+    let sanitized = crate::pipeline::sanitize_card(config, span, &cleaned);
     let structural_errors = crate::validate::card_structure_errors(&sanitized, span.number);
     if !structural_errors.is_empty() {
         tier0_fallback(
@@ -2900,7 +2959,7 @@ pub fn try_local_recovery(
             reason = check_gates(&carved, &mut norm, span, config, available_figures).err().map(|r| r.to_string());
         }
         let content = with_footer_allocation(norm.content.clone(), norm.marks_total, &carved);
-        let sanitized = crate::sanitize::sanitize_question_content(&content, span.number);
+        let sanitized = crate::pipeline::sanitize_card(config, span, &content);
         if sanitized.trim().chars().count() < MIN_RECOVERED_CHARS {
             tier0_fallback(span.number, "recovery_too_little_content");
             return None;
@@ -3047,6 +3106,21 @@ mod tests {
     /// An index in a listing ("[7]" inside a fenced block) is no allocation:
     /// AQA's CS paper drew its stack S[7] … S[0] in code type, and Q2 counted
     /// 36 marks for its 11.
+    #[test]
+    fn a_sum_in_square_brackets_is_no_allocation() {
+        use super::plain_allocations;
+        assert_eq!(plain_allocations("Explain both views. [4+4]").as_deref(), Some("Explain both views. [4 + 4] [8 marks]"));
+        // OCR English Language, WJEC.
+        assert_eq!(plain_allocations("persuade your audience. [40]*").as_deref(), Some("persuade your audience. [40 marks]"));
+        assert_eq!(plain_allocations("Explain how. [6 QER]").as_deref(), Some("Explain how. [QER] [6 marks]"));
+        assert_eq!(plain_allocations("Explain both views. $[4 + 4]$").as_deref(), Some("Explain both views. [4 + 4] [8 marks]"));
+        assert_eq!(plain_allocations("Give the values of $x^{2}$ [2+2]").as_deref(), Some("Give the values of $x^{2}$ [2 + 2] [4 marks]"));
+        assert_eq!(plain_allocations("It sells at \\$5 each. Explain. [4+4]").as_deref(), Some("It sells at \\$5 each. Explain. [4 + 4] [8 marks]"));
+        for sum in ["Work out 5 × [3 + 4]", "Work out $5 \\times$ [3 + 4]", "Work out $5 \\times [3 + 4]$", "Work out 5[3 + 4]"] {
+            assert_eq!(plain_allocations(sum), None, "{sum}");
+        }
+    }
+
     #[test]
     fn an_index_in_code_is_no_allocation() {
         let blocks: Vec<String> = ["(c) What value will be returned? [1]", "```", "[7]", "[2]     Jib      Top = 2", "```", "(d) Explain. [2]"].iter().map(|s| s.to_string()).collect();

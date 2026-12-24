@@ -35,11 +35,17 @@ pub fn strip_question_heading(content: &str, number: u32) -> String {
         r"\A\s*0?[ \t]*{}[ \t]*(?:box[ \t]*)?\.[ \t]*[1-9]\b", digits
     )).unwrap();
     if subpart.is_match(content) { return content.to_string(); }
+    // The number is a word of the sentence: "Question 3 is about Text 2, …".
+    let sentence = regex::Regex::new(&format!(r"\A[ \t]*Question[ \t]+0?{number}[ \t]+(?:is|are|refers?|relates?|uses?|asks?)[ \t]")).unwrap();
+    if sentence.is_match(content) { return content.to_string(); }
     let re = regex::Regex::new(&format!(
-        // (OCR's "2*" marks an extended-response question: the mark stays.)
-        r"\A[ \t]*(?:box[ \t]+)?(?:Q(?:uestion)?\.?[ \t]*)?0?[ \t]*{}(?:[.)])?(\*)?(?:[ \t]+|[ \t]*\r?\n)(?:box[ \t]+)?", digits
+        // (OCR's "2*" and Edexcel's "*2" mark an extended-response question:
+        // the mark stays.)
+        r"\A[ \t]*(\\?\*[ \t]*)?(?:box[ \t]+)?(?:Q(?:uestion)?\.?[ \t]*)?0?[ \t]*{}(?:[.)])?(\*)?(?:[ \t]+|[ \t]*\r?\n)(?:box[ \t]+)?", digits
     )).unwrap();
-    re.replace(content, |c: &regex::Captures| if c.get(1).is_some() { r"\* ".to_string() } else { String::new() }).to_string()
+    // (Not over a diagram, where it would stand on a line of its own.)
+    let over_picture = |c: &regex::Captures| content[c[0].len()..].trim_start().starts_with(['!', '[']);
+    re.replace(content, |c: &regex::Captures| if c.get(1).or(c.get(2)).is_some() && !over_picture(c) { r"\* ".to_string() } else { String::new() }).to_string()
 }
 
 /// Wrap orphan text commands while preserving existing inline/display math
@@ -109,8 +115,16 @@ static INLINE_IB_RE: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"IB\$?/M/\$?[A-Za-z0-9$/]*").unwrap());
 
 pub fn strip_ocr_boilerplate(content: &str) -> String {
+    strip_boilerplate(content, true)
+}
+
+/// With `strays`, a margin's "box" that ran into the text goes too ("… the
+/// efficiency box."): text read in the stream's order holds such, text placed
+/// by its position on the page never does, and a box in it is the question's
+/// ("using a ray box.", "Write your answer in box A").
+fn strip_boilerplate(content: &str, strays: bool) -> String {
     let symbol_margin = regex::Regex::new(r"\b([A-Z])[ \t]+box[ \t]*\r?\n[ \t]*([0-9])\b").unwrap();
-    let content = symbol_margin.replace_all(content, |c: &regex::Captures| format!("${}_{}$", &c[1], &c[2]));
+    let content = if strays { symbol_margin.replace_all(content, |c: &regex::Captures| format!("${}_{}$", &c[1], &c[2])) } else { content.into() };
     let mut kept: Vec<&str> = Vec::new();
     for line in content.lines() {
         let t = line.trim();
@@ -125,6 +139,9 @@ pub fn strip_ocr_boilerplate(content: &str) -> String {
     }
     let out = kept.join("\n");
     let out = INLINE_IB_RE.replace_all(&out, "").to_string();
+    if !strays {
+        return collapse_blank_lines(out.trim());
+    }
     let out = INLINE_BOX_RE
         .replace_all(&out, |c: &regex::Captures| {
             let lead = c[1].trim_matches(|ch: char| !ch.is_alphanumeric()).to_ascii_lowercase();
@@ -780,7 +797,9 @@ pub fn tighten_mcq_lists(content: &str) -> String {
     let is_mcq_card = out.contains("- [MCQ:");
     // Strip stray part labels from the MCQ stem: "(i) ", "(a) ", "(iv) ".
     // MCQ cards only — structured questions legitimately use (a)/(b) labels.
-    if is_mcq_card {
+    // (A card whose later parts are labelled keeps its first label too.)
+    let parts = out.lines().skip_while(|l| !l.starts_with("- [MCQ:")).any(|l| stem_label_re().is_match(l));
+    if is_mcq_card && !parts {
         let mut lines: Vec<String> = out.split('\n').map(|s| s.to_string()).collect();
         for line in lines.iter_mut() {
             if line.starts_with("- [MCQ:") {
@@ -842,15 +861,26 @@ fn stem_label_re() -> &'static regex::Regex {
 /// noncharacter, which no source text contains).
 const CURRENCY: char = '\u{FDD2}';
 /// A currency sign the layout escaped: `\$` before an amount ("\$336",
-/// "\$ 675") or a bracket ("dollars (\$)"). The delimiter repairs count every
-/// `$`, and dropped these as unpaired.
-static CURRENCY_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\\\$( ?\d|\))").unwrap());
+/// "\$ 675"), a unit ("GDP (\$bn)"), a word or a bracket ("dollars (\$)"). The
+/// delimiter repairs count every `$`, and dropped these as unpaired. (`\$$`
+/// is a sign at the end of a formula.)
+static CURRENCY_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\\\$([^$\\]|\z)").unwrap());
 
 pub fn sanitize_question_content(content: &str, question_number: u32) -> String {
+    sanitize(content, question_number, true)
+}
+
+/// The same for text placed by its position on the page, and for a card made
+/// already: what stands in it, the question says.
+pub fn sanitize_placed_content(content: &str, question_number: u32) -> String {
+    sanitize(content, question_number, false)
+}
+
+fn sanitize(content: &str, question_number: u32, strays: bool) -> String {
     let t = content.replace("\r\n", "\n");
     let t = CURRENCY_RE.replace_all(&t, |c: &regex::Captures| format!("{CURRENCY}{}", &c[1])).into_owned();
     let t = strip_question_heading(&t, question_number);
-    let t = strip_ocr_boilerplate(&t);
+    let t = strip_boilerplate(&t, strays);
     let t = normalize_unicode_math(&t);
     let t = unwrap_sentence_math(&t);
     let mut t = balance_math_delimiters(&t);
@@ -1059,6 +1089,10 @@ mod tests {
         // The number goes; the printed extended-response mark stays.
         assert_eq!(strip_question_heading("2* There are more than 10 million dogs", 2), "\\* There are more than 10 million dogs");
         assert_eq!(strip_question_heading("2. There are", 2), "There are");
+        assert_eq!(strip_question_heading("*15 The diagram shows", 15), "\\* The diagram shows");
+        assert_eq!(strip_question_heading("*15\n\n![Diagram](a.png)", 15), "\n![Diagram](a.png)");
+        assert_eq!(strip_question_heading("*15\nThe table shows", 15), "\\* The table shows");
+        assert_eq!(strip_question_heading("*Hamlet* is a play", 2), "*Hamlet* is a play");
     }
 
     #[test]

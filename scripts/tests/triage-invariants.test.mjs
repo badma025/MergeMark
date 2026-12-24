@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { cardTextFindings, checkPaper, displayFindings } from "../lib/triage-invariants.mjs";
+import { cardFormatFindings, cardTextFindings, checkPaper, displayFindings } from "../lib/triage-invariants.mjs";
 
 const codes = (content) => cardTextFindings(content).map((f) => f.code);
 
@@ -46,8 +46,79 @@ test("the app shows what a card's text says", () => {
   assert.deepEqual(shows("Which?\n- [MCQ:D] lead\n**[1 mark]**", "Which?\n\n- [MCQ:D] lead **[1 mark]**"), ["option-box"]);
   assert.deepEqual(shows("(a) Which?\n(b) Why?", "Which?\n(b) Why?"), ["part-label-dropped"]);
   assert.deepEqual(shows("The .............. system is run", "The system is run"), ["gap-hidden"]);
+  assert.deepEqual(shows("How long does it take?\n............ hours ............ minutes", "How long does it take?"), []);
   assert.deepEqual(shows("6 $\\text{dm}^{3}$", "6 \\text{dm}$^{3}$"), ["latex-shown"]);
   assert.deepEqual(shows("| a | $-2$ | $-1$ |", "| a | ^{-2}$$ | $-1$ |"), ["table-row-changed"]);
+});
+
+test("faults in how a card is set are found", () => {
+  const found = (content) => cardFormatFindings(content).map((f) => f.code);
+  // Each as a card once had it (docs/CARD_FORMAT_1_0_PLAN.md)
+  const faults = {
+    "lost-tick": "Tick ( ) **one** box.\nIt is hot.",
+    "bracket-piece": "Find the matrix\n⎛ 2 ⎞",
+    "empty-root": "Work out $\\sqrt[3]{} + 2$",
+    "loose-script": "Write down the nucleon number of ${}^{-}$ 27.",
+    "words-subtracted": "The $\\text{enzyme}-\\text{substrate}$ complex forms.",
+    "ends-in-choice": "Explain one cause of the war.\n\n**[12 marks]**\nEITHER",
+    "starts-mid-sentence": "of the solution was found by titration.",
+    "lone-bullet": "You must\n•\nanswer in French.",
+    "answer-label": "- [MCQ:D] lead\nYour answer\n**[1 mark]**",
+    "part-number": "Name the part.\n0 3 . 2 Give one reason.",
+    "hyphen-minus": "Carrots hold $\\beta-\\text{carotene}$.",
+    "emphasis-open": "Write **two reasons.\nExplain each.",
+    "equal-options": "Which?\n- [MCQ:A] rises\n- [MCQ:B] rises\n- [MCQ:C] falls",
+    "missing-option": "Which?\n- [MCQ:A] rises\n- [MCQ:C] falls\n- [MCQ:D] stays",
+    "repeated-picture": "Look.\n![Diagram](a.png)\nLook again.\n![Diagram](a.png)",
+    "nothing-to-complete": "Complete the sentence.\nThe gas is called .",
+    "number-in-sentence": "He walked along the river until he came to the\n15\nold bridge and stopped.",
+    "prose-table": `| | The company was founded in ${"1998 and grew ".repeat(6)} |\n| --- | --- |\n| | It sells bread. |`,
+    "odd-sign": "The standard enthalpy change ΔHө is measured at 25 ◦C.",
+    "dollar-in-maths": "The rate is $£0.80 = \\$1$ today.",
+    "digits-together": "One hectare is $10 000\\mathrm{m}^{2}$.",
+    "loose-atoms": "Draw the structure.\nH H\nC C\nName it.",
+    "empty-gap": "The heart pumps blood through the . It has four chambers.",
+    "lone-sign": "The angle is 30\n°\nto the line.",
+    "notice": "Name it.\nEND OF QUESTIONS",
+    "first-part": "Look at the table.\n(b) Why?\n(c) How?",
+    "raised-point": "Given that $S_{xx} = 11503\\cdot91304$, find $r$.",
+    "heading-row": "|  |  |\n| --- | --- |\n| Time | Distance |\n| 1 | 20 |\n| 2 | 35 |",
+    "no-arrow": "Balance it.\n$2\\mathrm{H}_{2} + \\mathrm{O}_{2}\\quad 2\\mathrm{H}^{+} + \\mathrm{OH}^{-}$",
+    "nothing-to-draw-on": "Draw the graph of $y = 2x$ on the grid.",
+    "lone-letter": "The bridge is shown here.\nP\nWork out the height of the bridge.",
+    "broken-line": `The volume of the paperweight was measured by lowering it into water and reading the\nscale on the cylinder.`,
+  };
+  assert.ok(found("*15 The diagram shows a filter.").includes("part-number"));
+  for (const text of [
+    "Complete the error interval for $t$.\n\n**[2 marks]**",
+    "Complete the molecular formula of the molecule.\nMolecular formula $= \\mathrm{C}$ H",
+    "(i) Complete the order of hardness of the samples.\nD  C",
+    "Complete the electronic configuration of the chloride ion.",
+    "Complete the probability distribution table.\nProbability  0.64",
+  ]) assert.ok(found(text).includes("nothing-to-complete"), text);
+  for (const [code, text] of Object.entries(faults)) assert.ok(found(text).includes(code), `${code}: ${JSON.stringify(found(text))}`);
+  // What a question prints for itself
+  for (const text of [
+    "Tick (✓) **one** box.\n- [MCQ:A] iron\n- [MCQ:B] neon",
+    "(i) (a) Explain why.\n(b) Show that it is divergent.\n(ii) Find $p$.",
+    "Which pair?\n- [MCQ:A] ![Diagram](a.png)\n- [MCQ:B] ![Diagram](b.png)",
+    "Complete the sentence.\nThe gas is called __________ .",
+    "Complete the balanced half-equation.\n$\\rightarrow \\mathrm{O}_2 +$",
+    "| x | 1 | 2 |\n| --- | --- | --- |\n| y |  | 5 |\n(a) Complete the table.",
+    "Complete the table in the Printed Answer Booklet.",
+    "\\* Discuss the use of drones.",
+    "$2\\mathrm{H}_{2} + \\mathrm{O}_{2} + \\mathrm{N}_{2} \\rightarrow 2\\mathrm{H}_{2}\\mathrm{O}$",
+    "|  | Boys | Girls |\n| --- | --- | --- |\n| Walk | 3 | 4 |\n| Bus | 5 | 6 |",
+    "Show that $2 \\cdot 3 \\cdot 5 = 30$.",
+    "5 │ He walked along the river until he came to the old bridge and the\nmill beside it.",
+    "© Nicholas Toh/Alamy Stock Photo\nDescribe the photograph.",
+    "Work out $\\left(\\frac{1}{2}\\right)^{3}$ and $\\sqrt[3]{27}$.\n**Show your working.**",
+    "from *A Toccata of Galuppi’s*\nI\nOh Galuppi, Baldassaro, this is very sad to find!",
+    "It costs \\$12 or \\$15, and $x$ is $\\log_3 2x + 10\\,000$.\n◦ iron\n◦ neon",
+    "```\nprint(total\n)\n```\nWhat does the program print?",
+  ]) {
+    assert.deepEqual(found(text), [], text);
+  }
 });
 
 test("checkPaper reports what is left in a card's text", () => {
@@ -83,8 +154,11 @@ test("without its choices the same paper is over its printed total", { skip: !ex
 test("parts printed as EITHER … OR … count once against the card's marks", () => {
   // Edexcel A Economics Jun 2018 Q6: (a)-(e) and EITHER (f) OR (g), 60 marks.
   const content = "(a) Explain.\n**[4 marks]**\n(b) Assess.\n**[10 marks]**\n(c) Explain.\n**[5 marks]**\n(d) Explain.\n**[6 marks]**\n(e) Discuss.\n**[15 marks]**\nEITHER\n(f) Evaluate.\n**[20 marks]**\nOR\n(g) Evaluate.\n**[20 marks]**";
-  const { findings } = checkPaper({ cards: [{ question_number: 6, marks: 60, content, needs_review: false }], sourcePdf: null, cardsDir: ".", cert: {} });
-  assert.ok(!findings.some((f) => /marks-tag/.test(f.code)), JSON.stringify(findings));
+  // (However the words are set: "Either", "**Or**,".)
+  for (const printed of [content, content.replace("EITHER", "**Either**").replace("OR\n", "Or,\n")]) {
+    const { findings } = checkPaper({ cards: [{ question_number: 6, marks: 60, content: printed, needs_review: false }], sourcePdf: null, cardsDir: ".", cert: {} });
+    assert.ok(!findings.some((f) => /marks-tag/.test(f.code)), JSON.stringify(findings));
+  }
 });
 
 test("alternatives carrying different marks fail the paper", { skip: !existsSync(pdf) }, () => {

@@ -51,14 +51,15 @@ test('maths that is well formed is shown as stored', async () => {
     String.raw`Given $x = 3.$ Find the value of $y$.`,
     'Consumers aged 40–59 years are the largest group.',
   ]) {
-    assert.equal(displayMarkdown(card), card);
+    // (A unit's thin space aside, which has a test of its own below)
+    assert.equal(displayMarkdown(card).replaceAll('\\,', ' '), card);
   }
 });
 
 test('an index or a unit outside its maths is joined to it', async () => {
   const { displayMarkdown } = await import('./display-markdown.ts');
   assert.equal(displayMarkdown(String.raw`It is $4.0 \times 10$−6 \text{kg} here`), String.raw`It is $4.0 \times 10^{-6}$ \text{kg} here`.replace(String.raw`$ \text{kg}`, String.raw`\ \text{kg}$`));
-  assert.equal(displayMarkdown(String.raw`$7.1\text{C} \text{kg}$−1`), String.raw`$7.1\text{C} \text{kg}^{-1}$`);
+  assert.equal(displayMarkdown(String.raw`$7.1\text{C} \text{kg}$−1`), String.raw`$7.1\text{C}\,\text{kg}^{-1}$`);
   // A subtraction stays one
   assert.equal(displayMarkdown('Work out $x$ -5 now'), 'Work out $x$ -5 now');
 });
@@ -73,4 +74,66 @@ test('a vector in a sentence stays in it, one on its own line is set apart', asy
   assert.equal(displayMarkdown(String.raw`Given that` + '\n' + String.raw`$\mathbf{A} = \begin{pmatrix}18 & 5 \\ 8 & 6\end{pmatrix}$.`), String.raw`Given that` + '\n\n' + String.raw`$$\mathbf{A} = \begin{pmatrix}18 & 5 \\ 8 & 6\end{pmatrix}.$$`);
   // Edexcel M3 Jun 2004 Q3 (scanned): a sentence with an equals sign is not an equation
   assert.equal(displayMarkdown('Find\n\n(a) the speed of P when x = 2,\n\n**[7 marks]**'), 'Find\n\n(a) the speed of P when x = 2,\n\n**[7 marks]**');
+});
+
+test('the terms of a word bank keep to one line each', async () => {
+  const { displayMarkdown } = await import('./display-markdown.ts');
+  // CIE Computer Science Jun 2023 P1 Q4
+  const gap = '\u2003\u2003';
+  assert.equal(displayMarkdown(`Use the terms.\napplication${gap}assembly language${gap}central processing unit (CPU)`), `Use the terms.\napplication${gap}assembly\u00a0language${gap}central\u00a0processing\u00a0unit\u00a0(CPU)`);
+  // A sentence beside its line number wraps as any other
+  const line = `they help existing restaurant chains reach customers further away,${gap}5`;
+  assert.equal(displayMarkdown(line), line);
+});
+
+test('a table printed without a heading row shows none', async () => {
+  const { isEmptyTableHead } = await import('./preprocess-exam-markdown.ts');
+  const th = (...children) => ({ type: 'element', tagName: 'th', children });
+  const head = (...cells) => ({ children: [{ type: 'element', tagName: 'tr', children: cells }] });
+  assert.equal(isEmptyTableHead(head(th(), th())), true);
+  assert.equal(isEmptyTableHead(head(th(), th({ type: 'text', value: 'Mass (kg)' }))), false);
+  assert.equal(isEmptyTableHead(undefined), false);
+});
+
+test('units keep the spaces they are printed with', async () => {
+  const { displayMarkdown: shown } = await import('./display-markdown.ts');
+  assert.equal(shown('at $5 \\mathrm{m} \\mathrm{s}^{-2}$ down'), 'at $5\\,\\mathrm{m}\\,\\mathrm{s}^{-2}$ down');
+  assert.equal(shown('of $1.42 \\times 10^{-11} \\text{year}^{-1}$'), 'of $1.42 \\times 10^{-11}\\,\\text{year}^{-1}$');
+  assert.equal(shown('$8 \\mathrm{g}/\\text{dm}^{3}$'), '$8\\,\\mathrm{g}/\\text{dm}^{3}$');
+  // Formulae set tight, and words that bring their own spaces, stay as they are
+  assert.equal(shown('$\\mathrm{H}_2\\mathrm{O}$ and $2x \\text{ for } x$'), '$\\mathrm{H}_2\\mathrm{O}$ and $2x \\text{ for } x$');
+  // Amounts of money are no maths
+  assert.equal(shown('from \\$5 to \\$6 \\text{m}'), shown('from \\$5 to \\$6 \\text{m}').replace('\\,', ' '));
+});
+
+test('two tables one after the other stay two', async () => {
+  const { displayMarkdown: shown } = await import('./display-markdown.ts');
+  // Eduqas Computer Science 2024 C1 Q2: a truth table each for (i) and (ii)
+  const table = (...rows) => ['| Input | Output |', '| --- | --- |', ...rows].join('\n');
+  const card = `${table('| 0 | 1 |')}\n\n${table('| 0 | 0 |')}`;
+  assert.equal(shown(card), card);
+  // Rows a blank line parts are still one table
+  assert.equal(shown(`${table('| 0 | 1 |')}\n\n| 1 | 0 |`), table('| 0 | 1 |', '| 1 | 0 |'));
+});
+
+test('no line starts with the punctuation of the one before', async () => {
+  const { keepFrenchSpacing, remarkKeepPunctuation } = await import('./remark-keep-punctuation.ts');
+  const text = (value) => ({ type: 'text', value });
+  const maths = (value) => ({ type: 'inlineMath', value });
+  const shown = (...children) => {
+    const tree = { type: 'root', children: [{ type: 'paragraph', children }] };
+    remarkKeepPunctuation()(tree);
+    return tree.children[0].children.map((c) => (c.type === 'held' ? `<${c.children.map((k) => k.value).join('|')}>` : c.value));
+  };
+  // AQA Physics Jun 2017 P2 Q8: "… J kg⁻¹ K⁻¹" with its full stop on the next line
+  assert.deepEqual(shown(text('water is '), maths('4200\\,\\mathrm{J}\\,\\text{kg}^{-1}'), text('. Then')), ['water is ', '<4200\\,\\mathrm{J}\\,\\text{kg}^{-1}|.>', ' Then']);
+  assert.deepEqual(shown(text('the point ('), maths('x'), text(')')), ['the point ', '<(|x|)>']);
+  assert.deepEqual(shown(text('when '), maths('x'), text(' is')), ['when ', 'x', ' is']);
+  assert.deepEqual(shown(text('[MCQ:A]'), maths('x'), text('[1 mark]')), ['[MCQ:A]', 'x', '[1 mark]']);
+  // A long formula still breaks after its operators
+  const long = 'a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p + q + r + s';
+  assert.deepEqual(shown(maths(long), text('.')), [long, '.']);
+  // French
+  assert.equal(keepFrenchSpacing('les « gilets jaunes » : où ? Ici !'), 'les «\u00a0gilets jaunes\u00a0»\u00a0: où\u00a0? Ici\u00a0!');
+  assert.equal(keepFrenchSpacing('a ratio of 2 :3'), 'a ratio of 2 :3');
 });

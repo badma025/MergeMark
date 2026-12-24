@@ -78,12 +78,14 @@ function taggedMarks(content) {
   let choice = null;
   for (const raw of content.split("\n")) {
     const line = raw.trim();
-    if (line === "EITHER") {
+    // ("Either", "**OR**," too, as the import reads them)
+    const word = line.replace(/^[*_,:\s]+|[*_,:\s]+$/g, "").toUpperCase();
+    if (word === "EITHER") {
       if (choice) total += largest(choice);
       choice = { answered: [], current: 0, kind: null, opening: true };
     } else if (!choice) {
       total += marks(line);
-    } else if (line === "OR") {
+    } else if (word === "OR") {
       choice.answered.push(choice.current);
       choice.current = 0;
       choice.opening = true;
@@ -181,6 +183,117 @@ export function cardTextFindings(content) {
   return findings;
 }
 
+// The faults a blind audit found in how cards are set (docs/CARD_FORMAT_1_0_PLAN.md),
+// each as something no question prints. `text` is the card's, `plain` the same
+// without tables, code and maths, `lines` its lines.
+const OPTION_LINE = /^- \[MCQ:([A-Z])\]\s*(.+)$/gm;
+const repeated = (list) => list.find((x, i) => list.indexOf(x) !== i);
+const between = (lines, middle, before, after) => {
+  for (let i = 1; i < lines.length; i += 1) {
+    const next = lines[i + 1] ?? "";
+    if (middle.test(lines[i]) && before.test(lines[i - 1]) && after.test(next)) return `${lines[i - 1].slice(-30)} / ${lines[i].slice(0, 30)} / ${next.slice(0, 30)}`;
+  }
+  return null;
+};
+// What a question asks to complete is on its card: a table or a drawing
+// anywhere on it (or the labels of its boxes, or it is in the answer booklet);
+// anything else within the task's own part, as a gap, a picture, a table, a
+// program, an open equation, or words to choose from.
+const COMPLETE_TASK = /^\W*(?:\((?:[a-z]|[ivx]+)\)\s*)*complete (?:the|this|these|each)(?: (?!table|diagram|graph)[\w-]+){0,3}? (sentences?|statements?|equations?|expressions?|formulae?|calculation|sum|interval|inequality|inequalities|configurations?|coordinates|order|sequence|box(?:es)?|tables?|diagrams?|graphs?|grid)\b[^\n]*/gim;
+const nothingToComplete = (text) => {
+  for (const task of text.matchAll(COMPLETE_TASK)) {
+    const after = text.slice(task.index + task[0].length);
+    const [rest, label, next] = after.split(/\n\W*\(([a-z]|[ivx]+)\)\s/);
+    // (A task set over several parts: "Complete these sentences.", then (a), (b))
+    const part = task[0] + rest + (label === "a" || label === "i" ? next : "");
+    if (/answer (?:book|sheet)/i.test(part)) continue;
+    const shown = /^(?:table|diagram|graph|grid)/i.test(task[1])
+      ? /!\[|^\|/m.test(text) || /:\s*\n[^\n]*:\s*$/m.test(after)
+      : /[_….]{4,}|…|\\ldots|!\[|\||□|\\square|\\rightarrow|```|=\$?\s*$|^- \[MCQ:/m.test(part) || /\bring\b/i.test(part) || (!/^(?:order|sequence)/i.test(task[1]) && /^[A-E]\b/m.test(part));
+    if (!shown) return task[0].trim();
+  }
+  return null;
+};
+// What stands between a pair of `$`, code left out.
+const formulas = (text) => [...text.replace(/```[\s\S]*?```|`[^`\n]*`/g, " ").matchAll(/(?<!\\)\$((?:\\.|[^$\\])+)\$/g)].map((m) => m[1]);
+const CARD_FORMAT = [
+  ["lost-tick", "the tick asked for is not shown", ({ text }) => /\b(?:tick|cross|ticks)\s*\(\s*\)/i.exec(text)?.[0]],
+  ["bracket-piece", "a tall bracket came apart", ({ text }) => /[⎛⎜⎝⎞⎟⎠⎡⎢⎣⎤⎥⎦⎧⎨⎩⎪⎫⎬⎭]/.exec(text)?.[0]],
+  ["empty-root", "a root or fraction with nothing in it", ({ text }) => /\\sqrt(?:\[[^\]]*\])?\{\s*\}|\\frac\{\s*\}|\\frac\{[^{}]*\}\{\s*\}/.exec(text)?.[0]],
+  ["loose-script", "a raised or lowered part stands on nothing", ({ text }) => (/(?<![A-Za-z}\)\]])\{\}_\{\w\}\s*[+=−-]|\{\}\^\{[-−–]\}|\{\}[\^_]\{\\text\{[a-z ]{3,}/.exec(text) ?? /\\text\{(?!(?:cm|mm|km|dm|nm|kg|ms|mol|bar|units?)\})[a-z]{2,}\}\^\{\d+\}\\(?:mathrm|text)\{[A-Z]/.exec(text))?.[0]],
+  ["words-subtracted", "a hyphen between words is a minus sign", ({ text }) => /\\(?:text|mathrm)\{[a-z]{3,}\}\s*-\s*\\(?:text|mathrm)\{[a-z]{3,}\}/.exec(text)?.[0]],
+  ["ends-in-choice", "the next question's EITHER or OR is on the card", ({ text }) => /\n\W*(?:either|or)\W*$/i.exec(text.replace(MARK_TAG, "").trimEnd())?.[0]],
+  ["starts-mid-sentence", "the card starts in the middle of a sentence", ({ text }) => /^\**[a-z]{2,} [a-z]+/.exec(text.trimStart())?.[0]],
+  ["lone-bullet", "a bullet without its text", ({ text }) => /^\s*[•●▪■◦]\s*$/m.exec(text)?.[0]],
+  ["answer-label", "the label of an answer space is on the card", ({ text }) => /^\W*Your answer\W*$/m.exec(text)?.[0]],
+  ["part-number", "the paper's own part number is on the card", ({ text }) => (/^\W*0 [1-9] ?\. ?[1-9]/m.exec(text) ?? /^\\?\*\d{1,2}(?=\s)/.exec(text.trimStart()))?.[0]],
+  ["hyphen-minus", "the hyphen after a Greek letter is a minus sign", ({ text }) => /\\(?:alpha|beta|gamma)\s*-\s*\\(?:text|mathrm)\{[a-z]{3,}/.exec(text)?.[0]],
+  ["emphasis-open", "bold print is opened and never closed", ({ plain }) => plain.replace(/\\\*/g, "").split("\n").find((line) => (line.match(/\*\*/g) ?? []).length % 2)],
+  ["equal-options", "two options say the same", ({ text }) => repeated([...text.matchAll(OPTION_LINE)].map((m) => m[2].trim()).filter((o) => !o.startsWith("![")))],
+  ["missing-option", "an option is missing", ({ text }) => {
+    const letters = [...text.matchAll(OPTION_LINE)].map((m) => m[1]);
+    const before = (letter) => String.fromCharCode(letter.charCodeAt(0) - 1);
+    return letters.find((letter) => letter !== "A" && !letters.includes(before(letter)));
+  }],
+  ["repeated-picture", "the same picture is shown twice", ({ text }) => repeated([...text.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((m) => m[1]))],
+  ["nothing-to-complete", "nothing is left to complete", ({ text }) => nothingToComplete(text)],
+  ["number-in-sentence", "a page or line number is in a sentence", ({ lines }) => between(lines, /^\d{1,3}$/, /.{25}[a-z,]$/, /^[a-z]{2,} /)],
+  ["prose-table", "text is set as a table", ({ text }) => /^\|\s*\|\s*[A-Za-z][^|]{60,}\|\s*$\n^\| --- \| --- \|/m.exec(text)?.[0]],
+  ["odd-sign", "a sign is a look-alike the app has no form for", ({ plain }) => /.{0,20}(?:\d ?◦|[ө⦵⏐〈〉])/.exec(plain)?.[0]],
+  ["dollar-in-maths", "a dollar sign inside maths ends it on screen", ({ text }) => formulas(text).find((f) => /\\\$/.test(f))],
+  ["digits-together", "a printed space between digits is lost in maths", ({ text }) => formulas(text).find((f) => /(?:^|[^_^\d.])[\d.]*\d \d/.test(f))],
+  ["loose-atoms", "a structure's letters are loose in the text", ({ lines }) => {
+    const atoms = (line) => /^\$?(?:\\mathrm\{)?[CHON](?:\}| [CHON])*\$?(?: +\$?(?:\\mathrm\{)?[CHON]\}?\$?)*$/.test(line ?? "");
+    return lines.find((line, i) => atoms(line) && atoms(lines[i + 1]));
+  }],
+];
+// The same, where a question may print something like it.
+const CARD_FORMAT_LIKELY = [
+  ["empty-gap", "a gap to fill in may be lost", ({ plain }) => /^.*\b[a-z]{2,} \.(?:\s|$)(?!\s*[.…_]).*$/m.exec(plain)?.[0]],
+  ["lone-sign", "a sign stands on a line of its own", ({ lines }) => lines.find((line) => /^(?:°|\$\^\{?\\circ\}?\$|[_^~|]|[,.;:)\]])$/.test(line))],
+  ["notice", "a notice of the paper is on the card", ({ text }) => /^\W*(?:permission to reproduce|copyright (?:information|acknowledgements?)|blank page|end of (?:questions?|paper|examination))[^\n]*/im.exec(text)?.[0]],
+  ["first-part", "the first part's label may be lost", ({ text }) => {
+    const parts = [...text.matchAll(/^\**(?:\([ivx]+\)\**\s*\**)?\(([a-h])\)/gm)].map((m) => m[1]);
+    return parts.length && !parts.includes("a") ? `(${parts.join(")(")})` : null;
+  }],
+  ["raised-point", "a decimal point is a multiplication dot", ({ text }) => /\d\\cdot\d+/.exec(text)?.[0]],
+  ["heading-row", "a table's headings are in its first row of values", ({ text }) => {
+    const cells = (line) => (line ?? "").split("|").slice(1, -1).map((cell) => cell.trim());
+    const word = (cell) => /[A-Za-z]{3}/.test(cell.replace(/\\[a-z]+/g, "")) && !/^\W*\d/.test(cell);
+    const value = (cell) => /^[^A-Za-z]*$/.test(cell);
+    const lines = text.split("\n");
+    return lines.find((line, i) => {
+      if (!/^\|(?:\s*\|)+\s*$/.test(lines[i - 2] ?? "") || !/^\|(?: *:?-+:? *\|)+/.test(lines[i - 1] ?? "")) return false;
+      const rows = [];
+      for (let j = i + 1; lines[j]?.startsWith("|"); j += 1) rows.push(cells(lines[j]));
+      const head = cells(line);
+      return head.length >= 2 && head.every(word) && rows.length >= 2 && rows.every((row) => row.slice(1).every(value)) && rows.some((row) => row.slice(1).some((cell) => /\d/.test(cell)));
+    });
+  }],
+  ["no-arrow", "an equation may have lost its arrow", ({ lines }) =>
+    lines.find((line) => {
+      const said = line.replace(/\\(?:rightarrow|leftarrow|longrightarrow|rightleftharpoons|xrightarrow|to)\b/g, "→").replace(/\\[a-z]+/g, "");
+      return !/^[-|!•]/.test(line) && (said.match(/\+/g) ?? []).length >= 2 && /\\(?:mathrm|text)\{[A-Z][a-z]?\}_/.test(line) && !/[=→⇌⟶≡←]|[a-z]{4,}/.test(said);
+    })],
+  ["nothing-to-draw-on", "the grid or axes to draw on are not shown", ({ text }) => (/!\[|\||\b(?:answer book(?:let)?|insert)\b/i.test(text) ? null : /[^.\n]*\b(?:plot|draw|sketch|shade)\b[^.\n]*\bon the (?:grid|axes|graph paper)\b[^.\n]*/i.exec(text)?.[0])],
+  ["lone-letter", "a label of a picture may be loose in the text", ({ lines }) => between(lines, /^\$?\\?(?:mathbf\{)?\**(?![IVX]\b)[B-Z]\**\}?\$?$/, /(?<![\\a-z])[a-z]{3}/, /(?<![\\a-z])[a-z]{3}/)],
+  ["broken-line", "a line breaks in the middle of a sentence", ({ text, lines }) => (text.includes("│") ? null : between(lines, /^[a-z]{2,} [a-z].*/, /^(?!- |\$).*[A-Za-z].{60,}[a-z,]$/, /^/))],
+];
+
+/// How a card is set, against the faults that card papers have shown before:
+/// what no question prints fails, what is only unlikely is a warning.
+export function cardFormatFindings(content) {
+  const text = String(content ?? "");
+  const noCode = text.replace(/```[\s\S]*?```|`[^`\n]*`/g, " ").replace(/^\|.*$/gm, "");
+  const card = { text, plain: noCode.replace(MATH_SPAN, "M"), lines: noCode.split("\n").map((line) => line.trim()).filter(Boolean) };
+  const found = (checks, severity) =>
+    checks.flatMap(([code, what, check]) => {
+      const hit = check(card);
+      return hit ? [{ severity, code, detail: `${what}: "${String(hit).trim().replace(/\s+/g, " ").slice(0, 100)}"` }] : [];
+    });
+  return [...found(CARD_FORMAT, "fail"), ...found(CARD_FORMAT_LIKELY, "warn")];
+}
+
 // Text with the parts the app may leave off or set differently taken out: gaps,
 // answer labels, mark tags, option markup, pictures, maths delimiters, spaces.
 const bareWords = (text) =>
@@ -191,7 +304,7 @@ const bareWords = (text) =>
     .replace(/\*{0,2}\[\d+\s*marks?\]\*{0,2}/g, "")
     .replace(/\\[lc]?dots|\\_|(?:[.…_]\s*){2,}/g, "")
     .replace(/[−–]/g, "-")
-    .replace(/[\s$]|\\\\|\\ /g, "");
+    .replace(/[\s$]|\\\\|\\[ ,]/g, "");
 
 const GAP_RUN = /(?:[._…]\s*){6,}/;
 
@@ -222,8 +335,8 @@ export function displayFindings(content, shown = displayMarkdown(String(content 
   for (const line of text.split("\n")) {
     if (/!\[|`/.test(line) || !/[A-Za-z]{2,}\W*(?:[._…]\s*){6,}\W*(?:[A-Za-z]{2,}|\.$)/.test(line)) continue;
     const words = bareWords(line);
-    // (Blanks for amounts, "...... cm, ...... cm", are answer space)
-    if (!/[A-Za-z]{4,}/.test(words)) continue;
+    // (Blanks for amounts, "...... cm, ...... cm" or "...... hours ...... minutes", are answer space)
+    if (!/[A-Za-z]{4,}/.test(words.replace(/(?:hour|minute|second|degree|gram|kilogram|litre)s?/g, ""))) continue;
     if (!lines.some((l) => bareWords(l).includes(words) && (GAP_RUN.test(l) || /\\ldots/.test(l)))) {
       add("gap-hidden", `a gap to fill in is not shown: "${line.trim().slice(0, 60)}"`);
       break;
@@ -281,7 +394,7 @@ export function checkPaper({ cards, sourcePdf, cardsDir, cert }) {
     if (c.needs_review) flagged += 1;
     if (content.trim().length < 20) add("fail", "empty-card", `content is ${content.trim().length} characters`, q);
     if (content.includes("�")) add("fail", "unidentified-glyph", "contains U+FFFD", q);
-    for (const f of [...cardTextFindings(content), ...displayFindings(content)]) add(f.severity, f.code, f.detail, q);
+    for (const f of [...cardTextFindings(content), ...cardFormatFindings(content), ...displayFindings(content)]) add(f.severity, f.code, f.detail, q);
     if (/[-]/u.test(content)) add("fail", "private-use-glyph", "contains an unmapped private-use glyph", q);
     if (!Number.isFinite(c.marks) || c.marks <= 0) add("warn", "no-marks", `marks=${JSON.stringify(c.marks)}`, q);
     const tagged = [...content.matchAll(MARK_TAG)].map((m) => Number(m[1]));

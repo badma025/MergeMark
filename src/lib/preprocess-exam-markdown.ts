@@ -27,6 +27,44 @@ export const MATH_ENVS = [
  */
 export const PLACEHOLDER_TOKENS = ['[DIAGRAM_PLACEHOLDER]', '[VISUAL_MCQ_PLACEHOLDER]'] as const;
 
+/** The space the import leaves between things a line sets apart in columns. */
+const COLUMN_SPACE = '\u2003\u2003';
+
+/**
+ * Maths mode drops the space the paper prints between a number and its unit
+ * and between the parts of a unit ("5 m s⁻²" would read "5ms⁻²"): a thin space
+ * takes its place.
+ */
+export function spaceUnits(text: string): string {
+  const scripts = String.raw`(?:[_^](?:\{[^{}]*\}|[A-Za-z0-9]))*`;
+  const gap = new RegExp(String.raw`(\d${scripts}|\\(?:mathrm|text)\{[^{}]*[^{} ]\}${scripts}) +(?=\\(?:mathrm|text)\{[^{} ])`, 'g');
+  return text.replace(/(?<!\\)(?:\$\$[^$]+\$\$|\$(?:\\.|[^$\\\n])+\$)/g, (span) => span.replace(gap, '$1\\,'));
+}
+
+/**
+ * A short term of a word bank ("central processing unit") keeps to one line:
+ * broken over two, its halves read as two terms.
+ */
+export function keepColumnTermsWhole(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      if (!line.includes(COLUMN_SPACE) || line.trimStart().startsWith('|')) return line;
+      return line
+        .split(COLUMN_SPACE)
+        .map((cell) => (cell.length <= 32 && !/[$`[\]]/.test(cell) ? cell.replace(/ /g, '\u00a0') : cell))
+        .join(COLUMN_SPACE);
+    })
+    .join('\n');
+}
+
+/** A table the paper prints without a heading row: Markdown stores an empty one. */
+export function isEmptyTableHead(head: { children?: unknown[] } | undefined): boolean {
+  const cells = (head?.children ?? []).flatMap((row) => (row as { children?: unknown[] }).children ?? []) as { type?: string; children?: unknown[] }[];
+  const th = cells.filter((cell) => cell.type === 'element');
+  return th.length > 0 && th.every((cell) => !cell.children?.length);
+}
+
 /**
  * Strip backend placeholder tokens so they can never reach the DOM as literal text.
  */
@@ -234,7 +272,8 @@ export function normalizeMarkdownTables(text: string): string {
       for (let j = i + 1; j < lines.length; j++) {
         const look = lines[j].trim();
         if (look === '') continue;
-        if (isTableLine(look)) nextIsTable = true;
+        // (A row with a delimiter row under it heads a table of its own.)
+        if (isTableLine(look)) nextIsTable = !isDelimiterRow(lines[j + 1] ?? '');
         break;
       }
       if (!nextIsTable) {

@@ -75,7 +75,7 @@ async fn main() -> Result<(), String> {
         let pages = mergemark_lib::pdf_render::load_layout_pages(std::path::Path::new(&pdf_path)).ok_or("layout unavailable")?;
         let mut s = String::new();
         for lp in &pages {
-            s.push_str(&format!("===== page {} ({}x{})\nfigures {:?}\ndrawings {:?}\n{}", lp.page + 1, lp.width, lp.height, lp.figures, lp.drawings, lp.debug()));
+            s.push_str(&format!("===== page {} ({}x{})\nfigures {:?} blank {:?}\ndrawings {:?}\ncrops {}\nparts {}\nruns {}\n{}", lp.page + 1, lp.width, lp.height, lp.figures, lp.blank_grids, lp.drawings, lp.figures.iter().map(|r| format!("{:?}", mergemark_lib::layout::figure_crop_rect(lp, *r).map(|v| v.round()))).collect::<Vec<_>>().join(" "), lp.parts.iter().map(|p| format!("{:?}{:?}", p.kind, p.rect.map(|v| v.round()))).collect::<Vec<_>>().join(" "), lp.runs.iter().map(|r| format!("{:?}{}{}{}", r.rect.map(|v| v.round()), r.chars, if r.prose { "P" } else { "" }, r.furniture.map(|f| format!("{f:?}")).unwrap_or_default())).collect::<Vec<_>>().join(" "), lp.debug()));
         }
         std::fs::write(out_dir.join("layout_pages.txt"), s).map_err(|e| e.to_string())?;
         let map = mergemark_lib::layout::build_layout_map(&pages);
@@ -223,7 +223,7 @@ async fn main() -> Result<(), String> {
         }
         // Same sanitizer gate as the persistence seam.
         let content =
-            mergemark_lib::sanitize::sanitize_question_content(&q.content, q.question_number);
+            mergemark_lib::sanitize::sanitize_placed_content(&q.content, q.question_number);
         let errs = mergemark_lib::validate::card_structure_errors(&content, q.question_number);
         if !errs.is_empty() {
             flagged += 1;
@@ -253,7 +253,7 @@ async fn main() -> Result<(), String> {
                 "marks": q.marks,
                 "topics": q.topics,
                 "needs_review": q.needs_review,
-                "content": mergemark_lib::sanitize::sanitize_question_content(
+                "content": mergemark_lib::sanitize::sanitize_placed_content(
                     &q.content, q.question_number,
                 ),
             })

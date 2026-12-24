@@ -358,7 +358,10 @@ async fn repair_old_library(pool: &SqlitePool) -> Result<(), sqlx::Error> {
 /// and it has no suggestions; the topic model gives them on a fresh import.
 /// v12: a cached v11 card can have lost its currency signs ("\336" for
 /// "$336") or kept a page's "Turn over" line.
-pub const EXTRACTION_CACHE_VERSION: u32 = 12;
+/// v13: how cards are set (docs/CARD_FORMAT_1_0_PLAN.md): a cached v12 card
+/// can lack its source, its arrows or its marks, and breaks its lines where
+/// the paper did.
+pub const EXTRACTION_CACHE_VERSION: u32 = 13;
 
 /// Compute a deterministic cache key from file content + parameters.
 /// Uses a fast FNV-1a hash of the file bytes (not cryptographic, just

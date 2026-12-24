@@ -11,7 +11,7 @@
  * 6. Detects and normalizes sequential MCQ options (A, B, C, D)
  */
 
-import { MATH_ENVS, healLatexDelimiters, fixSpacedCommands, stripPlaceholderTokens, stripEmptyDisplayMath, fixTabMangledLatex, protectCode } from './preprocess-exam-markdown.ts';
+import { MATH_ENVS, healLatexDelimiters, keepColumnTermsWhole, spaceUnits, fixSpacedCommands, stripPlaceholderTokens, stripEmptyDisplayMath, fixTabMangledLatex, protectCode } from './preprocess-exam-markdown.ts';
 import { normalizeMCQOptions } from './preprocess-mcq.ts';
 
 /**
@@ -360,6 +360,12 @@ export function preprocessExamMarkdown(raw: string): string {
 
   // 6. Detect and restructure MCQs into standardized components
   s = normalizeMCQOptions(s);
+
+  // 6.5 Terms set apart in columns do not break in the middle
+  s = keepColumnTermsWhole(s);
+
+  // 6.6 Units keep the spaces they are printed with
+  s = spaceUnits(s);
 
   // 7. Clean excessive blank lines (3+ to 2)
   s = s.replace(/\n{3,}/g, '\n\n');

@@ -15,6 +15,8 @@ mod geometry;
 pub mod layout;
 pub mod mark_scheme_deterministic;
 pub mod ocr;
+mod openings;
+mod outlines;
 pub mod pdf_render;
 pub mod pipeline;
 pub mod sanitize;

@@ -533,6 +533,7 @@ const PREAMBLE: &str = r"\documentclass[11pt,a4paper]{article}
 \DeclareUnicodeCharacter{2714}{\ensuremath{\checkmark}}
 \DeclareUnicodeCharacter{2717}{\ensuremath{\times}}
 \DeclareUnicodeCharacter{2610}{\ensuremath{\square}}
+\DeclareUnicodeCharacter{2612}{\ensuremath{\boxtimes}}
 \DeclareUnicodeCharacter{25A1}{\ensuremath{\square}}
 % A blank a question prints to write on: \answerfill runs to the end of its
 % line, with 7mm clear above it; \answerblank is short, in a sentence or a table.
@@ -703,8 +704,8 @@ mod tests {
     /// characters pdflatex knows, not errors that drop them from the paper.
     #[test]
     fn ticks_and_boxes_are_typeset() {
-        let tex = question_paper_latex(&[question("Tick (✓) one box. ☐ □ ✗ ✔ **[1 mark]**", 1, "Physics")], &options(Layout::Gcse)).unwrap();
-        for code in ["2713", "2714", "2717", "2610", "25A1"] {
+        let tex = question_paper_latex(&[question("Tick (✓) one box. ☐ □ ✗ ✔ ☒ **[1 mark]**", 1, "Physics")], &options(Layout::Gcse)).unwrap();
+        for code in ["2713", "2714", "2717", "2610", "2612", "25A1"] {
             assert!(tex.contains(&format!("\\DeclareUnicodeCharacter{{{code}}}")), "{code}");
         }
     }

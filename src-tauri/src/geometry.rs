@@ -900,26 +900,28 @@ pub fn expand_clamped(cur: &RectPt, goal: &RectPt, barriers: &[RectPt], pad_pt: 
 /// room outside the plotted rectangle for vertical axis titles/units on the
 /// left and tick labels/axis titles below the x-axis.
 /// Crop a figure whose box is already its exact extent (drawn strokes and
-/// their labels, from the page layout): a hairline margin, and none of the
+/// their labels, from the page layout, with its margin): none of the
 /// padding, edge-text trimming or margin heuristics meant for proposed
 /// boxes — those cut away labels set at a figure's edge. Answer grids are
 /// still refused unless the question asks to read one.
-pub fn crop_exact(img: &image::DynamicImage, bbox: &[f32], ignore_grid: bool, pad_frac: f32) -> Result<image::RgbaImage, CropReject> {
+pub fn crop_exact(img: &image::DynamicImage, bbox: &[f32], ignore_grid: bool) -> Result<image::RgbaImage, CropReject> {
     use image::GenericImageView;
     let (img_w, img_h) = img.dimensions();
     let rect = sanitize_bbox(bbox, img_w, img_h).ok_or(CropReject::BadBox)?;
-    let pad = (img_w.min(img_h) as f32 * pad_frac.max(0.0)).round() as u32;
-    let expanded = expand_rect(rect, pad, pad, pad, pad, img_w, img_h);
-    if expanded.w < MIN_EDGE_PX || expanded.h < MIN_EDGE_PX {
+    if rect.w < MIN_EDGE_PX || rect.h < MIN_EDGE_PX {
         return Err(CropReject::BadBox);
     }
     let mut owned = img.clone();
-    let cropped = image::imageops::crop(&mut owned, expanded.x, expanded.y, expanded.w, expanded.h).to_image();
+    let cropped = image::imageops::crop(&mut owned, rect.x, rect.y, rect.w, rect.h).to_image();
     let gray = image::DynamicImage::ImageRgba8(cropped.clone()).to_luma8();
     // A figure's box shows its strokes: an (almost) inkless crop is no
     // picture of it.
+    // (Graph paper asked for by name may be ruled in the palest grey: its
+    // lines are then all over the crop.)
     let ink = gray.pixels().filter(|p| p.0[0] < 160).count();
-    if ink < 20.max((gray.width() * gray.height()) as usize / 2000) {
+    let pale = || gray.pixels().filter(|p| p.0[0] < 245).count();
+    let all = (gray.width() * gray.height()) as usize;
+    if ink < 20.max(all / 2000) && !(ignore_grid && pale() >= all / 50) {
         return Err(CropReject::Blank);
     }
     if !ignore_grid && looks_like_answer_grid(&gray) {
@@ -1207,12 +1209,12 @@ mod tests {
     #[test]
     fn an_exact_crop_with_no_ink_is_rejected() {
         let white = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(400, 400, image::Rgb([255, 255, 255])));
-        assert!(matches!(crop_exact(&white, &[0.2, 0.2, 0.5, 0.5], true, 0.004), Err(CropReject::Blank)));
+        assert!(matches!(crop_exact(&white, &[0.2, 0.2, 0.5, 0.5], true), Err(CropReject::Blank)));
         let mut drawn = image::RgbImage::from_pixel(400, 400, image::Rgb([255, 255, 255]));
         for x in 100..300 {
             drawn.put_pixel(x, 200, image::Rgb([0, 0, 0]));
         }
-        assert!(crop_exact(&image::DynamicImage::ImageRgb8(drawn), &[0.2, 0.2, 0.5, 0.5], true, 0.004).is_ok());
+        assert!(crop_exact(&image::DynamicImage::ImageRgb8(drawn), &[0.2, 0.2, 0.5, 0.5], true).is_ok());
     }
 
     #[test]

@@ -5,7 +5,9 @@ import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import 'katex/dist/katex.min.css';
 import { cn } from '@/lib/utils';
+import { isEmptyTableHead } from '@/lib/preprocess-exam-markdown';
 import { preprocessExamMarkdown } from '@/lib/preprocess-math';
+import { remarkKeepPunctuation } from '@/lib/remark-keep-punctuation';
 import { remarkMathFix } from '@/lib/remark-math-fix';
 import type { Root, Paragraph } from 'mdast';
 import { visit } from 'unist-util-visit';
@@ -319,7 +321,7 @@ export const ExamMarkdownRenderer = memo(function ExamMarkdownRenderer({
         )}
       >
         <ReactMarkdown
-          remarkPlugins={[remarkMath, remarkGfm, remarkPreserveBreaks, remarkMathFix]}
+          remarkPlugins={[remarkMath, remarkGfm, remarkPreserveBreaks, remarkMathFix, remarkKeepPunctuation]}
           // throwOnError:false + errorColor: a failed math block renders as a
           // short styled token instead of crashing the render pass or
           // swallowing the text / MCQ grid below it.
@@ -369,9 +371,10 @@ export const ExamMarkdownRenderer = memo(function ExamMarkdownRenderer({
                 <table className="w-full text-sm text-left border-collapse" {...tableProps} />
               </div>
             ),
-            thead: ({ node, ...theadProps }) => (
-              <thead className="bg-muted/60 dark:bg-muted/40 border-b border-border/80 text-foreground" {...theadProps} />
-            ),
+            thead: ({ node, ...theadProps }) =>
+              isEmptyTableHead(node) ? null : (
+                <thead className="bg-muted/60 dark:bg-muted/40 border-b border-border/80 text-foreground" {...theadProps} />
+              ),
             tbody: ({ node, ...tbodyProps }) => (
               <tbody className="divide-y divide-border/50 text-foreground" {...tbodyProps} />
             ),

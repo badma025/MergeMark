@@ -1047,7 +1047,7 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
                 // Same sanitizer gate as the fresh-import path so cached cards
                 // can never reintroduce formatting corruption.
                 let content =
-                    crate::sanitize::sanitize_question_content(&q.content, q.question_number.unwrap_or(0) as u32);
+                    crate::sanitize::sanitize_placed_content(&q.content, q.question_number.unwrap_or(0) as u32);
                 let _ = sqlx::query(
                     r#"
                     INSERT INTO questions (id, subject, subtopic, topics, suggested_topics, marks, content, math_snippet, is_code, paper_name, question_number, module, needs_review, answer_stale, source_path, source_sha256, source_first_page, source_last_page)
@@ -1092,7 +1092,7 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
             for q in &mut sanitized {
                 q.source_path = Some(source_path.clone());
                 q.source_sha256 = source_sha256.clone();
-                q.content = crate::sanitize::sanitize_question_content(
+                q.content = crate::sanitize::sanitize_placed_content(
                     &q.content,
                     q.question_number.unwrap_or(0) as u32,
                 );
@@ -1185,7 +1185,7 @@ pub(crate) async fn import_question_paper<H: ImportHost>(
         // strips OCR margin boilerplate, repairs unicode-minus exponents,
         // balances rogue `$` delimiters, unwraps sentence-level math,
         // reconstructs scrambled isotope notation, and tightens MCQ lists.
-        let content = crate::sanitize::sanitize_question_content(&q.content, q.question_number);
+        let content = crate::sanitize::sanitize_placed_content(&q.content, q.question_number);
         // Keep the existing row's UUID when we're refreshing it, and the
         // topics it has (a user's, or an earlier import's).
         let existing: Option<(String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
@@ -2045,7 +2045,7 @@ mod tests {
         .await
         .expect("the paper is read locally");
         let q1 = questions.iter().find(|q| q.question_number == Some(1)).expect("Q1 imported");
-        assert!(q1.content.contains("Tick (✓) one box.\n2\n6\n14\n20\n"), "{}", q1.content);
+        assert!(q1.content.contains("Tick (✓) **one** box.\n2\n6\n14\n20\n"), "{}", q1.content);
     }
 
     /// "box" after a possessive is the noun of its sentence, through the
@@ -2074,7 +2074,7 @@ mod tests {
         let card = |n: i64| questions.iter().find(|q| q.question_number == Some(n)).unwrap_or_else(|| panic!("Q{n} imported"));
         for n in [3, 4] {
             let q = card(n);
-            assert!(q.content.starts_with("Questions 3 and 4 refer to the following information."), "Q{n}: {}", q.content);
+            assert!(q.content.starts_with("**Questions 3 and 4 refer to the following information**."), "Q{n}: {}", q.content);
             assert!(q.content.contains("horizontal spring") && q.content.contains("![Diagram]("), "Q{n}: {}", q.content);
         }
         let q2 = card(2);

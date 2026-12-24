@@ -145,6 +145,28 @@ export const PAPERS = [
   // From the all-subjects measurement (subjects-v1): "sin" read as the sine function in prose
   { name: "ocr_englit_p1_nov21", file: "papers/used/English-Literature_A-level_Past-Papers_OCR__November_2021_QP_-_Paper_1_English_Literature_OCR_A-level.pdf", subject: "English Literature", module: "A-Level English Literature", cohort: "triage_fixtures" },
   { name: "aqa_spanish_rh_jun23", file: "papers/used/Spanish_GCSE__AQA-8698RH-QP-JUN23.pdf", subject: "Spanish", module: "GCSE Spanish", cohort: "triage_fixtures" },
+  // 1.0 card format: the papers the blind audit of 23 Dec 2026 found faults on.
+  { name: "ocrb_chem_p1_jun22", file: "papers/used/Chemistry_AL_OCRB_P1_Jun2022.pdf", subject: "Chemistry", module: "A-Level Chemistry", cohort: "triage_fixtures" },
+  { name: "cie_cs_p1_2023", file: "papers/used/ComputerScience_GCSE_CIE_P1_2023.pdf", subject: "Computer Science", module: "GCSE Computer Science", cohort: "triage_fixtures" },
+  { name: "ocr_law_p1_2023", file: "papers/used/Law_AL_OCR_P1_2023.pdf", subject: "Law", module: "A-Level Law", cohort: "triage_fixtures" },
+  { name: "eduqas_englit_c1_2023", file: "papers/used/EnglishLit_AL_Eduqas_C1_2023.pdf", subject: "English Literature", module: "A-Level English Literature", cohort: "triage_fixtures" },
+  { name: "cie_englit_p1_2022", file: "papers/used/EnglishLit_AL_CIE_P1_2022.pdf", subject: "English Literature", module: "A-Level English Literature", cohort: "triage_fixtures" },
+  { name: "cie_econ_p3_2023", file: "papers/used/Economics_AL_CIE_P3_2023.pdf", subject: "Economics", module: "A-Level Economics", cohort: "triage_fixtures" },
+  { name: "eduqas_cs_c1_2024", file: "papers/used/ComputerScience_GCSE_Eduqas_C1_2024.pdf", subject: "Computer Science", module: "GCSE Computer Science", cohort: "triage_fixtures" },
+  { name: "wjec_chem_u1f_jun22", file: "papers/used/Chemistry_GCSE_WJEC_U1F_Jun2022.pdf", subject: "Chemistry", module: "GCSE Chemistry", cohort: "triage_fixtures" },
+  { name: "ocrb_bio_p4h_jun23", file: "papers/used/Biology_GCSE_OCRB_P4H_Jun2023.pdf", subject: "Biology", module: "GCSE Biology", cohort: "triage_fixtures" },
+  { name: "edx_igcse_econ_jan23", file: "papers/used/Economics_GCSE_EdexcelIGCSE_P1_Jan2023.pdf", subject: "Economics", module: "GCSE Economics", cohort: "triage_fixtures" },
+  { name: "eduqas_econ_c2_2022", file: "papers/used/Economics_AL_Eduqas_C2_2022.pdf", subject: "Economics", module: "A-Level Economics", cohort: "triage_fixtures" },
+  { name: "edx_spanish_3h_2019", file: "papers/used/Spanish_GCSE_Edexcel_3H_2019.pdf", subject: "Spanish", module: "GCSE Spanish", cohort: "triage_fixtures" },
+  { name: "edx_french_3h_2023", file: "papers/used/French_GCSE_Edexcel_3H_2023.pdf", subject: "French", module: "GCSE French", cohort: "triage_fixtures" },
+  { name: "wjec_englang_u3_2019", file: "papers/used/EnglishLang_GCSE_WJEC_U3_2019.pdf", subject: "English Language", module: "GCSE English Language", cohort: "triage_fixtures" },
+  { name: "edx_history_p3_2022", file: "papers/used/History_GCSE_Edexcel_P3_2022.pdf", subject: "History", module: "GCSE History", cohort: "triage_fixtures" },
+  { name: "cie_phys_p3_jun23", file: "papers/used/Physics_GCSE_CIE_P3_Jun2023.pdf", subject: "Physics", module: "GCSE Physics", cohort: "triage_fixtures" },
+  { name: "edxb_econ_p2_2023", file: "papers/used/Economics_AL_EdexcelB_P2_2023.pdf", subject: "Economics", module: "A-Level Economics", cohort: "triage_fixtures" },
+  { name: "edx_french_p1_2024", file: "papers/used/French_AL_Edexcel_P1_2024.pdf", subject: "French", module: "A-Level French", cohort: "triage_fixtures" },
+  { name: "edx_politics_p2_2024", file: "papers/used/Politics_AL_Edexcel_P2_2024.pdf", subject: "Politics", module: "A-Level Politics", cohort: "triage_fixtures" },
+  { name: "aqa_business_p2_jun23", file: "papers/used/Business_GCSE__AQA-81322-QP-JUN23.pdf", subject: "Business", module: "GCSE Business", cohort: "triage_fixtures" },
+  { name: "ocr_gcse_p4h_jun22", file: "papers/used/Maths_GCSE_OCR_P4H_Jun2022.pdf", subject: "Mathematics", module: "GCSE Mathematics", cohort: "triage_fixtures" },
 ];
 
 export function slugFor(paperName) {

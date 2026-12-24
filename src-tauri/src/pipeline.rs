@@ -257,9 +257,10 @@ struct DiagramSaveRequest {
     ignore_grid: bool,
     graph_like: bool,
     /// The box is the figure's exact extent (strokes and labels from the
-    /// layout): crop it as given — with this hairline margin (a fraction
-    /// of the page) — without padding or edge-text trimming.
-    exact: Option<f32>,
+    /// layout): crop it as given, without padding or edge-text trimming.
+    exact: bool,
+    /// Quarter turns, clockwise, that set a figure printed sideways upright.
+    turns: u32,
     /// Page furniture pictures (`[x, y, w, h]` page fractions, like `bbox`)
     /// painted out of the crop: a QR code beside the figure is not part of it.
     mask: Vec<[f32; 4]>,
@@ -294,6 +295,7 @@ async fn persist_diagrams(
                 request.ignore_grid,
                 request.graph_like,
                 request.exact,
+                request.turns,
                 &request.mask,
             ));
         }
@@ -428,8 +430,8 @@ pub async fn run_question_pipeline<P: Progress>(
         Some(ev) if !ev.layout.is_empty() && ev.layout.len() == pages.len() => {
             let mut lmap = crate::layout::build_layout_map(&ev.layout);
             // A paper that prints no question number is one task, when its
-            // text layer finds no question either (`unnumbered_task`).
-            if lmap.questions.is_empty() && doc_map::build_text_only_map(&page_texts, pages.len(), &doc_map::scan_text_layer(&page_texts)).spans.is_empty() {
+            // text layer finds no first question either (`unnumbered_task`).
+            if lmap.questions.is_empty() && !doc_map::build_text_only_map(&page_texts, pages.len(), &doc_map::scan_text_layer(&page_texts)).spans.iter().any(|s| s.number == 1) {
                 lmap.questions.extend(crate::layout::unnumbered_task(&ev.layout));
             }
             report.anomalies.extend(lmap.anomalies.iter().cloned());
@@ -1153,6 +1155,15 @@ pub(crate) fn available_span_figures(
         .count()
 }
 
+/// The paper itself says that something the question asks about is not in it:
+/// "This poem is not reproduced here due to third party copyright
+/// restrictions", "Content removed due to copyright restrictions."
+fn withholds_material(content: &str) -> bool {
+    static RE_WITHHELD: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:removed|omitted|not\s+(?:been\s+)?(?:reproduced|included|shown))\b[^.]{0,60}\bcopyright\b").unwrap());
+    RE_WITHHELD.is_match(content)
+}
+
 async fn attach_detected_figures(
     config: &PipelineConfig,
     span: &QuestionSpan,
@@ -1162,6 +1173,18 @@ async fn attach_detected_figures(
     question: &mut BuiltQuestion,
     report: &mut ImportReport,
 ) {
+    if withholds_material(&question.content) {
+        question.needs_review = true;
+        let reason = format!("Question {}: the PDF leaves out material this question needs, for copyright; add it before use", span.number);
+        question.notes.push(reason.clone());
+        report.anomalies.push(reason);
+    }
+    if config.layout_questions.as_ref().and_then(|m| m.get(&span.number)).is_some_and(|b| b.holds_missed) {
+        question.needs_review = true;
+        let reason = format!("Question {}: part of another question, whose number was not found, may stand on this card", span.number);
+        question.notes.push(reason.clone());
+        report.anomalies.push(reason);
+    }
     let references = figure_reference_numbers(&question.content);
     let distinct: std::collections::BTreeSet<_> = references.iter().copied().collect();
     // Layout questions know from source geometry which diagrams are drawn
@@ -1320,8 +1343,8 @@ async fn attach_detected_figure_content(
                 kind.contains("graph") || kind.contains("chart") || kind.contains("plot")
             })
             .unwrap_or(false);
-        let ignore_grid =
-            validate::figure_references(content) > 0 && !validate::is_answer_grid_request(content);
+        let ignore_grid = fig.kind.as_deref() == Some(BLANK_GRID_KIND)
+            || validate::figure_references(content) > 0 && !validate::is_answer_grid_request(content);
         if config.pdf_path.is_none() {
             if let Some(page) = span_pages.iter().find(|(pi, _)| *pi == global_pi) {
                 if let Some(b64) = page.1.get_b64() {
@@ -1329,13 +1352,12 @@ async fn attach_detected_figure_content(
                 }
             }
         }
-        // A picture set inside a sentence is cropped to its own bounds: the
-        // punctuation printed after it belongs to the text.
-        let inline = fig.kind.as_deref() == Some(INLINE_FIGURE_KIND);
-        let mask = config
-            .layout_evidence
-            .as_ref()
-            .and_then(|ev| ev.layout.get(global_pi))
+        let page = config.layout_evidence.as_ref().and_then(|ev| ev.layout.get(global_pi));
+        let turns = page.filter(|_| exact && fig.bbox.len() == 4).map_or(0, |lp| {
+            let [x, y, w, h] = [fig.bbox[0] * lp.width, fig.bbox[1] * lp.height, fig.bbox[2] * lp.width, fig.bbox[3] * lp.height];
+            crate::layout::turned_print(lp, &[x, y, x + w, y + h])
+        });
+        let mask = page
             .map(|lp| {
                 let (w, h) = (lp.width.max(1.0), lp.height.max(1.0));
                 // Only a small picture (a code, a logo) is painted out: a
@@ -1352,7 +1374,8 @@ async fn attach_detected_figure_content(
             bbox: fig.bbox.to_vec(),
             ignore_grid,
             graph_like,
-            exact: exact.then_some(if inline { 0.0 } else { 0.004 }),
+            exact,
+            turns,
             mask,
         });
         figs.push(fig);
@@ -1395,7 +1418,7 @@ async fn attach_detected_figure_content(
                 fig.option_label
                     .as_deref()
                     .and_then(|l| l.trim().chars().next())
-                    .filter(|c| matches!(c, 'A'..='E'))
+                    .filter(|c| matches!(c, 'A'..='H'))
             })
             .collect();
         bind_detached_option_pairs(&links, &labels)
@@ -1470,7 +1493,7 @@ fn splice_layout_figures(
 ) -> Vec<Option<u32>> {
     let labels: Vec<Option<char>> = figs
         .iter()
-        .map(|f| f.option_label.as_deref().and_then(|l| l.trim().chars().next()).filter(|c| matches!(c, 'A'..='E')))
+        .map(|f| f.option_label.as_deref().and_then(|l| l.trim().chars().next()).filter(|c| matches!(c, 'A'..='H')))
         .collect();
     let mut letters: Vec<char> = labels.iter().flatten().copied().collect();
     letters.sort_unstable();
@@ -1509,8 +1532,9 @@ fn splice_layout_figures(
     let letter_line = |l: &str| {
         let t = l.trim();
         let t = t.strip_prefix("- [MCQ:").and_then(|r| r.get(2..)).map(str::trim).filter(|_| t.starts_with("- [MCQ:")).unwrap_or(t);
+        let printed = crate::layout::plain_line(t);
         t.is_empty() && l.trim().starts_with("- [MCQ:")
-            || !t.is_empty() && t.split_whitespace().all(|w| w.chars().count() == 1 && w.chars().all(|c| letters.contains(&c)))
+            || !printed.is_empty() && printed.split_whitespace().all(|w| w.chars().count() == 1 && w.chars().all(|c| letters.contains(&c)))
     };
     let stem: String = content.lines().filter(|l| !letter_line(l)).collect::<Vec<_>>().join("\n");
     let stem = stem.trim_end().to_string();
@@ -1931,6 +1955,12 @@ fn source_pages(config: &PipelineConfig, span: &QuestionSpan) -> std::ops::Range
 /// The kind recorded for a picture set inside a line of text.
 const INLINE_FIGURE_KIND: &str = "inline";
 
+/// The kind recorded for a drawing whose extent was read from its strokes.
+const DRAWN_KIND: &str = "drawn";
+
+/// The kind recorded for graph paper or axes to draw on.
+const BLANK_GRID_KIND: &str = "blank grid";
+
 /// A layout question's figures in reading order, as (page, figure, crop
 /// rectangle in points): the detector's figures in the question's area (a
 /// figure that is a transcribed table excluded), and every diagram region
@@ -1949,10 +1979,23 @@ fn layout_question_figures(
         (a[2].min(b[2]) - a[0].max(b[0])).max(0.0) * (a[3].min(b[3]) - a[1].max(b[1])).max(0.0)
     }
     let mut out: Vec<(LayoutFigure, [f32; 4])> = Vec::new();
+    let asked = q.lines.iter().map(|&(p, l)| crate::layout::plain_line(&layout[p].lines[l].text)).collect::<Vec<_>>().join(" ");
+    let (draws, fills) = (crate::layout::asks_for_drawing(&asked), crate::layout::asks_to_fill_boxes(&asked));
     // (From the page of material printed ahead of it for it.)
-    for p in q.first_page()..=q.end_page {
+    for p in q.read_pages() {
         let Some(lp) = layout.get(p) else { continue };
         let (w, h) = (lp.width.max(1.0), lp.height.max(1.0));
+        if let Some(r) = q.attached.iter().find(|a| a.start_page == p).and_then(|a| a.whole) {
+            let figure = crate::pdf_render::DetectedFigure {
+                bbox: [r[0] / w, r[1] / h, (r[2] - r[0]) / w, (r[3] - r[1]) / h],
+                caption: None,
+                kind: Some(DRAWN_KIND.to_string()),
+                seg_confidence: FIGURE_SUPPLY_MIN_CONFIDENCE,
+                option_label: None,
+            };
+            out.push((LayoutFigure { page: p, figure, exact: true }, r));
+            continue;
+        }
         let mine = |r: &[f32; 4]| crate::layout::question_figure_window(layout, q, p, (r[1] + r[3]) * 0.5);
         let detected: Vec<(&crate::pdf_render::DetectedFigure, [f32; 4])> = page_figures
             .get(p)
@@ -1991,8 +2034,9 @@ fn layout_question_figures(
             let covered: f32 = lp.lines.iter().map(|l| overlap(d, &[l.x0, l.y0, l.x1, l.y1])).sum::<f32>()
                 + lp.tables.iter().map(|t| overlap(d, t)).sum::<f32>();
             let over_text = lp.tables.iter().chain(&lp.text_grids).any(|t| overlap(d, t) >= 0.2 * area(d));
-            // Nothing is drawn in it but text and ruled grids.
-            let undrawn = !lp.drawings.iter().any(|b| overlap(d, b) > 0.0);
+            // Nothing is drawn in it but text, ruled grids and boxes to tick.
+            let tick_box = |b: &[f32; 4]| lp.tick_boxes.iter().any(|t| b[0] >= t[0] - 1.0 && b[1] >= t[1] - 1.0 && b[2] <= t[2] + 1.0 && b[3] <= t[3] + 1.0);
+            let undrawn = !lp.drawings.iter().any(|b| overlap(d, b) > 0.0 && !tick_box(b));
             if covered >= 0.45 * area(d) || over_text || undrawn {
                 keep[i] = false;
             }
@@ -2021,7 +2065,11 @@ fn layout_question_figures(
                 keep[i] = false;
                 let d = &detected[i].1;
                 if !agrees && !spans_text[i] {
-                    rect = [rect[0].min(d[0]), rect[1].min(d[1]), rect[2].max(d[2]), rect[3].max(d[3])];
+                    // (As far as something is drawn in it.)
+                    for r in lp.parts.iter().filter(|p| p.kind == crate::layout::PartKind::Drawing && overlap(d, &p.rect) >= 0.5 * area(&p.rect)).map(|p| &p.rect).chain(lp.figures.iter().filter(|r| overlap(d, r) >= 0.5 * area(r))) {
+                        let r = crate::layout::figure_crop_rect(lp, *r);
+                        rect = crate::layout::both_boxes(rect, r);
+                    }
                 }
                 caption = caption.or_else(|| detected[i].0.caption.clone());
                 kind = kind.or_else(|| detected[i].0.kind.clone());
@@ -2030,6 +2078,38 @@ fn layout_question_figures(
                 bbox: [rect[0] / w, rect[1] / h, (rect[2] - rect[0]) / w, (rect[3] - rect[1]) / h],
                 caption,
                 kind,
+                seg_confidence: FIGURE_SUPPLY_MIN_CONFIDENCE,
+                option_label: None,
+            };
+            // (Two regions of one drawing may both reach all of it.)
+            if let Some((_, twin)) = extra.iter_mut().find(|(_, b)| overlap(b, &rect) >= 0.6 * area(b).min(area(&rect))) {
+                let u = crate::layout::both_boxes(*twin, rect);
+                *twin = u;
+                continue;
+            }
+            extra.push((LayoutFigure { page: p, figure, exact: true }, rect));
+        }
+        for (f, r) in extra.iter_mut() {
+            f.figure.bbox = [r[0] / w, r[1] / h, (r[2] - r[0]) / w, (r[3] - r[1]) / h];
+        }
+        // Graph paper and axes to draw on, where the question asks for it. (A
+        // second copy "if you need to redraw" is answer space.)
+        let empty = lp.blank_grids.iter().filter(|_| draws).chain(lp.blank_strays.iter().filter(|_| draws || fills));
+        for grid in empty.filter(|r| mine(r) && !crate::layout::written_over(lp, r)) {
+            let spare = lp.lines.iter().any(|l| l.y1 <= grid[1] + 2.0 && crate::layout::plain_line(&l.text).to_lowercase().contains("redraw") && mine(&[l.x0, l.y0, l.x1, l.y1]));
+            let rect = crate::layout::blank_grid_rect(lp, *grid);
+            for (i, (_, d)) in detected.iter().enumerate() {
+                if piece_of(d, &rect) {
+                    keep[i] = false;
+                }
+            }
+            if spare || extra.iter().any(|(_, r)| overlap(r, &rect) > 0.3 * area(&rect).min(area(r))) {
+                continue;
+            }
+            let figure = crate::pdf_render::DetectedFigure {
+                bbox: [rect[0] / w, rect[1] / h, (rect[2] - rect[0]) / w, (rect[3] - rect[1]) / h],
+                caption: None,
+                kind: Some(BLANK_GRID_KIND.to_string()),
                 seg_confidence: FIGURE_SUPPLY_MIN_CONFIDENCE,
                 option_label: None,
             };
@@ -2053,26 +2133,64 @@ fn layout_question_figures(
             };
             extra.push((LayoutFigure { page: p, figure, exact: true }, *im));
         }
-        let mut page_out: Vec<(LayoutFigure, [f32; 4])> = detected
-            .iter()
-            .zip(keep)
-            .filter(|(_, k)| *k)
-            .map(|((f, r), _)| (LayoutFigure { page: p, figure: (*f).clone(), exact: false }, *r))
-            .chain(extra)
-            .collect();
+        // A detector box the layout found no region for only says that
+        // something may be drawn there: the page's strokes say what, and how
+        // far it goes. (A scan has none.)
+        let mut drawn: Vec<(LayoutFigure, [f32; 4])> = Vec::new();
+        // (Its own strokes say so too, where no region came of them.)
+        let stray = crate::pdf_render::DetectedFigure { bbox: [0.0; 4], caption: None, kind: None, seg_confidence: FIGURE_SUPPLY_MIN_CONFIDENCE, option_label: None };
+        let own: Vec<[f32; 4]> = lp.strays.iter().copied().filter(|r| mine(r) && !crate::layout::written_over(lp, r)).collect();
+        let proposed = detected.iter().zip(&keep).filter(|(_, k)| **k).map(|((f, d), _)| (*f, *d)).chain(crate::layout::drawing_sets(lp, &own).into_iter().map(|r| (&stray, r)));
+        for (f, d) in proposed {
+            let (f, d) = (&f, &d);
+            if lp.ocr {
+                drawn.push((LayoutFigure { page: p, figure: (*f).clone(), exact: false }, *d));
+                continue;
+            }
+            let Some(r) = crate::layout::drawing_at(lp, *d, option_set >= 3 && f.option_label.is_some()) else {
+                continue;
+            };
+            // (A box over the top of the next question's drawing.)
+            if !mine(&r) && lp.figures.iter().any(|o| !mine(o) && overlap(o, &r) >= 0.5 * area(o)) {
+                continue;
+            }
+            // (Several boxes on one drawing are one picture of it.)
+            if extra.iter().chain(&drawn).any(|(o, b)| o.figure.kind.as_deref() != Some(INLINE_FIGURE_KIND) && overlap(b, &r) >= 0.6 * area(&r)) {
+                continue;
+            }
+            let mut figure = crate::pdf_render::DetectedFigure { bbox: [r[0] / w, r[1] / h, (r[2] - r[0]) / w, (r[3] - r[1]) / h], kind: Some(DRAWN_KIND.to_string()), ..(*f).clone() };
+            // (It takes the place of the pieces it holds.)
+            for list in [&mut extra, &mut drawn] {
+                list.retain(|(o, b)| {
+                    let kind = o.figure.kind.as_deref();
+                    let piece = !matches!(kind, Some(INLINE_FIGURE_KIND | BLANK_GRID_KIND)) && overlap(b, &r) >= 0.6 * area(b);
+                    if piece {
+                        figure.caption = figure.caption.take().or_else(|| o.figure.caption.clone());
+                    }
+                    !piece
+                });
+            }
+            drawn.push((LayoutFigure { page: p, figure, exact: true }, r));
+        }
+        let mut page_out: Vec<(LayoutFigure, [f32; 4])> = drawn.into_iter().chain(extra).collect();
         // Option letters printed over a row of figures ("A    B" above two
         // diagrams) name them left to right, one letter per figure.
-        for line in &lp.lines {
-            let letters: Vec<char> = line.text.split_whitespace().map(|w| w.chars().collect::<Vec<_>>()).filter_map(|w| (w.len() == 1).then(|| w[0])).collect();
+        // (Or each in its own figure, where they are part of the pictures.)
+        for line in lp.lines.iter().chain(lp.furniture.iter().filter(|l| l.furniture == Some(crate::layout::FurnitureKind::Figure))) {
+            let letters: Vec<char> = crate::layout::plain_line(&line.text).split_whitespace().map(|w| w.chars().collect::<Vec<_>>()).filter_map(|w| (w.len() == 1).then(|| w[0])).collect();
             if letters.is_empty()
-                || letters.len() != line.text.split_whitespace().count()
-                || !letters.iter().all(|c| matches!(c, 'A'..='E'))
+                || letters.len() != crate::layout::plain_line(&line.text).split_whitespace().count()
+                || line.furniture.is_some() && letters.len() < 2
+                || !letters.iter().all(|c| matches!(c, 'A'..='H'))
             {
                 continue;
             }
             let mut below: Vec<usize> = (0..page_out.len())
                 .filter(|&i| {
                     let r = page_out[i].1;
+                    if line.furniture.is_some() {
+                        return r[1] <= line.y0 + 1.0 && r[3] >= line.y1 - 1.0 && r[2] >= line.x0 && r[0] <= line.x1;
+                    }
                     r[1] >= line.y1 - 2.0 && r[1] <= line.y1 + 4.0 * line.size.max(6.0) && r[2] >= line.x0 - 10.0 && r[0] <= line.x1 + 10.0
                 })
                 .collect();
@@ -2086,11 +2204,47 @@ fn layout_question_figures(
                 }
             }
         }
+        // A letter printed beside each of a set of figures, A, B, C and so on
+        // (in a column, or two by two), names the one that holds it.
+        let names: Vec<Vec<char>> = page_out
+            .iter()
+            .map(|(f, r)| {
+                let within = |b: &[f32; 4]| b[0] >= r[0] - 1.0 && b[1] >= r[1] - 1.0 && b[2] <= r[2] + 1.0 && b[3] <= r[3] + 1.0;
+                let edge = |b: &[f32; 4]| b[2] <= r[0] + 0.3 * (r[2] - r[0]) || b[3] <= r[1] + 0.2 * (r[3] - r[1]);
+                let held: Vec<(char, bool)> = lp.runs.iter().filter(|t| f.exact && t.line.is_some() && within(&t.rect)).filter_map(|t| Some((t.letter.filter(|c| matches!(c, 'A'..='H'))?, edge(&t.rect)))).collect();
+                if held.len() == 1 && !held[0].1 { Vec::new() } else { held.into_iter().map(|h| h.0).collect() }
+            })
+            .collect();
+        let mut set: Vec<char> = names.iter().flatten().copied().collect();
+        set.sort_unstable();
+        if set.len() >= 3 && set.iter().enumerate().all(|(i, &c)| c == (b'A' + i as u8) as char) {
+            if names.iter().all(|n| n.len() <= 1) {
+                // (Closer to the page than a letter the detector found near.)
+                for ((f, _), n) in page_out.iter_mut().zip(&names) {
+                    f.figure.option_label = n.first().map(|c| c.to_string());
+                }
+            } else {
+                // (Two in one picture: the set is one picture.)
+                let mine: Vec<usize> = (0..page_out.len()).filter(|&i| !names[i].is_empty()).collect();
+                let u = mine.iter().map(|&i| page_out[i].1).reduce(|a, b| crate::layout::both_boxes(a, b)).unwrap_or_default();
+                let text = lp.runs.iter().any(|t| t.line.is_some() && t.prose && overlap(&t.rect, &u) > 0.0);
+                if mine.len() >= 2 && !text {
+                    for &i in mine[1..].iter().rev() {
+                        page_out.remove(i);
+                    }
+                    let (f, r) = &mut page_out[mine[0]];
+                    *r = u;
+                    f.figure.bbox = [u[0] / w, u[1] / h, (u[2] - u[0]) / w, (u[3] - u[1]) / h];
+                    f.figure.option_label = None;
+                }
+            }
+        }
         // A crop never takes in the question's own text lines (a detector box
         // reaching over the sentence above): it stops short of any body line
         // lying across it.
         for (f, r) in page_out.iter_mut() {
-            if f.figure.kind.as_deref() == Some(INLINE_FIGURE_KIND) {
+            // (An exact extent is kept clear of it already.)
+            if f.exact {
                 continue;
             }
             let mut c = *r;
@@ -2132,14 +2286,16 @@ fn layout_question_figures(
                     if v_overlap <= 0.0 || h_gap > 100.0 {
                         continue;
                     }
-                    let u = [ra[0].min(rb[0]), ra[1].min(rb[1]), ra[2].max(rb[2]), ra[3].max(rb[3])];
-                    let text_between = lp.lines.iter().any(|l| {
-                        let (cx, cy) = ((l.x0 + l.x1) * 0.5, (l.y0 + l.y1) * 0.5);
+                    let u = crate::layout::both_boxes(ra, rb);
+                    let text_between = lp.runs.iter().filter(|t| t.line.is_some() && (t.prose || t.chars > 12)).any(|t| {
+                        let (cx, cy) = ((t.rect[0] + t.rect[2]) * 0.5, (t.rect[1] + t.rect[3]) * 0.5);
                         cx > u[0] && cx < u[2] && cy > u[1] && cy < u[3]
                     });
                     if text_between {
                         continue;
                     }
+                    // (With whatever stands in their row.)
+                    let u = crate::layout::drawing_at(lp, u, false).map_or(u, |r| crate::layout::both_boxes(u, r));
                     page_out[i].1 = u;
                     page_out[i].0.figure.bbox = [u[0] / w, u[1] / h, (u[2] - u[0]) / w, (u[3] - u[1]) / h];
                     page_out.remove(j);
@@ -2151,20 +2307,53 @@ fn layout_question_figures(
                 break;
             }
         }
-        // Reading order: rows top to bottom, each row left to right.
+        // Reading order: rows top to bottom, each row left to right. Drawings
+        // stand in one row when they start level or, side by side, share half
+        // the height of the shorter one.
         page_out.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]));
         let mut start = 0;
         while start < page_out.len() {
-            let top = page_out[start].1[1];
-            let tolerance = ((page_out[start].1[3] - top) * 0.25).min(0.06 * h);
+            let first = page_out[start].1;
+            let tolerance = ((first[3] - first[1]) * 0.25).min(0.06 * h);
             let mut end = start + 1;
-            while end < page_out.len() && page_out[end].1[1] - top <= tolerance {
+            while end < page_out.len() {
+                let r = page_out[end].1;
+                let beside = page_out[start..end].iter().all(|(_, o)| {
+                    let shared = o[3].min(r[3]) - o[1].max(r[1]);
+                    (r[0] >= o[2] - 1.0 || o[0] >= r[2] - 1.0) && shared >= 0.5 * (o[3] - o[1]).min(r[3] - r[1])
+                });
+                if r[1] - first[1] > tolerance && !beside {
+                    break;
+                }
                 end += 1;
             }
             page_out[start..end].sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
             start = end;
         }
         out.extend(page_out);
+    }
+    // A question that speaks of its diagram and shows none has it in pieces
+    // too small to be told from symbols: a source and an observer, two dots
+    // apart; the bonds of a molecule.
+    let shown = |out: &[(LayoutFigure, [f32; 4])]| out.iter().any(|(f, _)| f.figure.kind.as_deref() != Some(INLINE_FIGURE_KIND));
+    let text = q.lines.iter().map(|&(p, l)| crate::layout::plain_line(&layout[p].lines[l].text)).collect::<Vec<_>>().join(" ");
+    if !shown(&out) && crate::layout::names_drawing(&text) {
+        for p in q.read_pages() {
+            let Some(lp) = layout.get(p) else { continue };
+            let (w, h) = (lp.width.max(1.0), lp.height.max(1.0));
+            let own: Vec<[f32; 4]> = lp.small_strays.iter().copied().filter(|r| crate::layout::question_figure_window(layout, q, p, (r[1] + r[3]) * 0.5)).collect();
+            for set in crate::layout::drawing_sets(lp, &own) {
+                let Some(r) = crate::layout::drawing_at(lp, set, false) else { continue };
+                let figure = crate::pdf_render::DetectedFigure {
+                    bbox: [r[0] / w, r[1] / h, (r[2] - r[0]) / w, (r[3] - r[1]) / h],
+                    caption: None,
+                    kind: Some(DRAWN_KIND.to_string()),
+                    seg_confidence: FIGURE_SUPPLY_MIN_CONFIDENCE,
+                    option_label: None,
+                };
+                out.push((LayoutFigure { page: p, figure, exact: true }, r));
+            }
+        }
     }
     out
 }
@@ -2189,6 +2378,12 @@ fn layout_figures_in_span(config: &PipelineConfig, span: &QuestionSpan) -> Optio
     Some(n)
 }
 
+/// The generic sanitizer, for text of this question however it was read.
+pub(crate) fn sanitize_card(config: &PipelineConfig, span: &QuestionSpan, content: &str) -> String {
+    let placed = config.layout_questions.as_ref().and_then(|m| m.get(&span.number)).is_some_and(|b| !b.ocr) && !crate::deterministic::read_by_ocr(config, span);
+    if placed { crate::sanitize::sanitize_placed_content(content, span.number) } else { crate::sanitize::sanitize_question_content(content, span.number) }
+}
+
 /// True when this span's body came from the geometric layout map.
 pub(crate) fn is_layout_question(config: &PipelineConfig, span: &QuestionSpan) -> bool {
     config.layout_questions.as_ref().is_some_and(|m| m.contains_key(&span.number))
@@ -2206,7 +2401,7 @@ fn assemble_layout_question(
     mut needs_review: bool,
     mut notes: Vec<String>,
 ) -> Option<BuiltQuestion> {
-    let mut content = crate::sanitize::sanitize_question_content(&content, span.number);
+    let mut content = sanitize_card(config, span, &content);
     content = validate::balance_math_delimiters(&content);
     content = validate::ensure_display_math_line_breaks(&content);
     if content.trim().is_empty() {
@@ -2428,7 +2623,7 @@ fn save_diagram(
     ignore_grid: bool,
     graph_like: bool,
 ) -> Option<String> {
-    save_diagram_with(global_page_idx, page_b64, bbox, config, page_render_cache, saved, report, ignore_grid, graph_like, None, &[])
+    save_diagram_with(global_page_idx, page_b64, bbox, config, page_render_cache, saved, report, ignore_grid, graph_like, false, 0, &[])
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2442,7 +2637,8 @@ fn save_diagram_with(
     report: &mut ImportReport,
     ignore_grid: bool,
     graph_like: bool,
-    exact: Option<f32>,
+    exact: bool,
+    turns: u32,
     mask: &[[f32; 4]],
 ) -> Option<String> {
     if bbox.len() != 4 {
@@ -2481,8 +2677,8 @@ fn save_diagram_with(
     } else {
         img
     };
-    let cropped = match if let Some(pad) = exact {
-        geometry::crop_exact(img.as_ref(), bbox, ignore_grid, pad)
+    let cropped = match if exact {
+        geometry::crop_exact(img.as_ref(), bbox, ignore_grid)
     } else {
         geometry::crop_diagram_with_options(img.as_ref(), bbox, 40, ignore_grid, graph_like)
     } {
@@ -2495,6 +2691,11 @@ fn save_diagram_with(
             ));
             return None;
         }
+    };
+    let cropped = match turns {
+        1 => image::imageops::rotate90(&cropped),
+        3 => image::imageops::rotate270(&cropped),
+        _ => cropped,
     };
     let sig = geometry::tile_signature(&cropped);
     let dir = config.diagrams_dir.as_ref()?;
@@ -2634,12 +2835,13 @@ mod tests {
         AtomicBool::new(false)
     }
 
-    /// A detector box over two drawings widens neither: OCR A Physics AS Jun
-    /// 2023 Q24's box over its side and plan views (and the line of text
-    /// between them) made each view's crop the pair's, which stopped above
-    /// "Not to scale" and cut the side view's "2.0 m" in half.
+    /// Two drawings side by side with one note between them are one picture,
+    /// whole: OCR A Physics AS Jun 2023 Q24's side and plan views with "Not
+    /// to scale" under both. (A detector's box over them once made each
+    /// view's crop the pair's, stopped above the note and cut the side view's
+    /// "2.0 m" in half.)
     #[test]
-    fn a_detector_box_over_two_drawings_widens_neither() {
+    fn two_drawings_side_by_side_are_one_whole_picture() {
         let _guard = crate::pdf_render::pdfium_test_lock();
         let Some(path) = crate::test_support::corpus_paper("papers/used/Physics_A-level_Past-Papers_OCR-A__June_2023_QP_-_Paper_1_OCR_(A)_Physics_AS-level.pdf") else { return };
         let Some(layout) = crate::pdf_render::load_layout_pages(&path).or_else(|| crate::test_support::unavailable("PDFium could not lay out OCR A Physics AS Jun 2023")) else { return };
@@ -2647,9 +2849,10 @@ mod tests {
         let map = crate::layout::build_layout_map(&layout);
         let q24 = map.questions.iter().find(|q| q.number == 24).expect("Q24 mapped");
         let crops: Vec<[f32; 4]> = layout_question_figures(&layout, q24, &detected).into_iter().filter(|(f, _)| f.page == 19).map(|(_, r)| r).collect();
-        assert_eq!(crops.len(), 2, "{crops:?}");
-        // The side view's "2.0 m" stands on a baseline at 269.6 pt.
-        assert!(crops.iter().any(|r| r[0] < 100.0 && r[2] < 320.0 && r[3] >= 271.0), "{crops:?}");
+        assert_eq!(crops.len(), 1, "{crops:?}");
+        // The side view's "2.0 m" stands on a baseline at 269.6 pt; the plan
+        // view reaches 540.
+        assert!(crops.iter().all(|r| r[0] < 55.0 && r[2] > 540.0 && r[3] >= 271.0), "{crops:?}");
     }
 
     /// A question's figures include those of a stem it shares with the
@@ -2658,8 +2861,8 @@ mod tests {
     fn a_question_takes_the_figure_of_its_stem_on_an_earlier_page() {
         let page = |figures: Vec<[f32; 4]>| crate::layout::LayoutPage { width: 595.0, height: 842.0, figures, ..Default::default() };
         let layout = vec![page(vec![[100.0, 440.0, 300.0, 480.0]]), page(vec![])];
-        let stem = crate::layout::AheadWindow { start_page: 0, start_y: 400.0, end_page: 0, end_y: 500.0, appended: false };
-        let q = crate::layout::LayoutQuestion { number: 3, lines: vec![], start_page: 1, end_page: 1, start_y: 100.0, end_y: None, reference_from: None, ahead: Some(stem) };
+        let stem = crate::layout::AheadWindow { start_page: 0, start_y: 400.0, end_page: 0, end_y: 500.0, appended: false, whole: None };
+        let q = crate::layout::LayoutQuestion { number: 3, lines: vec![], start_page: 1, end_page: 1, start_y: 100.0, end_y: None, reference_from: None, ahead: Some(stem), attached: Vec::new(), opening: 0, worth: None, holds_missed: false };
         let figures = layout_question_figures(&layout, &q, &[vec![], vec![]]);
         assert_eq!(figures.iter().map(|(f, _)| f.page).collect::<Vec<_>>(), vec![0]);
     }

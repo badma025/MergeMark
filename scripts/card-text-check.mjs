@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Checks the text of every card in an import run, calibration or triage: what
 // the card holds that its question does not (scripts/lib/triage-invariants.mjs
-// cardTextFindings), what the app's display code does to it (displayFindings),
+// cardTextFindings), faults in how it is set (cardFormatFindings), what the
+// app's display code does to it (displayFindings),
 // and, with --latex, the LaTeX errors its paper's question paper compiles with
 // (each card's text set as the worksheet sets it).
 //
@@ -16,7 +17,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { promisify } from "node:util";
 
-import { cardTextFindings, displayFindings } from "./lib/triage-invariants.mjs";
+import { cardFormatFindings, cardTextFindings, displayFindings } from "./lib/triage-invariants.mjs";
 
 const run = process.argv[2];
 const latex = process.argv.includes("--latex");
@@ -48,7 +49,7 @@ for (const file of cardFiles) {
   const paper = path.basename(file).replace(/_cards\.json$/, "");
   papers.push({ paper, file, cards });
   for (const c of cards) {
-    for (const f of [...cardTextFindings(c.content), ...displayFindings(c.content)]) findings.push({ paper, question: c.question_number, strict: !c.needs_review, ...f });
+    for (const f of [...cardTextFindings(c.content), ...cardFormatFindings(c.content), ...displayFindings(c.content)]) findings.push({ paper, question: c.question_number, strict: !c.needs_review, ...f });
   }
 }
 
@@ -61,7 +62,7 @@ if (latex) {
     latexNote = "skipped: pdflatex not found";
   } else {
     const build = spawnSync("cargo", ["build", "--quiet", "--example", "worksheet_sample", "--manifest-path", "src-tauri/Cargo.toml"], { stdio: "inherit" });
-    const exe = path.resolve("src-tauri/target/debug/examples", process.platform === "win32" ? "worksheet_sample.exe" : "worksheet_sample");
+    const exe = path.resolve(process.env.CARGO_TARGET_DIR ?? "src-tauri/target", "debug/examples", process.platform === "win32" ? "worksheet_sample.exe" : "worksheet_sample");
     if (build.status !== 0 || !existsSync(exe)) {
       latexNote = "skipped: the worksheet_sample example did not build";
     } else {

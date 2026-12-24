@@ -66,7 +66,7 @@ for (const input of inputs) {
       // its own option card (as verify-physics24-render.mjs does). Everything
       // that is not an option line is rendered, including what a multi-part
       // card prints between and after its option lists.
-      const optionLine = /^- \[MCQ:([A-E])\] (.*)$/gm;
+      const optionLine = /^- \[MCQ:([A-Z])\] (.*)$/gm;
       const options = [...content.matchAll(optionLine)];
       const prose = content.replace(optionLine, '');
       let html = '';
