@@ -11,6 +11,7 @@ mod backup;
 mod commands;
 mod deterministic;
 mod doc_map;
+mod emphasis;
 mod flow;
 mod geometry;
 pub mod layout;
@@ -30,6 +31,8 @@ pub mod topic_model;
 pub mod topic_scoring;
 pub mod topic_suggestions;
 pub mod worksheet;
+#[cfg(test)]
+mod card_format_tests;
 #[cfg(test)]
 mod test_support;
 pub mod validate;

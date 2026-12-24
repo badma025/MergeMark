@@ -4131,6 +4131,9 @@ pub struct LayoutPage {
     /// The lines that run on from the one above them, with it (indices into
     /// `lines`; see `flow`).
     pub flow: std::collections::BTreeMap<usize, usize>,
+    /// The letters of the page's lines with their type (indices into `lines`;
+    /// see `emphasis`).
+    pub typed: std::collections::BTreeMap<usize, Vec<crate::emphasis::Letter>>,
     /// Drawings no region holds (see `stray_drawings`).
     pub strays: Vec<[f32; 4]>,
     /// The ones with nothing in them to read: boxes to draw in.
@@ -5405,6 +5408,7 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
     name_paragraphs(pg, &mut lp.lines);
     lp.line_numbers = take_line_numbers(pg, &mut lp.lines);
     lp.flow = crate::flow::flowing_lines(pg, &lp.lines, &lp.line_numbers);
+    lp.typed = crate::emphasis::typed_letters(pg, &lp.lines);
     lp.runs = text_runs(pg, &lp);
     lp.turned_lines = turned_lines(pg);
     lp.sideways = pg.glyphs.iter().filter(|g| !is_space_char(g.ch)).filter_map(|g| Some(([g.cx(), g.cy()], quarter_turns(g.angle)?))).collect();

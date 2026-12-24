@@ -426,6 +426,7 @@ pub async fn run_question_pipeline<P: Progress>(
     // reading order with reconstructed mathematics, and a question map with
     // exact line boundaries.
     let mut layout_spans: Option<Vec<QuestionSpan>> = None;
+    let mut layout_letters: std::collections::HashMap<u32, Vec<crate::emphasis::Letter>> = std::collections::HashMap::new();
     let layout_pages_input: Option<Vec<PageInput>> = match config.layout_evidence.as_ref() {
         Some(ev) if !ev.layout.is_empty() && ev.layout.len() == pages.len() => {
             let mut lmap = crate::layout::build_layout_map(&ev.layout);
@@ -459,12 +460,14 @@ pub async fn run_question_pipeline<P: Progress>(
             } else {
                 let mut bodies = std::collections::HashMap::new();
                 let mut question_figures = std::collections::HashMap::new();
+                let mut typed = std::collections::HashMap::new();
                 let mut spans = Vec::with_capacity(lmap.questions.len());
                 for q in &lmap.questions {
                     // Figures are spliced where they are printed.
                     let figures = layout_question_figures(&ev.layout, q, page_figures);
                     let rects: Vec<(usize, [f32; 4])> = figures.iter().map(|(f, r)| (f.page, *r)).collect();
                     let body = crate::layout::question_body_with_figures(&ev.layout, q, &rects);
+                    typed.insert(q.number, crate::emphasis::question_letters(&ev.layout, q));
                     question_figures.insert(q.number, figures.into_iter().map(|(f, _)| f).collect::<Vec<_>>());
                     let h0 = ev.layout[q.start_page].height.max(1.0);
                     let h1 = ev.layout[q.end_page].height.max(1.0);
@@ -482,6 +485,7 @@ pub async fn run_question_pipeline<P: Progress>(
                 }
                 effective_config.layout_questions = Some(Arc::new(bodies));
                 effective_config.layout_figures = Some(Arc::new(question_figures));
+                layout_letters = typed;
                 layout_spans = Some(spans);
                 Some(
                     pages
@@ -874,6 +878,14 @@ pub async fn run_question_pipeline<P: Progress>(
         timing("extraction", "span_stream"),
         report.total_elapsed_ms,
     );
+
+    // Every check is done: the words the paper sets in bold or italics
+    // within a sentence are marked, and nothing else changes.
+    for q in &mut built {
+        if let Some(letters) = layout_letters.get(&(q.question_number as u32)) {
+            q.content = crate::emphasis::apply(&q.content, letters);
+        }
+    }
 
     Ok((built, report))
 }

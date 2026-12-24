@@ -126,8 +126,9 @@ export function RepositoryFeed({
       const paper = ((q as any).paperName || "").trim();
       const mathSnippet = ((q as any).mathSnippet || "").trim();
 
-      // Lowercase search corpus created once per question update
-      const searchCorpus = `${q.subject || ""} ${q.subtopic || ""} ${q.content || ""} ${paper} ${mathSnippet} ${parsedTopics.join(" ")}`.toLowerCase();
+      // Lowercase search corpus created once per question update. (The stars of
+      // bold and italics are no part of what a card says.)
+      const searchCorpus = `${q.subject || ""} ${q.subtopic || ""} ${(q.content || "").replace(/\*+/g, "")} ${paper} ${mathSnippet} ${parsedTopics.join(" ")}`.toLowerCase();
 
       return {
         raw: q,
@@ -236,7 +237,7 @@ export function RepositoryFeed({
     reviewFilter !== "All";
 
   const filtered = useMemo(() => {
-    const term = deferredSearch.toLowerCase().trim();
+    const term = deferredSearch.toLowerCase().replace(/\*+/g, "").trim();
 
     return indexedQuestions
       .filter(({ raw: q, searchCorpus, parsedTopics, parsedSuggested, resolvedSubject, paper }) => {

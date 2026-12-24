@@ -150,6 +150,7 @@ pub fn topic_text(name: &str, description: Option<&str>) -> String {
 
 static IMAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!\[[^\]]*\]\([^)]*\)").unwrap());
 static FALLBACK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\*\*\[Question \d+ - Needs Review\]\*\*|\*\(Extraction incomplete[^)]*\)\*?:?").unwrap());
+static EMPHASIS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*{1,3}([^\s*](?:[^*\n]*[^\s*])?)\*{1,3}").unwrap());
 static MARKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\[\s*\d+\s*marks?\s*\]|\(\s*\d+\s*marks?\s*\)").unwrap());
 static OPTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[MCQ:[A-Z]\]").unwrap());
 static LIST_MARK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*[-+]\s+").unwrap());
@@ -181,6 +182,7 @@ pub fn card_text(content: &str) -> String {
     let text = IMAGE.replace_all(content, " ");
     let text = FALLBACK.replace_all(&text, " ");
     let text = MARKS.replace_all(&text, " ");
+    let text = EMPHASIS.replace_all(&text, "$1");
     let text = OPTION.replace_all(&text, " ");
     let text = LIST_MARK.replace_all(&text, " ");
     let text = TEXT_COMMAND.replace_all(&text, " $1 ");

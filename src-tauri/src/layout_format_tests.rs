@@ -1,5 +1,6 @@
 //! How a page's print becomes a card's text, on pages set by hand: one small
 //! page to each rule, so that a rule that stops working is named by its test.
+//! (`card_format_tests` holds the same rules to whole papers.)
 
 use super::*;
 
@@ -1549,4 +1550,19 @@ fn a_dollar_in_a_program_is_the_programs() {
     // (A sum that starts with its sign stays maths: the app would read a
     // list from "+ £3.20".)
     assert_eq!(amounts_as_text("$+ \\text{£}3.20$"), None);
+}
+
+// ── Bold and italics ────────────────────────────────────────────────────────
+
+#[test]
+fn a_bold_letter_after_a_part_label_is_a_letter_of_the_text() {
+    let mut s = asked(&["(a) The diagram shows a pump in the membrane of a cell.", ""]);
+    let mut x = 75.0;
+    for (bold, t) in [(false, "(b) "), (true, "X "), (false, "and "), (true, "Y "), (false, "represent two forms of a proton donor.")] {
+        x = s.faced(x, 94.0, 11.0, if bold { "Arial-BoldMT" } else { TEXT }, false, bold, t);
+    }
+    let pages = layout_document(vec![s.pg.clone()]);
+    let q = &build_layout_map(&pages).questions[0];
+    let text = crate::emphasis::apply(&question_body(&pages, q).text, &crate::emphasis::question_letters(&pages, q));
+    assert!(text.contains("(b) **X** and **Y** represent two forms"), "{text}");
 }

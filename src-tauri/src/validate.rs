@@ -1192,7 +1192,7 @@ static RE_SAFE_BOLD: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r"\*\*([^*\n]+?)\*\*").unwrap()
 });
 static RE_SAFE_ITALIC: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r"(^|[\s(])\*([^*\n]+?)\*([\s\),.:;!?]|\z)").unwrap()
+    regex::Regex::new(r#"(^|[\s(\[“‘„«¿¡"'\u{2014}\u{2013}/|-])\*([^*\s](?:[^*\n]*?[^*\s])?)\*([\s\)\],.:;!?”’»"'\u{2014}\u{2013}/|-]|\z)"#).unwrap()
 });
 static RE_SUBPART_DOUBLE: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r"(?m)^[ \t]*\(([a-h])\)\s*\(([a-h])\)[ \t]+(.*)").unwrap()
@@ -1398,12 +1398,6 @@ fn process_non_math_latex(content: &str) -> String {
     // and the paper's own bullets, one item to a line, which would otherwise reflow into one sentence
     t = RE_LATEX_BULLET_ITEM.replace_all(&t, r"\par\textbullet\hspace{0.5em}${1}").to_string();
 
-    // Markdown Bold (**text**)
-    t = RE_SAFE_BOLD.replace_all(&t, r"\textbf{${1}}").to_string();
-
-    // Markdown Italic (*text*)
-    t = RE_SAFE_ITALIC.replace_all(&t, "${1}\\textit{${2}}${3}").to_string();
-
     // Subpart tagging with automatic spatial-awareness constraints (\needspace prevents splitting across pages)
     t = RE_SUBPART_DOUBLE.replace_all(&t, r"\par\needspace{2.5cm}\vspace{0.3cm}\noindent\textbf{(${1})}\hspace{0.5em}(${2}) ${3}").to_string();
     t = RE_SUBPART_ROMAN.replace_all(&t, r"\par\needspace{2.5cm}\vspace{0.25cm}\noindent\hspace*{1.8em}\textbf{(${1})}\hspace{0.5em}${2}").to_string();
@@ -1587,7 +1581,7 @@ fn take_markdown_tables(text: &str) -> (String, Vec<String>) {
             c.len() >= 3 && c.chars().all(|ch| ch == '-')
         })
     };
-    let escape = escape_outside_math;
+    let escape = |cell: &str| escape_outside_math(&mark_emphasis(cell));
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut tables = Vec::new();
@@ -1875,6 +1869,45 @@ fn escape_specials_into(text: &str, out: &mut String) {
     }
 }
 
+const BOLD_OPENS: char = '\u{FDD5}';
+const ITALIC_OPENS: char = '\u{FDD6}';
+const EMPHASIS_CLOSES: char = '\u{FDD7}';
+
+/// The Markdown emphasis of a card's text (`**bold**`, `*italic*`) as
+/// noncharacters, which the escaping leaves alone; `set_emphasis` makes them
+/// LaTeX at the end. A run can hold a formula ("**value of $x$ when**"), so
+/// formulas, pictures and code are held out of the search for stars.
+fn mark_emphasis(text: &str) -> String {
+    static RE_HELD: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?s)```.*?```|\$\$.*?\$\$|\\\[.*?\\\]|\$[^\$\n]+?\$|!\[[^\]\n]*\]\([^)\n]*\)|`[^`\n]*`|\x{FDD4}").unwrap()
+    });
+    let mut held: Vec<&str> = Vec::new();
+    let mut open = String::with_capacity(text.len());
+    let mut last = 0;
+    for m in RE_HELD.find_iter(text) {
+        open.push_str(&text[last..m.start()]);
+        open.push('\u{FDD4}');
+        held.push(m.as_str());
+        last = m.end();
+    }
+    open.push_str(&text[last..]);
+    let bold = RE_SAFE_BOLD.replace_all(&open, format!("{BOLD_OPENS}${{1}}{EMPHASIS_CLOSES}"));
+    // (Twice: the space after one run is the space before the next.)
+    let italic = format!("${{1}}{ITALIC_OPENS}${{2}}{EMPHASIS_CLOSES}${{3}}");
+    let once = RE_SAFE_ITALIC.replace_all(&bold, &italic);
+    let marked = RE_SAFE_ITALIC.replace_all(&once, &italic);
+    let mut held = held.into_iter();
+    let mut out = String::with_capacity(marked.len());
+    for c in marked.chars() {
+        if c == '\u{FDD4}' { out.push_str(held.next().unwrap_or_default()) } else { out.push(c) }
+    }
+    out
+}
+
+fn set_emphasis(text: &str) -> String {
+    text.replace(BOLD_OPENS, "\\textbf{").replace(ITALIC_OPENS, "\\textit{").replace(EMPHASIS_CLOSES, "}")
+}
+
 /// `escape_text_specials` for text that holds inline maths, as a table's cell does.
 fn escape_outside_math(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 16);
@@ -1929,6 +1962,8 @@ pub fn format_markdown_for_latex(raw_content: &str) -> String {
         })
         .to_string();
 
+    text = mark_emphasis(&text);
+
     // Tokenize math mode vs text mode
     let mut last_idx = 0;
     let mut processed = String::new();
@@ -1950,6 +1985,7 @@ pub fn format_markdown_for_latex(raw_content: &str) -> String {
     for (i, table) in tables.iter().enumerate() {
         result = result.replace(&table_token(i), table);
     }
+    result = set_emphasis(&result);
     result = RE_LATEX_LEADING_NUM_SAFE.replace(&result, "").to_string();
     // A question that opens with a list keeps its number on the first item's line
     if let Some(rest) = result.trim_start().strip_prefix("\\par") {
@@ -3467,6 +3503,22 @@ mod tests {
     /// A table prints as a table, boxed as the boards print theirs: OCR MEI
     /// Further Jun 2024's probability table printed as a row of pipes. An
     /// empty header row is dropped; a header row with text is bold.
+    #[test]
+    fn emphasis_prints_in_tables_and_round_formulas() {
+        let set = |t: &str| format_markdown_for_latex(t);
+        let table = set("| Drama | Species |\n| --- | --- |\n| Christopher Marlowe: *Edward II* | **not** *Homo sapiens* |");
+        assert!(table.contains(r"\textit{Edward II}") && table.contains(r"\textbf{not} \textit{Homo sapiens}") && !table.contains('*'), "{table}");
+        let run = set("Write the **value of $x$ when** it is *a* and **$y$ is not** 3.");
+        assert!(run.contains(r"\textbf{value of $x$ when}") && run.contains(r"\textit{a} and \textbf{$y$ is not} 3") && !run.contains('*'), "{run}");
+        // Stars that are no emphasis: a product in maths, code.
+        let code = mark_emphasis("Trace it.\n```\ny = x ** 2 + y ** 2\n```\nIt is **not** 3.");
+        assert!(code.contains("y = x ** 2 + y ** 2") && !code.contains("**not**"), "{code}");
+        let kept = set("Find $a * b * c$ for ¿*Qué hacer*?");
+        assert!(kept.contains("$a * b * c$") && kept.contains(r"\textit{Qué hacer}"), "{kept}");
+        // Marks keep their place at the margin.
+        assert!(set("Find it.\n**[4 marks]**").contains(r"\partmark{4}"));
+    }
+
     #[test]
     fn a_markdown_table_prints_as_a_table() {
         let raw = "The distribution is given in the table below.\n\n|  |  |  |  |  |\n| --- | --- | --- | --- | --- |\n| $x$ | 0 | 1 | 2 | 3 |\n| $\\mathrm{P}(X = x)$ | $2c$ | $3c$ | $0.5 - c$ | $c$ |\n\n(a) Find the value of $c$.\n\n**[2 marks]**";
