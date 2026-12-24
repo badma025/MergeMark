@@ -127,6 +127,89 @@ fn asked(lines: &[&str]) -> Sheet {
     s
 }
 
+// ── Lines that run on ───────────────────────────────────────────────────────
+
+#[test]
+fn a_sentence_broken_where_the_column_ends_runs_on() {
+    let s = asked(&[
+        "The council of a small coastal town wants to know whether visitors would use a new",
+        "footpath along the harbour wall, and has asked a sample of visitors to fill in a short",
+        "questionnaire about it.",
+        "Give one criticism of this method.",
+    ]);
+    let q = s.question(1);
+    assert!(q.contains("would use a new footpath along"), "{q}");
+    assert!(q.contains("fill in a short questionnaire about it."), "{q}");
+    // The next sentence opened a line of its own, and keeps it.
+    assert!(q.contains("about it.\nGive one criticism"), "{q}");
+}
+
+#[test]
+fn a_quantity_carried_to_the_next_line_stays_in_its_sentence() {
+    let s = asked(&[
+        "Real numbers are kept in a certain computer system in floating point form, using",
+        "16 bits as shown.",
+        "The number is then read back by a second system.",
+    ]);
+    let q = s.question(1);
+    assert!(q.contains("form, using 16 bits as shown."), "{q}");
+    // One set in one piece leaves more of the line above it empty.
+    let s = asked(&[
+        "The reaction is carried out at 657 K, and the mixture is left until it comes to equilibrium there.",
+        "The mixture is then kept at the same temperature in a sealed flask of volume",
+        "9.40 litres of carbon dioxide.",
+    ]);
+    let q = s.question(1);
+    assert!(q.contains("volume 9.40 litres"), "{q}");
+    // A list of years has one to a line.
+    let s = asked(&[
+        "The table of dates was drawn up for a class that is going to study the years after the first war.",
+        "1929 The Wall Street Crash leads American banks to recall their loans to all Germany",
+        "1933 Hitler becomes Chancellor",
+    ]);
+    let q = s.question(1);
+    assert!(!q.contains("Germany 1933"), "{q}");
+    // A formula under the words that lead to it stands alone.
+    let s = asked(&[
+        "A particle moves along a straight track, and the length of the path that it takes is x metres.",
+        "Show that the length of the path that is taken satisfies the equation",
+        "4x + 3 = 0",
+    ]);
+    let q = s.question(1);
+    assert!(!q.contains("equation 4") && !q.contains("equation $4"), "{q}");
+    // So does a part whose label repeats the question's number.
+    let s = asked(&[
+        "The diagram shows the curve and the line that meets it at the two points named A and B here.",
+        "Point A lies on the curve where it is met by the line and has coordinates",
+        "1 (a) (i) Find the value of the first of them.",
+    ]);
+    let q = s.question(1);
+    assert!(!q.contains("coordinates 1 (a)"), "{q}");
+}
+
+#[test]
+fn verse_and_lists_keep_their_breaks() {
+    let s = asked(&[
+        "Read these lines, which open a poem about a journey made by night along the coast road",
+        "and say how the poet describes the sea.",
+        "The tide was in, the road was dark,",
+        "the harbour lights were low,",
+        "and far across the water rang",
+        "a bell we did not know.",
+    ]);
+    let q = s.question(1);
+    for line in ["the road was dark,\n", "the harbour lights were low,\n", "across the water rang\n"] {
+        assert!(q.contains(line), "{line:?}: {q}");
+    }
+}
+
+#[test]
+fn a_word_hyphenated_at_a_line_end_stays_one_word() {
+    assert!(breaks_at_hyphen("The program is Voice-", "driven and runs"));
+    assert!(!breaks_at_hyphen("Compare the pre-", "and post-war years"));
+    assert!(!breaks_at_hyphen("The council said -", "driven by cost"));
+}
+
 // ── Signs read from what is drawn ───────────────────────────────────────────
 
 #[test]
@@ -684,6 +767,13 @@ fn a_table_printed_over_the_page_stays_with_the_question_that_names_it() {
     let body = |n: u32| map.questions.iter().find(|q| q.number == n).map(|q| question_body(&pages, q).text).unwrap_or_default();
     assert!(body(1).contains("The rate was 12 at noon"), "{} // {}", body(1), body(2));
     assert!(!body(2).contains("The rate was 12"), "{}", body(2));
+}
+
+#[test]
+fn a_web_address_goes_on_over_a_line_but_not_into_the_next_sentence() {
+    assert!(crate::flow::runs_tight("See https://www.who.int/", "news/item"));
+    assert!(crate::flow::runs_tight("See www.example.", "com/news for more"));
+    assert!(!crate::flow::runs_tight("It is published at www.who.int.", "Researchers say so."));
 }
 
 #[test]

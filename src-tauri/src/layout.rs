@@ -4128,6 +4128,9 @@ pub struct LayoutPage {
     /// The numbers a source text counts its lines with, set in its margin
     /// (index into `lines`).
     pub line_numbers: std::collections::BTreeMap<usize, u32>,
+    /// The lines that run on from the one above them, with it (indices into
+    /// `lines`; see `flow`).
+    pub flow: std::collections::BTreeMap<usize, usize>,
     /// Drawings no region holds (see `stray_drawings`).
     pub strays: Vec<[f32; 4]>,
     /// The ones with nothing in them to read: boxes to draw in.
@@ -5401,6 +5404,7 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
     show_example_answers(pg, &mut lp.lines);
     name_paragraphs(pg, &mut lp.lines);
     lp.line_numbers = take_line_numbers(pg, &mut lp.lines);
+    lp.flow = crate::flow::flowing_lines(pg, &lp.lines, &lp.line_numbers);
     lp.runs = text_runs(pg, &lp);
     lp.turned_lines = turned_lines(pg);
     lp.sideways = pg.glyphs.iter().filter(|g| !is_space_char(g.ch)).filter_map(|g| Some(([g.cx(), g.cy()], quarter_turns(g.angle)?))).collect();
@@ -13481,6 +13485,10 @@ fn option_continuations(pages: &[LayoutPage], lines: &[(usize, usize)]) -> std::
     joined
 }
 
+/// Opens a kept line that runs on from the one before it (a Unicode
+/// noncharacter, which no source text contains).
+const RUNS_ON: char = '\u{FDD4}';
+
 /// Where a figure is spliced into a question body.
 pub const FIGURE_PLACEHOLDER: &str = "[DIAGRAM_PLACEHOLDER]";
 
@@ -13517,6 +13525,9 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
     let own_figures = ordered.iter().filter(|f| !appended(f)).count();
     let figures = &ordered[..];
     let mut kept: Vec<String> = Vec::new();
+    // The line whose text was kept last, with nothing after it.
+    let mut under: Option<(usize, usize)> = None;
+    let mut kept_under = 0;
     let mut footer_marks = None;
     let continuations = option_continuations(pages, &q.lines);
     let mut next_figure = 0usize;
@@ -13728,13 +13739,21 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
             kept.extend(tag.map(str::to_string));
             continue;
         }
+        let runs_on = under.is_some_and(|(up, ul)| {
+            let above = &pages[up].lines[ul];
+            pages[p].flow.get(&l) == Some(&ul) && up == p || (up + 1 == p || up == p && above.baseline > line.baseline) && crate::flow::runs_over(above, line)
+        });
+        let runs_on = runs_on && kept.len() == kept_under;
         match kept.last_mut() {
             Some(last) if continuations.contains(&k) && last != FIGURE_PLACEHOLDER => {
                 last.push(' ');
                 last.push_str(t);
             }
+            _ if runs_on => kept.push(format!("{RUNS_ON}{t}")),
             _ => kept.push(t.to_string()),
         }
+        under = Some((p, l));
+        kept_under = kept.len();
     }
     flush_code(&mut kept, &mut code_run);
     for &(fp, r) in &figures[next_figure.min(figures.len())..] {
@@ -13794,7 +13813,25 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
             *line = spaced;
         }
     }
-    let text = kept.join("\n");
+    // Lines that run on are one line of the card.
+    let mut text = String::new();
+    for (i, line) in kept.iter().enumerate() {
+        match line.strip_prefix(RUNS_ON) {
+            Some(rest) if i > 0 => {
+                let last = text.rsplit('\n').next().unwrap_or_default();
+                if !crate::flow::runs_tight(last, rest) {
+                    text.push(' ');
+                }
+                text.push_str(rest);
+            }
+            rest => {
+                if i > 0 {
+                    text.push('\n');
+                }
+                text.push_str(rest.unwrap_or(line));
+            }
+        }
+    }
     QuestionBody { text, footer_marks, pages: (q.first_page(), q.end_page), undetected_figures, ends_with_reference: q.reference_from.is_some(), ends_at_footer, ends_on_tick_options, ocr, holds_missed: q.holds_missed }
 }
 

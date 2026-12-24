@@ -11,6 +11,7 @@ mod backup;
 mod commands;
 mod deterministic;
 mod doc_map;
+mod flow;
 mod geometry;
 pub mod layout;
 pub mod mark_scheme_deterministic;
