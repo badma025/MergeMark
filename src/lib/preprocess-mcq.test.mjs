@@ -109,3 +109,11 @@ test('options printed on one line are options, a sentence about points is not', 
   assert.deepEqual(optionsOf(normalizeMCQOptions('¿Quién?\nA Lucía B Hugo C Elena D Alejandro')), ['A Lucía', 'B Hugo', 'C Elena', 'D Alejandro']);
   for (const raw of ['A line through B and C meets the circle at D again.', 'A curve passes through B , C and D as shown']) assert.equal(normalizeMCQOptions(raw), raw);
 });
+
+test('a part with the number AQA prints ends a list of options and is no option', () => {
+  const out = normalizeMCQOptions('**01.1** Which is it?\nA Anicca\nB Arhat\nC Skandha\nD Sunyata\n**[1 mark]**\n**01.2** Name it.');
+  assert.deepEqual(optionsOf(out), ['A Anicca', 'B Arhat', 'C Skandha', 'D Sunyata']);
+  assert.ok(out.includes('**01.2** Name it.'), out);
+  const pictures = '**01.1** Which graph is right?\n![Diagram](1.png)\n**01.2** Draw one of them.\n![Diagram](2.png)\n![Diagram](3.png)\n![Diagram](4.png)';
+  assert.equal(optionsOf(normalizeMCQOptions(pictures)).length, 0);
+});

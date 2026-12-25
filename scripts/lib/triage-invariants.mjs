@@ -63,21 +63,46 @@ const MARK_TAG = /\*\*\[(\d+)\s*marks?\]\*\*/gi;
 // Context 1 OR Context 2", "answer ONE essay").
 const CHOICE_INSTRUCTION = /\banswer\s+(?:either\b|one\s+(?:essay|question|context|section)\b)/i;
 
+// The letters of the parts a sentence offers to choose from: one of a list of
+// them that starts at "(a)", as the sentence says ("Select the language of
+// your choice from section (a), (b) or (c)").
+function alternativesNamed(line) {
+  const text = line.replaceAll("*", "");
+  const list = /\(a\)(?:,?\s*(?:(?:or|and|o|ou|oder)\s+)?(?:(?:question|section|part)\s+)?\d{0,2}\([b-h]\))+/i.exec(text)?.[0];
+  const picks = /\b(?:either|one\s+of|one\s+(?:section|part|question)|only\s+one|your\s+choice|uno|una|eine[nrs]?)\b/i;
+  return list && picks.test(text) && /\b(?:or|o|ou|oder)\b/i.test(list) ? [...list.matchAll(/\(([a-h])\)/g)].map((m) => m[1]) : [];
+}
+
 // A card's tagged marks, with parts printed "EITHER (f) … OR (g) …" counted
 // once (the largest): a candidate answers one of them. The choice ends at
 // the next part of the alternatives' own kind ("(h)" after "(f)" and "(g)");
-// a sub-part ("(ii)" inside "(f)") stays in its alternative.
-function taggedMarks(content) {
+// a sub-part ("(ii)" inside "(f)") stays in its alternative. Parts a sentence
+// before them names as alternatives count as one too, as the import has them
+// (`sum_inline_marks` in validate.rs: the two are to say the same).
+export function taggedMarks(content) {
   const marks = (line) => [...line.matchAll(MARK_TAG)].reduce((a, m) => a + Number(m[1]), 0);
   const label = (line) => {
-    const m = /^\((?:([a-h])|i{1,3}|iv|vi{0,3}|ix|x)\)\s/.exec(line);
-    return m ? (m[1] ? "letter" : "roman") : null;
+    const m = /^(?:\((?:([a-h])|i{1,3}|iv|vi{0,3}|ix|x)\)|(\*\*\d+\.\d+\*\*))(?:\s|$)/.exec(line);
+    return m ? (m[1] || m[2] ? "letter" : "roman") : null;
   };
   const largest = (c) => Math.max(...c.answered, c.current);
   let total = 0;
   let choice = null;
+  let chosen = [];
   for (const raw of content.split("\n")) {
     const line = raw.trim();
+    if (!chosen.length && !choice && !total) chosen = alternativesNamed(line);
+    const part = chosen.indexOf(/^\**\(([a-h])\)/.exec(line)?.[1]);
+    if (part > 0 && choice) {
+      choice.answered.push(choice.current);
+      choice.current = marks(line);
+      continue;
+    }
+    if (part >= 0) {
+      if (choice) total += largest(choice);
+      choice = { answered: [], current: marks(line), kind: "letter", opening: false };
+      continue;
+    }
     // ("Either", "**OR**," too, as the import reads them)
     const word = line.replace(/^[*_,:\s]+|[*_,:\s]+$/g, "").toUpperCase();
     if (word === "EITHER") {
@@ -168,6 +193,8 @@ const FURNITURE = [
   /^the space below can be used to plan\b/i,
   /^space for (?:calculations?|rough work|working)[.:]?$/i,
   /^there is space for you to write notes on page \d+/i,
+  // The code at the foot of an Edexcel page, as it is read off a scan
+  /^P ?\d[\dOIl ]{3,}A[\dOIl ]{2,}$/,
   /^\[(?:PAUSE|gesamtpunktzahl\s*:\s*\d+)\]$/i,
 ];
 
@@ -204,13 +231,13 @@ const between = (lines, middle, before, after) => {
 // anywhere on it (or the labels of its boxes, or it is in the answer booklet);
 // anything else within the task's own part, as a gap, a picture, a table, a
 // program, an open equation, or words to choose from.
-const COMPLETE_TASK = /^\W*(?:\((?:[a-z]|[ivx]+)\)\s*)*complete (?:the|this|these|each)(?: (?!table|diagram|graph)[\w-]+){0,3}? (sentences?|statements?|equations?|expressions?|formulae?|calculation|sum|interval|inequality|inequalities|configurations?|coordinates|order|sequence|box(?:es)?|tables?|diagrams?|graphs?|grid)\b[^\n]*/gim;
+const COMPLETE_TASK = /^\W*(?:(?:\((?:[a-z]|[ivx]+)\)|\d+\.\d+\*\*)\s*)*complete (?:the|this|these|each)(?: (?!table|diagram|graph)[\w-]+){0,3}? (sentences?|statements?|equations?|expressions?|formulae?|calculation|sum|interval|inequality|inequalities|configurations?|coordinates|order|sequence|box(?:es)?|tables?|diagrams?|graphs?|grid)\b[^\n]*/gim;
 const nothingToComplete = (text) => {
   for (const task of text.matchAll(COMPLETE_TASK)) {
     const after = text.slice(task.index + task[0].length);
-    const [rest, label, next] = after.split(/\n\W*\(([a-z]|[ivx]+)\)\s/);
+    const [rest, next = ""] = after.split(/\n\s*(?=\W*\((?:[a-z]|[ivx]+)\)\s|\*\*\d+\.\d+\*\*)/);
     // (A task set over several parts: "Complete these sentences.", then (a), (b))
-    const part = task[0] + rest + (label === "a" || label === "i" ? next : "");
+    const part = task[0] + rest + (/^(?:\W*\([ai]\)|\*\*\d+\.1\*\*)/.test(next) ? next : "");
     if (/answer (?:book|sheet)/i.test(part)) continue;
     const shown = /^(?:table|diagram|graph|grid)/i.test(task[1])
       ? /!\[|^\|/m.test(text) || /:\s*\n[^\n]*:\s*$/m.test(after)
@@ -227,7 +254,7 @@ const CARD_FORMAT = [
   ["empty-root", "a root or fraction with nothing in it", ({ text }) => /\\sqrt(?:\[[^\]]*\])?\{\s*\}|\\frac\{\s*\}|\\frac\{[^{}]*\}\{\s*\}/.exec(text)?.[0]],
   ["loose-script", "a raised or lowered part stands on nothing", ({ text }) => (/(?<![A-Za-z}\)\]])\{\}_\{\w\}\s*[+=−-]|\{\}\^\{[-−–]\}|\{\}[\^_]\{\\text\{[a-z ]{3,}/.exec(text) ?? /\\text\{(?!(?:cm|mm|km|dm|nm|kg|ms|mol|bar|units?)\})[a-z]{2,}\}\^\{\d+\}\\(?:mathrm|text)\{[A-Z]/.exec(text))?.[0]],
   ["words-subtracted", "a hyphen between words is a minus sign", ({ text }) => /\\(?:text|mathrm)\{[a-z]{3,}\}\s*-\s*\\(?:text|mathrm)\{[a-z]{3,}\}/.exec(text)?.[0]],
-  ["ends-in-choice", "the next question's EITHER or OR is on the card", ({ text }) => /\n\W*(?:either|or)\W*$/i.exec(text.replace(MARK_TAG, "").trimEnd())?.[0]],
+  ["ends-in-choice", "the next question's EITHER or OR is on the card", ({ text }) => /\n\W*(?:[Ee]ither|EITHER|[Oo]r|OR|[Oo]u|OU|[Oo]der|ODER|O)\W*$/.exec(text.replace(MARK_TAG, "").trimEnd())?.[0]],
   ["starts-mid-sentence", "the card starts in the middle of a sentence", ({ text }) => /^\**[a-z]{2,} [a-z]+/.exec(text.trimStart())?.[0]],
   ["lone-bullet", "a bullet without its text", ({ text }) => /^\s*[•●▪■◦]\s*$/m.exec(text)?.[0]],
   ["answer-label", "the label of an answer space is on the card", ({ text }) => /^\W*Your answer\W*$/m.exec(text)?.[0]],
@@ -264,7 +291,9 @@ const CARD_FORMAT_LIKELY = [
   ["lone-sign", "a sign stands on a line of its own", ({ lines }) => lines.find((line) => /^(?:°|\$\^\{?\\circ\}?\$|±|\$\\pm\$|[_^~|]|[,.;:)\]])$/.test(line))],
   ["notice", "a notice of the paper is on the card", ({ text }) => /^\W*(?:permission to reproduce|copyright (?:information|acknowledgements?)|acknowledge?ments?\W*$|[^\n]{0,40}\bgratefully acknowledges\b|blank page|end of (?:questions?|paper|examination))[^\n]*/im.exec(text)?.[0]],
   ["first-part", "the first part's label may be lost", ({ text }) => {
-    const parts = [...text.matchAll(/^\**(?:\([ivx]+\)\**\s*\**)?\(([a-h])\)/gm)].map((m) => m[1]);
+    const parts = [...text.matchAll(/^\\?\**(?:\([ivx]+\)\**\s*\**)?\(([a-h])\)/gm)].map((m) => m[1]);
+    const printed = [...text.matchAll(/^\*\*(\d+)\.(\d+)\*\*/gm)].map((m) => m[2]);
+    if (printed.length && !printed.includes("1")) return `.${printed.join(" .")}`;
     return parts.length && !parts.includes("a") ? `(${parts.join(")(")})` : null;
   }],
   ["raised-point", "a decimal point is a multiplication dot", ({ text }) => /\d\\cdot\d+/.exec(text)?.[0]],
@@ -287,7 +316,12 @@ const CARD_FORMAT_LIKELY = [
       return !/^[-|!•]/.test(line) && (said.match(/\+/g) ?? []).length >= 2 && /\\(?:mathrm|text)\{[A-Z][a-z]?\}_/.test(line) && !/[=→⇌⟶≡←]|[a-z]{4,}/.test(said);
     })],
   ["nothing-to-draw-on", "the grid or axes to draw on are not shown", ({ text }) => (/!\[|\||\b(?:answer book(?:let)?|insert)\b/i.test(text) ? null : /[^.\n]*\b(?:plot|draw|sketch|shade)\b[^.\n]*\bon the (?:grid|axes|graph paper)\b[^.\n]*/i.exec(text)?.[0])],
-  ["lone-letter", "a label of a picture may be loose in the text", ({ lines }) => between(lines, /^\$?\\?(?:mathbf\{)?\**(?![IVX]\b)[B-Z]\**\}?\$?$/, /(?<![\\a-z])[a-z]{3}/, /(?<![\\a-z])[a-z]{3}/)],
+  ["lone-letter", "a label of a picture may be loose in the text", ({ lines }) => {
+    // (Spanish for "or", between the last allocation of one part and the
+    // label of the other: CIE Spanish Jun 2024 Q3.)
+    const either = (line, i) => line === "O" && /\bmarks?\]\**$/.test(lines[i - 1] ?? "") && /^\**\([b-h]\)/.test(lines[i + 1] ?? "");
+    return between(lines.filter((line, i) => !either(line, i)), /^\$?\\?(?:mathbf\{)?\**(?![IVX]\b)[B-Z]\**\}?\$?$/, /(?<![\\a-z])[a-z]{3}/, /(?<![\\a-z])[a-z]{3}/);
+  }],
   ["loose-scale", "the values of a scale are loose in the text", ({ lines }) => {
     const value = (line) => (/^\$?[-−]?\d+(?:\.\d+)?\$?$/.test(line ?? "") ? Number(line.replace(/\$/g, "").replace("−", "-")) : NaN);
     return lines.find((_, i) => {
@@ -299,6 +333,24 @@ const CARD_FORMAT_LIKELY = [
     const lines = text.replace(/```[\s\S]*?```/g, "").split("\n");
     const words = (line) => line.match(/\p{L}{2,}/gu)?.length ?? 0;
     return lines.find((line) => !/^\||!\[|│/.test(line) && /[\p{Ll},]{2}\**(?:[\u2003 ]{2,}|\t)\**\p{Ll}/u.test(line) && words(line) >= (line.split(/[\u2003 ]{2,}|\t/).length === 2 ? 6 : 9));
+  }],
+  ["star-as-bullet", "a star the paper prints begins a list", ({ text }) => /^\* +\S.*/m.exec(text.replace(/```[\s\S]*?```/g, ""))?.[0]],
+  ["answers-without-boxes", "answers to tick are shown without their boxes", ({ lines }) => {
+    const answer = (line) => !/^[A-H][ .)]/.test(line ?? "") && /^[^|!(\[•☐-]/.test(line ?? "") && !/[?:_]$|\bmarks?\]|\\square|☐/.test(line) && line.split(" ").length <= 8;
+    const at = lines.findIndex((line, i) => /\btick\b.{0,12}\b(?:one|two|three)\b.{0,16}\bbox(?:es)?\b/i.test(line) && [1, 2, 3].every((k) => answer(lines[i + k])));
+    return at >= 0 ? lines[at + 1] : null;
+  }],
+  ["tight-after-marks", "what follows a question's marks stands right under them", ({ text }) => /^.*\*\*\[\d+ marks?\]\*\*(?:\\\*)?[^\S\n]*\n(?!- \[MCQ:|.*\bmarks?\**\])\S.*/m.exec(text.replace(/```[\s\S]*?```/g, ""))?.[0]],
+  ["credits", "the credits of the paper's sources are on the card", ({ lines }) => lines.find((line) => /^\W*(?:(?:picture|image|text|photo) credits?|acknowledge?ments?|sources used|credits)\W*$/i.test(line) || /\b(?:reproduced|reprinted|adapted) (?:by|with)(?: the)?(?: kind)? permission\b/i.test(line))],
+  ["other-label", "a part is named by a label the card does not have", ({ text }) => (/^\W*\([a-h]\)/m.test(text) ? /\b(?:questions?|parts?) 0? ?\d{1,2} ?\. ?\d\b/i.exec(text)?.[0] : null)],
+  ["broken-address", "a web address is broken by a space", ({ text }) => /\b(?:https?:\/\/|www\.)\S*[/.-] +[a-z0-9][\w-]*[./]\S*/.exec(text)?.[0]],
+  ["caption-between", "a caption stands between two pictures, as the name of the second", ({ text }) => {
+    const [first, second] = [...text.matchAll(/!\[[^\]]*\]\([^)]*\)/g)];
+    if (!second) return null;
+    const caption = /^\s*\**((?:Figure|Fig\.|Source|Photograph|Image|Resource) ?\d*[A-Z]?)\**\s*$/;
+    const middle = caption.exec(text.slice(first.index + first[0].length, second.index));
+    const own = text.slice(0, first.index).trimEnd().split("\n").pop();
+    return middle && !/^\W*(?:Figure|Fig\.|Source|Photograph|Image|Resource) ?\d*[A-Z]?\b/.test(own) ? middle[1] : null;
   }],
   ["open-formula", "a formula has a hole beside its sign", ({ text }) => formulas(text).find((f) => /^\s*[+=]\s*\\q?quad|[+=]\s*\\q?quad\s*\\(?:right|left)arrow/.test(f))],
   ["loose-scripts", "a formula's raised or lowered numbers are loose in the text", ({ lines }) => lines.find((line, i) => /^\$?\d(?: +\d)+\$?$/.test(line) && [lines[i - 1], lines[i + 1]].some((near) => /\\mathrm\{[A-Z]/.test(near ?? "")))],
@@ -335,7 +387,8 @@ const bareWords = (text) =>
     .replace(/^\s*- \[MCQ:([A-Z])\]/gm, "$1")
     .replace(/^(?:\*\*)?Your answer:?(?:\*\*)?$/gm, "")
     .replace(/\*{0,2}\[\d+\s*marks?\]\*{0,2}/g, "")
-    .replace(/\\[lc]?dots|\\_|(?:[.…_]\s*){2,}/g, "")
+    // (A gap in a formula is shown as "\text{............}".)
+    .replace(/\\text\{(?:[.…_]\s*){4,}\}|\\[lc]?dots|\\_|(?:[.…_]\s*){2,}/g, "")
     .replace(/[−–]/g, "-")
     .replace(/[\s$]|\\\\|\\[ ,]/g, "");
 
@@ -361,12 +414,16 @@ export function displayFindings(content, shown = displayMarkdown(String(content 
     else if (new RegExp(`\\n${next}[ .)]+\\S`).test(body) && !new RegExp(`^\\s*- \\[MCQ:${next}\\]`, "m").test(shown)) add("option-box", `option ${next} inside option ${option[1]}`);
   }
 
-  const labels = (s) => (s.match(/^\**\((?:[a-z]|[ivx]+)\)/gm) ?? []).length;
+  // ("(a)", or "**07.1**" as AQA prints it.)
+  const labels = (s) => (s.match(/^(?:\**\((?:[a-z]|[ivx]+)\)|\*\*\d+\.\d+\*\*)/gm) ?? []).length;
   if (labels(shown) < labels(text)) add("part-label-dropped", `${labels(text) - labels(shown)} part label(s) of the card are not shown`);
 
   // A gap with words on both sides, or before its full stop, is part of the question
   for (const line of text.split("\n")) {
     if (/!\[|`/.test(line) || !/[A-Za-z]{2,}\W*(?:[._…]\s*){6,}\W*(?:[A-Za-z]{2,}|\.$)/.test(line)) continue;
+    // (Dots that close a line after a finished sentence are its answer's room:
+    // "Tienen varios tamaños. ..........", as `showAnswerGaps` has it)
+    if (/[\p{L}\p{N})\]’”]\.\s+[.…_\s]+$/u.test(line)) continue;
     const words = bareWords(line);
     // (Blanks for amounts, "...... cm, ...... cm" or "...... hours ...... minutes", are answer space)
     if (!/[A-Za-z]{4,}/.test(words.replace(/(?:hour|minute|second|degree|gram|kilogram|litre)s?/g, ""))) continue;

@@ -39,13 +39,11 @@ pub fn strip_question_heading(content: &str, number: u32) -> String {
     let sentence = regex::Regex::new(&format!(r"\A[ \t]*Question[ \t]+0?{number}[ \t]+(?:is|are|refers?|relates?|uses?|asks?)[ \t]")).unwrap();
     if sentence.is_match(content) { return content.to_string(); }
     let re = regex::Regex::new(&format!(
-        // (OCR's "2*" and Edexcel's "*2" mark an extended-response question:
-        // the mark stays.)
-        r"\A[ \t]*(\\?\*[ \t]*)?(?:box[ \t]+)?(?:Q(?:uestion)?\.?[ \t]*)?0?[ \t]*{}(?:[.)])?(\*)?(?:[ \t]+|[ \t]*\r?\n)(?:box[ \t]+)?", digits
+        // (The star of OCR's "2*" and Edexcel's "*2", an extended-response
+        // question, is the number's, and goes with it.)
+        r"\A[ \t]*(?:\\?\*[ \t]*)?(?:box[ \t]+)?(?:Q(?:uestion)?\.?[ \t]*)?0?[ \t]*{}(?:[.)])?\*?(?:[ \t]+|[ \t]*\r?\n)(?:box[ \t]+)?", digits
     )).unwrap();
-    // (Not over a diagram, where it would stand on a line of its own.)
-    let over_picture = |c: &regex::Captures| content[c[0].len()..].trim_start().starts_with(['!', '[']);
-    re.replace(content, |c: &regex::Captures| if c.get(1).or(c.get(2)).is_some() && !over_picture(c) { r"\* ".to_string() } else { String::new() }).to_string()
+    re.replace(content, "").to_string()
 }
 
 /// Wrap orphan text commands while preserving existing inline/display math
@@ -167,7 +165,8 @@ fn strip_boilerplate(content: &str, strays: bool) -> String {
 
 /// En dashes that read as minus signs (inside maths, or before a number,
 /// a single-letter variable or a bracket after a space, operator or opening
-/// bracket) become "-". Before a word it is a dash ("Table 3 – Standard").
+/// bracket) become "-". Before a word it is a dash ("Table 3 – Standard"), and
+/// so it is between a word and a space ("my house’s ears – I mean").
 fn en_dash_minus(t: &str) -> String {
     let chars: Vec<char> = t.chars().collect();
     let mut out = String::with_capacity(t.len());
@@ -184,7 +183,12 @@ fn en_dash_minus(t: &str) -> String {
         let next = chars[i + 1..].iter().copied().find(|c| *c != ' ');
         let next_letters = chars[i + 1..].iter().skip_while(|c| **c == ' ').take_while(|c| c.is_alphabetic()).count();
         let joins = prev.is_some_and(|p| p.is_alphanumeric()) && chars.get(i + 1).is_some_and(|n| n.is_alphanumeric());
-        let minus_like = !joins
+        let before: Vec<char> = chars[..i].iter().rev().skip_while(|c| **c == ' ').take_while(|c| !c.is_whitespace()).copied().collect();
+        let dash = !math && chars.get(i + 1) == Some(&' ') && before.iter().filter(|c| c.is_alphabetic()).count() >= 2 && before.iter().all(|c| c.is_alphabetic() || matches!(c, '’' | '\'' | ',' | '.' | '-' | '!' | '?' | '”'));
+        // ("Sudan 111 – a lipid-soluble dye": an article.)
+        let rest: String = chars[i + 1..].iter().take(8).collect();
+        let article = rest.strip_prefix(" a ").is_some_and(|r| r.chars().take(3).filter(|c| c.is_alphabetic()).count() == 3);
+        let minus_like = !joins && !dash && !article
             && prev.map_or(true, |p| p == ' ' || "=+-×(<>≤≥[{".contains(p))
             && next.is_some_and(|n| n.is_ascii_digit() || n == '(' || n.is_ascii_alphabetic() && next_letters == 1);
         out.push(if math || minus_like { '-' } else { c });
@@ -207,8 +211,14 @@ pub fn normalize_unicode_math(content: &str) -> String {
     const U: &str = "(?:kg|mg|ms|mm|cm|km|kJ|MJ|kN|kV|mV|nC|mC|mA|kA|MA|pF|mT|kW|MW|mW|kHz|MHz|kBq|MBq|GBq|kPa|MPa|keV|MeV|GeV|kg|m|g|s|h|J|N|V|C|A|K|F|T|W|Hz|mol|rad|div|throw|eV|u|Bq|Pa)";
     // "\text{kg} \text{m}-3" -> "\text{kg} \text{m}^{-3}"; a minus after
     // any other word ("\text{for} -1") is a sign, not an exponent.
+    // (Nor is one with more figures behind it: "10 Hz–20 kHz".)
     let unit_exp = regex::Regex::new(&format!(r"\\text\{{({U})\}}[ ]?-(\d)")).unwrap();
-    let t = unit_exp.replace_all(&t, r"\text{${1}^{-${2}}}").to_string();
+    let t = unit_exp
+        .replace_all(&t, |c: &regex::Captures| {
+            let more = t[c.get(0).unwrap().end()..].starts_with(|n: char| n.is_ascii_digit() || n == '.');
+            if more { c[0].to_string() } else { format!("\\text{{{}^{{-{}}}}}", &c[1], &c[2]) }
+        })
+        .to_string();
     if let Ok(re) = regex::Regex::new(&format!(
         r"(?m)(^|[^$\w{{-])((?:{U})(?:[ ](?:{U}))*)[ ]?-(\d)([^\w}}]|$)"
     )) {
@@ -625,7 +635,7 @@ static STANDALONE_MATH_LINE_RE: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"^\$([^$]+)\$[ \t]*(\*\*\[\d+[ \t]+marks?\]\*\*)?$").unwrap());
 
 static PART_LABEL_LINE_RE: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"^\([a-h]\)").unwrap());
+    LazyLock::new(|| regex::Regex::new(r"^(?:\([a-h]\)|\*\*\d{1,2}\.\d{1,2}\*\*)").unwrap());
 
 pub fn tighten_mcq_lists(content: &str) -> String {
     let content = content.replace('\r', "");
@@ -1088,12 +1098,12 @@ mod tests {
 
     #[test]
     fn extended_response_heading_is_stripped_whole() {
-        // The number goes; the printed extended-response mark stays.
-        assert_eq!(strip_question_heading("2* There are more than 10 million dogs", 2), "\\* There are more than 10 million dogs");
+        // The printed extended-response mark is the number's, and goes too.
+        assert_eq!(strip_question_heading("2* There are more than 10 million dogs", 2), "There are more than 10 million dogs");
         assert_eq!(strip_question_heading("2. There are", 2), "There are");
-        assert_eq!(strip_question_heading("*15 The diagram shows", 15), "\\* The diagram shows");
+        assert_eq!(strip_question_heading("*15 The diagram shows", 15), "The diagram shows");
         assert_eq!(strip_question_heading("*15\n\n![Diagram](a.png)", 15), "\n![Diagram](a.png)");
-        assert_eq!(strip_question_heading("*15\nThe table shows", 15), "\\* The table shows");
+        assert_eq!(strip_question_heading("*15\nThe table shows", 15), "The table shows");
         assert_eq!(strip_question_heading("*Hamlet* is a play", 2), "*Hamlet* is a play");
     }
 
@@ -1136,6 +1146,10 @@ mod tests {
         assert_eq!(en_dash_minus("Table 3 – Standard AQA"), "Table 3 – Standard AQA");
         assert_eq!(en_dash_minus("• `#` – use the decimal value"), "• `#` – use the decimal value");
         assert_eq!(en_dash_minus("are recorded – the system"), "are recorded – the system");
+        // (WJEC Biology's "Sudan 111 – a lipid-soluble dye", CIE's "bus – 5".)
+        assert_eq!(en_dash_minus("Sudan 111 – a lipid-soluble dye"), "Sudan 111 – a lipid-soluble dye");
+        assert_eq!(en_dash_minus("by bus – 5 times"), "by bus – 5 times");
+        assert_eq!(en_dash_minus("111 – a"), "111 - a");
         // Before a number, a single-letter variable or a bracket it is a minus.
         assert_eq!(en_dash_minus("x – 3"), "x - 3");
         assert_eq!(en_dash_minus("2 – y"), "2 - y");

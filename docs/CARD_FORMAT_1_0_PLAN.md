@@ -17,8 +17,8 @@ The first blind audit on papers no fix round had seen (run `fresh1`, 23 Dec 2026
 - [x] Round 1: code review, verify chain, new import of the fresh papers
 - [x] Audit 1 (70 new papers): **not passed**, 38 CLEAN of 60 for each reader (see "Audits")
 - [x] Round 2: what was found after round 1, what audit 1 found, and what was found on the way (70–123)
-- [ ] Round 3: what a trial reading of 120 cards found (124 on)
-- [ ] Audit 2 (72 more new papers, in `papers/audit-3`)
+- [x] Round 3: what three trial readings of 120 cards found (124–168)
+- [ ] Audit 2 (72 more new papers, in `papers/audit-3`): **not run**. The work was stopped after round 3, as asked on 25 Dec 2026
 - [ ] A second audit in a row that passes, on papers of its own
 
 ## The faults
@@ -91,7 +91,7 @@ Found on the way in the import, fixed by the same rules (no counts: most were se
 | 52 | Boxes joined by arrows, a flow chart down a column, a Punnett square, a scale in its frame come out as loose words | `leads_across`, the chain and `pointed` rules of `figure_regions`: each is one picture |
 | 53 | Empty boxes to fill in are missing | `asks_to_fill_boxes`: they are shown where the question asks for them |
 | 54 | A line of a program that ends in a gap ("RETURN ......") is taken for an answer line | Code that starts with a word is kept |
-| 55 | Edexcel's star before a number ("*15") leaves the number on the card | The number goes, the star stays |
+| 55 | Edexcel's star before a number ("*15") leaves the number on the card | The number goes, and since round 3 the star with it (125) |
 | 56 | A bracket that stands past the end of its fraction's bar falls on a line of its own; the left side of a word equation set on two lines comes apart | `build_fractions` takes the bracket in; `join_two_line_sides` |
 | 57 | Directions about the answer document ("save this document at regular intervals") stand on the card | `openings.rs` |
 | 58 | A sign of a font whose names were taken out is read as another letter ("˲" for a root, on an unflagged card) | `cid_font`: where nothing says what a glyph is, the card shows � and is flagged |
@@ -199,6 +199,11 @@ Cases shown as one whole picture, or flagged, because their text cannot be rebui
 - Tables printed side by side stand one under the other.
 - "Take g = 9.8" stands above a paper's first mechanics question and is on that card only. Most papers print it on the front page, which goes on no card.
 - `Geography_AL_WJEC_U1_2024` among the fresh papers is a resource folder, not a question paper: it has no questions, and the import says so.
+- Two captions over two charts side by side run together (Economics Eduqas C2 2022 Q1, Figure 5). Boxed extracts and word banks stand without their box. "index  stack" stands outside its picture (Computer Science OCR AS P2 Jun 2025 Q6), and so does letter A of Science OCR A P5 Q7.
+- Spanish CIE 31 Q3 keeps "una de las tareas siguientes"; the adverts of Spanish Edexcel 3H Q8 are plain rows; the phonemic list of English Language WJEC Unit 4 is no table.
+- AQA Spanish A-level Jun 2023 Q9 (flagged): its tenth part, printed "0 9 . 1 0", is read as "(a) 0".
+- A sign set apart from its number ("– 0.56 m", AQA Physics 2010 Q1).
+- On a worksheet, lines of verse that are neither set in nor counted run on, as they did before this work.
 - About five unflagged cards keep one line break inside a sentence. (A source whose lines are counted in the margin keeps its lines on purpose.)
 
 ### Gates this work left alone
@@ -216,6 +221,9 @@ No expected count was changed. These checks accept more than they did, because t
 - `table-row-changed` and `gap-hidden` ignore the thin space the app puts before a unit. `nothing-to-complete` looks inside the task's own part, so a gap in another part no longer answers for it; it now knows equations, formulae, intervals, coordinates, orders, boxes and diagrams to complete as well as sentences.
 - `card-text-check` runs the worksheet program of the build folder in use (`CARGO_TARGET_DIR`); it had run an older one and reported faults the current code does not have.
 - Tests changed on purpose: `two_drawings_side_by_side_are_one_whole_picture` (one picture, not two); `empty_axes_to_sketch_on_are_a_figure`; the foot of one grid (the second page of Edexcel A's June 2016 graph paper: 615.35, where the test held both pages to 619.0; its grid ends at 615.4); `a_charts_data_labels_are_no_label_row` looks among the picture's labels as well as the lines; ω, EuclidMathTwo's `g45` and `greaterthanorequalangled` are now read, where the tests held that they were not; italics and bold are in expected texts; "maths that is well formed is shown as stored" allows the thin space before a unit; the Eduqas computing card is held to "Tick (✓)", where the test had "Tick (√)": the page draws a tick.
+- Round 3: "Source: News reports, 2019" is no longer held to be a notice (whose figures an extract gives is said to its reader); AQA's parts are held to the printed "**07.1**" where they were held to "(a)", in the tests, in the app's label patterns and in the triage; Edexcel A-level 2017 Q15 has two pictures, not three; Economics Eduqas C2 Q1 no longer ends in "S&P"; the star of a starred question's number is not on the card; Politics Edexcel P2 2024 Q2 starts "EITHER"; an appended reference has a blank line before it.
+- Round 3, from its code review: "Write a number in each box" is held to its ☐ (the page prints the boxes) and "You must tick one box" to being on the card (158); the first cells of rows are held to the page's bold (166); AQA Business Jun 2023 Q1 is held to "**01.10**" to "**01.12**", where it was held to "(j)" to "(l)". "Length of passage" and "Tracks: 02–14" now head the AQA listening cards, as printed: a student plays the recording by them.
+- In the triage, `lone-letter` passes over one thing more, the Spanish "O" (or) between the allocation of one part and the label of the next; `taggedMarks` counts parts that a sentence offers to choose from once, as `sum_inline_marks` does in the import; `part-label-dropped` counts AQA's "07.1" too.
 
 ## Baselines
 
@@ -283,17 +291,78 @@ Not passed: four MAJOR cards were unflagged (Spanish CIE Jun 2024 P3 Q1, Biology
 
 | # | Fault | Cards judged | What is done about it |
 |---|---|---|---|
-| 124 | No gap between a mark tag, a boxed source, a word list or a heading and what follows it | 11 | open |
-| 125 | The star of a question's number ("2*") stands alone at the head of the card; "* (b)" becomes a bullet | 5 | open |
-| 126 | An equation in two types; a lone "+" or "=" set as maths between words; a degree sign as a raised letter o | 5 | open |
-| 127 | What a section asks of the answer is left off: the texts to write about (the MAJOR), the number of words, "Refer to the source material" | 4 | open |
-| 128 | Answers to tick shown as bare lines, without their boxes | 2 | open |
-| 129 | Prose with counted lines, and the turns of a transcript, break at the page's line ends | 2 | open |
-| 130 | Dots for an answer after a finished sentence, which loses its stop; half of an answer space's labels | 4 | open |
-| 131 | A dash between words turned into a hyphen | 1 | open |
-| 132 | The credits of a source booklet on the card | 1 | open |
-| 133 | "O" ("or") at the end of a Spanish card | 1 | open |
-| 134 | A table heading that takes two rows is split between them | 1 | open |
-| 135 | A caption printed under its picture reads as the name of the next picture | 1 | open |
-| 136 | Smaller ones: a play's title without its italics; energy levels as lines of text; a class diagram's text repeated as code, its picture cut; "Question 2.1" named where the card says (a); the indents of verse; an enquiry's title left out | 1 each | open |
+| 124 | No gap between a mark tag, a boxed source, a word list or a heading and what follows it | 11 | `set_apart` (tabbed and one-word lines, the page's usual pitch), `edge_between` (the edge of a box or a wide rule between two lines), `opens_page` (a paragraph at the head of a page), `finish.rs` (after a mark tag); paragraphs a little further apart in the app |
+| 125 | The star of a question's number ("2*") stands alone at the head of the card; "* (b)" becomes a bullet | 5 | The star goes with the number (`strip_question_heading`), and one before or after a part is shown as a star (`finish.rs`, `escape_lone_stars`); check `star-as-bullet` |
+| 126 | An equation in two types; a lone "+" or "=" set as maths between words; a degree sign as a raised letter o | 5 | App: `remark-one-type.ts` sets words, signs between words and units in the card's own type; the degree sign is one again |
+| 127 | What a section asks of the answer is left off: the texts to write about (the MAJOR), the number of words, "Refer to the source material" | 4 | `openings.rs`: `TASK_RE` keeps what a section asks (texts to write about, word counts, what the marks are for) and gives it to every alternative; `SENDS_ON_RE` keeps "Refer to the source material"; what is bold there stays bold |
+| 128 | Answers to tick shown as bare lines, without their boxes | 2 | `tick_boxes` finds boxes drawn as four strokes, corner points and all, and those stacked 2 points apart; `answers_to_tick` puts ☐ before each answer with a box of its own; check `answers-without-boxes` |
+| 129 | Prose with counted lines, and the turns of a transcript, break at the page's line ends | 2 | `flow.rs`: prose as wide as its page flows with its line numbers inside the sentence, shown as small chips (`remark-line-numbers.ts`); the turn of a speaker named by one letter ("S:") runs on |
+| 130 | Dots for an answer after a finished sentence, which loses its stop; half of an answer space's labels | 4 | `answer-gaps.ts` hides dots after a finished sentence and keeps its stop; `is_answer_prompt` and `dotted_answer_prompt` take every label of an answer space ("Reason ____", "Error 1 line number ……") |
+| 131 | A dash between words turned into a hyphen | 1 | `en_dash_minus` keeps the dash between a word or a number and a space |
+| 132 | The credits of a source booklet on the card | 1 | `CREDITS_RE` knows "Sources taken/adapted from:" |
+| 133 | "O" ("or") at the end of a Spanish card | 1 | `FOREIGN_OR_RE`: "O", "OU", "ODER" alone between two alternatives; the check `ends-in-choice` knows them |
+| 134 | A table heading that takes two rows is split between them | 1 | `join_split_cells`: a cell over two rows, with no rule between its lines, is joined in the upper one |
+| 135 | A caption printed under its picture reads as the name of the next picture | 1 | `captions_first`: a name under its picture goes over it when another picture follows, with the lines of the name and no more |
+| 136 | Smaller ones: a play's title without its italics; energy levels as lines of text; a class diagram's text repeated as code, its picture cut; "Question 2.1" named where the card says (a); the indents of verse; an enquiry's title left out | 1 each | Titles over a question keep their italics and bold (`emphasis.rs`); `energy_levels` and `class_diagrams` make one picture; the card and its text name a part as the paper prints it (156); `verse.rs` sets lines in; `front_matter` takes the bold titles over a question; `join_arrow_under` takes an arrow's labels into the drawings over it; a sign stands with its number in a table's cell |
+| 137 | (reading 2, MAJOR) A choice of one of several tasks or languages carries the marks of all of them (Eduqas Computer Science 2018 Q5: 60, not 20; CIE Spanish) | 2 | `share_marks` counts one alternative, also where the choice is of parts |
+| 138 | (reading 2, MAJOR) The texts printed once for a section are missing from the cards of its later questions (WJEC English Language U4 Q2) | 1 | `give_section_sources` |
+| 139 | (reading 2, MAJOR) Six drawings of a scale are set as a table of numbers (OCR A Chemistry 2022 Q1) | 2 | Drawn scales with their values are one picture |
+| 140 | (reading 2, MAJOR) "10 Hz–20 kHz" becomes a power; "°C a 25 cm³" reads its word as a letter of the formula | 3 | `UNIT_RANGE`; `words_in_formulas` |
+| 141 | (reading 2, MAJOR) An instruction beside an answer line is dropped ("Explain your answer"); the next question's header is on the card and its own is missing (AQA Spanish 2023 Q3) | 3 | `says_what_to_do`; headers of listening questions go to the question under them |
+| 142 | A line that tells the student which question to start with, or that their notes are not marked, is on the card | 3 | `NAVIGATION_RE` |
+| 143 | A question's direction is missing: "You should include diagrams", "You should use the same product you chose for Question 5", "The scenarios are not related", a section's list of what an answer must do | 5 | `openings.rs` |
+| 144 | The booklet's figures stand after the last part, not beside the part that sends to them | 2 | `booklet_at` |
+| 145 | The extract a question sends to stands after its parts | 2 | `sources_first`, `give_facing_pages` |
+| 146 | A play's lines are not set in under the speaker's name | 3 | `verse.rs` |
+| 147 | A question follows its source, or a source the text before it, with no gap | 4 | `turns`, `opens_page` |
+| 148 | Values break over two lines ("£65 000"); an equation on a line of its own is set small; "7th" in maths type | 4 | App: `remark-one-type.ts`, `fit-math.ts` |
+| 149 | A sentence that ends in a name in code is broken before it or set as a program; two classes over each other are text; a typewriter's "o" is a bullet | 2 | `code_line_text`, `class_diagrams`, `round_letter_bullets` |
+| 150 | Rows to choose from under a frame of headings lose what their columns mean | 1 | `rows_as_options` |
+| 151 | Labels of an answer's lines ("Named example"), a question's number printed again ("0 2" before "Item B") | 3 | `answer_space_label`, `NUMBER_AGAIN_RE` |
+| 152 | (reading 3, MAJOR) A question about "this experiment" or "this study" comes without it: it is described over an earlier question (AQA Psychology 2023 P1 Q5, OCR 2021 Q21–23, Q30, Q31) | 7 | `asks_about` gives the description to every question that speaks of it |
+| 153 | (reading 3, MAJOR) A figure on the page between two questions goes to the one before, though the one after names it (AQA Media Studies 2023 Q4) | 1 | `Gap::asked_next` |
+| 154 | (reading 3, MAJOR) The gaps of a program to complete are dropped (OCR Computer Science 2022 P1 Q5) or its lines come apart (AS Jun 2025 P2 Q5, Q6) | 3 | `gaps_in_programs`, `in_program` |
+| 155 | (reading 3, MAJOR) "Respond to TWO questions. Choose two questions from section B OR …" over every question of the section (Edexcel German 2020 P2) | 25 | `finish.rs` takes the choice off and keeps how long an answer should be |
+| 156 | AQA's parts are named "(a)", not "07.1" as printed | all AQA | The printed number stands at the head of each part (`printed_labels`, `label_parts`); the checks still work on letters |
+| 157 | Sentences that each end where the column does stand apart; so does a name or a number after a gap in a text to complete | 9 | `flow.rs`: `solid`, and names after a gap |
+| 158 | What a section asks is still left off: "Answer TWO questions from Question 3(a) OR …", "you should draw on material from …", "you are required to …" and its list | 45 | `TASK_RE`, `of_parts` |
+| 159 | "Source: OECD & WHO, 2022" under an extract is dropped as a notice | 12 | `NAVIGATION_RE` |
+| 160 | "(i) endless ………… [1]" loses its word; "Difference 1 ………" stays | 4 | `asked_word`, `dotted_answer_prompt` |
+| 161 | Energy levels as lines of text (Edexcel Physics 2020 P2 Q17); an arrow in a table's heading is lost (CIE Science Nov 2023 P3 Q9) | 2 | `level_diagrams`, `add_heading_arrows` |
+| 162 | A picture takes in slivers of the table beside it, the bar code at the foot of the page, or the letter of its option (AQA Physics 2023 P2 Q22) | 3 and more | `with_margin`, `picture_unread_text`; the letter is painted out where the card sets it itself (`letter_beside`) |
+| 163 | An underline is lost, or read as a bar over the next line (CIE English Language Nov 2021 P1 Q2, Eduqas C1 2022 Q1); a note's number is not raised | 2 | The rules a word rests on; `without_text_lines` |
+| 164 | "Pon una equis ☒ en la casilla" without its crossed box (every Edexcel language paper) | 16 | `add_crossed_boxes` |
+| 165 | A row of numbers spaced unevenly; "Step 10" out of line with "Step 9"; an allocation before the sum it is for; a caption or "Extract C" with no room round it | 4 | `finish.rs`: `even_rows`, `CAPTION_RE`, `SOURCE_RE` |
+| 166 | A table's words in bold are plain ("X" in AQA Biology GCSE 2024 Q3) | many | `emphasis.rs`: every row but the first, which the app sets in bold |
+| 167 | Units, chemical formulas and values stand in the type of formulas; a unit after "/"; "MgO = 40.3" breaks before its sign; two formulas run together | 7 | App: `rehype-plain-math.ts`, `remark-one-type.ts`, `remark-words-in-math.ts` |
+| 168 | A line of verse too long for the card goes on at its left edge; a word broken in its middle in a table | 2 | App: `remark-verse.ts`, `fit-math.ts` |
 
+### Round 3: results (25 Dec 2026)
+
+| | After round 2 | After round 3 |
+|---|---|---|
+| Verify chain | `cardformat3`: cargo test 757, calibration 243/244 and 69/69 strict, no network attempts | `cardformat4`: cargo test 831, node tests 110, calibration 243/244 and 69/69 strict, no network attempts |
+| Triage of `papers/unused` (96) | PASS 45, REVIEW 5, FLAGGED 46, FAIL 0 | PASS 49, REVIEW 3, FLAGGED 44, FAIL 0; no paper worse |
+| Fresh papers (78) | `run-fresh4`: 831 cards, 630 unflagged (75.8%); 15 papers fail | `run-fresh5`: 831 cards, 631 unflagged (75.9%); 15 papers fail; no paper worse |
+| Topics (`topic_eval --shipped`, 947 labelled cards) | | given by itself and right: 95.7% (397 cards), 95.1% with its own tags in the library, 95.3% in a new library |
+
+- **AQA's parts now carry the number the paper prints** ("**07.1**"), where the cards said "(a)". This reverses the July 2026 rule of one labelling scheme, because a card is to say what its page says (156). The import still works on letters, and the number is written in at the very end. To go back to letters, `finish` leaves out its call of `label_parts`.
+- No card of the 3,820 in the three sets is newly flagged. Four lost their flag, and each was read against its page and is right: Computer Science OCR P2 2023 Q2, Biology AQA AS Jun 2020 P1 Q2, Chemistry AQA AS Jun 2020 P1 Q1 (labels of answer lines gone), Computer Science Eduqas Jun 2018 C2 Q1 (its class diagram is one picture).
+- One card's marks changed: Computer Science Eduqas Jun 2018 C2 Q5 is worth 20, as printed. It said 60, the sum of three languages to choose from.
+- Import cache version 15.
+- Topic labels: Geography Edexcel A GCSE Jun 2022 P1 has a card for Question 2 now, which the old import had folded into Question 4. It is labelled "Coastal landscapes", its printed title, and Question 4 no longer carries the labels it had borrowed.
+- Worksheets: a line set in by an odd number of spaces gave LaTeX a character it does not know, and lines of verse ran on with gaps inside them. Lines set in or counted now keep their own line. Found after the chain: the library's tests and the LaTeX of all 213 papers were run again with the fix, the import was not touched.
+- Four checks of the triage were wrong about right cards and were corrected, with tests: a gap inside a formula as the app shows it now, dots for an answer after a finished sentence, a power to write in a box, and a choice of parts.
+- Code review: two readers (standards, task) on the round's changes. They found a number with the space of its thousands taken apart ("12 500"), an experiment given to a question that has its own, a star put on two allocations of the same size, a sentence dropped with the choice in it, and the triage counting a choice of parts twice. All are fixed, with tests. The import's four showed on none of the 5,210 cards of the 426 papers in use; the triage's would have failed two correct cards.
+
+**Trial readings** (not audits; 120 cards each, one blind reader a card, papers already used for fixes):
+
+| Reading | After | CLEAN | MINOR | MAJOR |
+|---|---|---|---|---|
+| 1 (`run-diag1`) | round 2 | 83 | 36 | 1 |
+| 2 (`run-diag2`) | the fixes of 124–136 | 91 | 23 | 6 |
+| 3 (`run-diag3`) | the fixes of 137–151 | 83 | 32 | 5 |
+
+The faults of reading 3 (152–168) were fixed after it, and no reading was made since. So nothing measures yet how good the cards of round 3 are: an audit asks for 90% CLEAN, and the last reading found 69%.
+
+**What is left before 1.0:** two audits in a row that pass, each on papers no fix has seen. `papers/audit-3` and `papers/audit-4` are downloaded for them and have not been looked at. The work was stopped here, as asked on 25 Dec 2026.

@@ -57,18 +57,29 @@ export function wordsInMath(tex: string): PhrasingContent[] | null {
   if (speaker) {
     return [{ type: 'strong', children: [{ type: 'text', value: speaker[1] }] }, { type: 'text', value: `:\u2003${speaker[2] ?? ''}` }];
   }
+  // The rank of something: "the 7th highest"
+  const ordinal = /^([\d/]+)\s*\^\{?\\(?:text|mathrm)\{(st|nd|rd|th)\}\}?$/.exec(value);
+  if (ordinal) return [text(ordinal[1]), styled('footnote', 'sup', [text(ordinal[2])])] as PhrasingContent[];
   const underlined = /\\underline\{(?:[^{}]|\{[^{}]*\})*\\text\{/.test(value);
   const footnote = /\\text\{[A-Za-z’'-]{4,}\}\^\{?\d{1,2}\}?(?![\d+-])/.test(value) || /^(?:\{\})?\^\{?\d{1,2}\}?\\text\{[a-z][A-Za-z’'-]{3,}\}/.test(value);
   const prices = /\\text\{[£€]\}\s*\d/.test(value) && !/\\text\{[^£€]/.test(value);
-  if (!underlined && !footnote && !prices) return null;
+  // How a word is said: "/ʌ/"
+  const said = /^\/\s*\\text\{[^{}]*[^\x00-\x7F][^{}]*\}\s*\/$/.test(value);
+  if (!underlined && !footnote && !prices && !said) return null;
   return words(value, false) as PhrasingContent[] | null;
 }
+
+/** The unit a heading of values names after its stroke: "voltage / V". */
+const UNIT_RE = /^\\math(?:bf|rm)\{([A-Za-zΩ]{1,3})\}$/;
 
 export function remarkWordsInMath() {
   return (tree: Root) => {
     visit(tree, 'inlineMath', (node, index, parent) => {
       if (!parent || index === undefined) return;
-      const plain = wordsInMath((node as { value: string }).value);
+      const { value } = node as { value: string };
+      const before = parent.children[index - 1];
+      const unit = before?.type === 'text' && /\p{L} ?\/ ?$/u.test(before.value) ? UNIT_RE.exec(value.trim()) : null;
+      const plain = unit ? ([text(unit[1])] as PhrasingContent[]) : wordsInMath(value);
       if (!plain) return;
       parent.children.splice(index, 1, ...plain);
       return index + plain.length;

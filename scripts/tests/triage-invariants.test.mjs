@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { cardFormatFindings, cardTextFindings, checkPaper, displayFindings } from "../lib/triage-invariants.mjs";
+import { cardFormatFindings, cardTextFindings, checkPaper, displayFindings, taggedMarks } from "../lib/triage-invariants.mjs";
 
 const codes = (content) => cardTextFindings(content).map((f) => f.code);
 
@@ -17,7 +17,7 @@ test("a currency sign that lost its $ is found", () => {
 });
 
 test("page furniture left in a card is found", () => {
-  for (const line of ["N10605A 3 Turn over", "Turn $\\mathbf{o}\\mathbf{v}\\mathbf{e}\\mathbf{r}_U$", "TURN OVER FOR QUESTION 22(c)", "Turn over for Section B", "Question 19 continued.", "(1420U50-1A) Turn over.", "© WJEC CBAC Ltd.", "DO NOT WRITE IN THIS AREA"]) {
+  for (const line of ["N10605A 3 Turn over", "Turn $\\mathbf{o}\\mathbf{v}\\mathbf{e}\\mathbf{r}_U$", "TURN OVER FOR QUESTION 22(c)", "Turn over for Section B", "Question 19 continued.", "(1420U50-1A) Turn over.", "© WJEC CBAC Ltd.", "DO NOT WRITE IN THIS AREA", "P 58360 AOI 228"]) {
     assert.deepEqual(codes(`Find x.\n${line}\n(b) Find y.`), ["page-furniture"], line);
   }
   // What the question prints for itself is not furniture
@@ -45,7 +45,14 @@ test("the app shows what a card's text says", () => {
   assert.deepEqual(shows("Which?\n- [MCQ:D] lead\nYour answer", "Which?\n\n- [MCQ:D] lead\nYour answer"), ["option-box"]);
   assert.deepEqual(shows("Which?\n- [MCQ:D] lead\n**[1 mark]**", "Which?\n\n- [MCQ:D] lead **[1 mark]**"), ["option-box"]);
   assert.deepEqual(shows("(a) Which?\n(b) Why?", "Which?\n(b) Why?"), ["part-label-dropped"]);
+  assert.deepEqual(shows("**07.1** Which?\n**07.2** Why?", "Which?\n**07.2** Why?"), ["part-label-dropped"]);
   assert.deepEqual(shows("The .............. system is run", "The system is run"), ["gap-hidden"]);
+  assert.deepEqual(shows("The gas in the jar is called ............ .", "The gas in the jar is called."), ["gap-hidden"]);
+  assert.deepEqual(shows("(e) Tienen varios colores. ............", "(e) Tienen varios colores."), []);
+  // A gap in a formula has a form of its own on the card (Chemistry OCR A Nov 2020 Q8)
+  const equation = ".........Cu $+ .........\\text{HNO}_3 \\rightarrow .........\\text{NO}_2$";
+  assert.deepEqual(shows(equation, "............ Cu $+ \\text{............}\\text{HNO}_3 \\rightarrow \\text{............}\\text{NO}_2$"), []);
+  assert.deepEqual(shows(equation, "Cu $+ \\text{HNO}_3 \\rightarrow \\text{NO}_2$"), ["gap-hidden"]);
   assert.deepEqual(shows("How long does it take?\n............ hours ............ minutes", "How long does it take?"), []);
   assert.deepEqual(shows("6 $\\text{dm}^{3}$", "6 \\text{dm}$^{3}$"), ["latex-shown"]);
   assert.deepEqual(shows("| a | $-2$ | $-1$ |", "| a | ^{-2}$$ | $-1$ |"), ["table-row-changed"]);
@@ -90,6 +97,13 @@ test("faults in how a card is set are found", () => {
     "options-in-rows": "Which is right?\n23 - 19  13 - 9  21 - 18\nA  B  C",
     "loose-scale": "The graph shows the height of a plant.\n30\n20\n10\nDescribe it.",
     "gap-in-sentence": "On very hot days, the parents of Olga get\u2003\u2003and stay at home.",
+    "star-as-bullet": "* (b) Interactions make the beam visible.",
+    "answers-without-boxes": "What is our galaxy?\nTick (✓) **one** box.\nBlack Eye\nHockey Stick\nMilky Way\nSculptor Dwarf",
+    "tight-after-marks": "(a) Name it.\n\n**[1 mark]**\nThe table shows the results.",
+    "credits": "Compare the texts.\n\n**Picture credits**\nText A: www.example.org",
+    "other-label": "(a) Name the gas.\n(b) Use your answer to Question 07.1 to work out the mass.",
+    "broken-address": "Source: https://www.example.org/ news/2019/story.html",
+    "caption-between": "Look at the figures.\n![Diagram](a.png)\n\n**Figure 1**\n\n![Diagram](b.png)",
     "open-formula": "Complete the equation.\n$+ \\qquad \\rightarrow$",
     "loose-scripts": "Balance the equation.\n$\\mathrm{H}+\\mathrm{O}$\n2 2\nName the gas.",
     "split-by-picture": "Vikram wanted to know how many moths there were in a small\n![Diagram](a.png)\nwoodland near his home.",
@@ -97,6 +111,12 @@ test("faults in how a card is set are found", () => {
     "broken-line": `The volume of the paperweight was measured by lowering it into water and reading the\nscale on the cylinder.`,
   };
   assert.ok(found("*15 The diagram shows a filter.").includes("part-number"));
+  // Parts with the numbers AQA prints
+  assert.ok(found("Look at the table.\n**07.2** Why?\n**07.3** How?").includes("first-part"));
+  assert.ok(found("**02.1** Complete the sentence.\nThe gas is called .\n**02.2** Name it: ______").includes("nothing-to-complete"));
+  assert.ok(!found("Complete these sentences.\n**02.1** The gas is called ______ .\n**02.2** Use your answer to Question **02.1**.").length);
+  assert.ok(found("(a) What is the resolution?\nTick (✓) **one** of the boxes.\n☐ A\n☐ B\n\n(b) How fast?\nTick (✓) **one** box.\n0.3 m/s\n3.0 m/s\n30 m/s").includes("answers-without-boxes"));
+  assert.ok(found("Escribe un blog.\n**[24 marks]**\nO").includes("ends-in-choice"));
   assert.ok(found("Vikram counted the moths there were in a small\n![Diagram](a.png)\nwoodland.").includes("split-by-picture"));
   assert.ok(found("The pie chart shows the sales.\n![Diagram](a.png)\nThe bar chart below shows the costs.").includes("drawing-not-shown"));
   assert.ok(!found("The graph shows the sales.\n![Diagram](a.png)\nWhat does the graph below show? The graph shows a rise.").includes("drawing-not-shown"));
@@ -111,6 +131,12 @@ test("faults in how a card is set are found", () => {
   for (const [code, text] of Object.entries(faults)) assert.ok(found(text).includes(code), `${code}: ${JSON.stringify(found(text))}`);
   // What a question prints for itself
   for (const text of [
+    "Which is it?\n**[1 mark]**\n- [MCQ:A] iron\n- [MCQ:B] neon",
+    "Write an essay.\n\n**[9 marks]**\n[+**3 SPaG marks**]\n\n(a) Use your answer to part (b).",
+    "See https://www.example.org/news/2019. The story is short.",
+    "**Figure 1**\n![Diagram](a.png)\n\n**Figure 2**\n\n![Diagram](b.png)",
+    "Tick (✓) **one** box.\n☐ Black Eye\n☐ Hockey Stick\n☐ Milky Way",
+    "\\*(a) Interactions make the beam visible.\n\\* la pression = pressure",
     "Tick (✓) **one** box.\n- [MCQ:A] iron\n- [MCQ:B] neon",
     "(i) (a) Explain why.\n(b) Show that it is divergent.\n(ii) Find $p$.",
     "Which pair?\n- [MCQ:A] ![Diagram](a.png)\n- [MCQ:B] ![Diagram](b.png)",
@@ -118,6 +144,7 @@ test("faults in how a card is set are found", () => {
     "Complete the balanced half-equation.\n$\\rightarrow \\mathrm{O}_2 +$",
     "| x | 1 | 2 |\n| --- | --- | --- |\n| y |  | 5 |\n(a) Complete the table.",
     "Complete the table in the Printed Answer Booklet.",
+    "Complete each statement by writing the missing power in the box.\n\n(a) $6^{3} \\times 6^{4} = 6^{\\square}$\n\n(b) $(2^{2})^{4} = 2^{\\square}$",
     "\\* Discuss the use of drones.",
     "$2\\mathrm{H}_{2} + \\mathrm{O}_{2} + \\mathrm{N}_{2} \\rightarrow 2\\mathrm{H}_{2}\\mathrm{O}$",
     "|  | Boys | Girls |\n| --- | --- | --- |\n| Walk | 3 | 4 |\n| Bus | 5 | 6 |",
@@ -132,6 +159,28 @@ test("faults in how a card is set are found", () => {
   ]) {
     assert.deepEqual(found(text), [], text);
   }
+});
+
+test("parts to choose from count once, as the import counts them", () => {
+  // (The same cards as `sum_inline_marks` is tested with, in validate.rs.)
+  const sums = [
+    ["Elige **uno** de estos temas 3(a) **o** 3(b).\n(a) **Un año**\n**[28 marks]**\nO\n(b) **La salud**\n**[28 marks]**", 28],
+    ["Answer **either** Question 1(a) **or** Question 1(b).\nEITHER\n(a) One.\n**[16 marks]**\nOR\n(b) Two.\n**[16 marks]**", 16],
+    ["Use one of your answers to (a) and (b).\n(a) One.\n**[2 marks]**\n(b) Two.\n**[3 marks]**", 5],
+    ["Select the language of your choice from section (a), (b) or (c).\n(a) One.\n**[8 marks]**\n(b) Two.\n**[8 marks]**\n(c) Three.\n**[8 marks]**", 8],
+    ["(a) State one cause.\n**[2 marks]**\nOR\n(b) Explain.\n**[4 marks]**", 6],
+    // The parts of an AQA paper by the numbers it prints: the choice ends at
+    // the next of them.
+    ["EITHER\n**02.1** One.\n**[9 marks]**\nOR\n**02.2** Two.\n**[9 marks]**\n**02.3** Three.\n**[4 marks]**", 13],
+  ];
+  for (const [card, sum] of sums) assert.equal(taggedMarks(card), sum, card);
+});
+
+test("a letter alone is a label, unless it is the Spanish for \"or\"", () => {
+  const found = (content) => cardFormatFindings(content).map((f) => f.code);
+  assert.ok(!found("(a) **Un año sabático**\n**[28 marks]**\nO\n(b) **La salud**").includes("lone-letter"));
+  assert.ok(found("Name the gas.\n**[2 marks]**\nO\nThe tube is heated.").includes("lone-letter"));
+  assert.ok(found("Name the gas.\n**[2 marks]**\nP\n(b) Heat the tube.").includes("lone-letter"));
 });
 
 test("what a paper prints for the candidate's own use is furniture", () => {

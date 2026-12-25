@@ -364,7 +364,10 @@ async fn repair_old_library(pool: &SqlitePool) -> Result<(), sqlx::Error> {
 /// v14: its second round (faults 70 to 123 there): a cached v13 card can hold
 /// another question's text, or lack the names, keys and letters of its
 /// pictures and tables.
-pub const EXTRACTION_CACHE_VERSION: u32 = 14;
+/// v15: its third round (faults 124 to 168 there): a cached v14 card names an
+/// AQA paper's parts "(a)" where the paper prints "07.1", and can lack what
+/// its section asks, the experiment it is about or its boxes to tick.
+pub const EXTRACTION_CACHE_VERSION: u32 = 15;
 
 /// Compute a deterministic cache key from file content + parameters.
 /// Uses a fast FNV-1a hash of the file bytes (not cryptographic, just

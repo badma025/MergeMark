@@ -97,3 +97,105 @@ test('a table heading is drawn over the columns it covers', () => {
 test('paragraphs set apart on the page stay apart', () => {
   assert.equal((shown('One.\n\nTwo.').match(/<p\b/g) ?? []).length, 2);
 });
+
+const bare = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>/g, '').replace(/<[^>]+>/g, '');
+
+test('a chemical equation is set in one type', () => {
+  const html = shown('2 KOH $+ \\mathrm{H}_2\\text{SO}_4 \\rightarrow \\mathrm{K}_2\\text{SO}_4 + 2 \\mathrm{H}_2\\mathrm{O}$');
+  assert.match(html, /<annotation[^>]*>2\\text\{KOH\} \+ ?\\mathrm/);
+  const two = shown('NaOH(aq) $+$ HCl(aq) $\\rightarrow$ NaCl(aq) $+ \\mathrm{H}_2\\mathrm{O}(\\mathrm{l})$ is exothermic.');
+  assert.equal((two.match(/<annotation/g) ?? []).length, 1);
+  assert.match(two, /is exothermic\./);
+  // The letter of an option is no part of it
+  assert.match(shown('A $\\mathrm{C}_6\\mathrm{H}_{12} \\rightarrow 6\\text{CO}_2$'), />A </);
+});
+
+test('a sign between words is set as they are', () => {
+  assert.doesNotMatch(shown('Try the onion $+$ pickle slider.'), /katex/);
+  assert.match(shown('Write **M $+$ O** for both.'), /<strong>M \+ O<\/strong>/);
+  assert.doesNotMatch(shown('**A**:  $/\\text{ʌ}/$?'), /katex/);
+  assert.equal(bare(shown('ethene $+$ oxygen $\\rightarrow$ water')).trim(), 'ethene + oxygen → water');
+  // A formula keeps its own
+  assert.match(shown('Solve $x + 2 = 5$.'), /katex/);
+});
+
+test('a bracket the sentence opens is closed in its type', () => {
+  const html = shown('[specific heat capacity of water $= 4200 \\mathrm{J}/\\text{kg}^{\\mathrm{o}}\\mathrm{C}]$');
+  assert.match(html, /<annotation[^>]*>= 4200\\,\\mathrm\{J\}\/\\text\{kg\}\^\{\\circ\}\\mathrm\{C\}<\/annotation>/);
+  assert.match(bare(html), /\]$/);
+  assert.match(shown('$f(x) = (x + 1)$'), /<annotation[^>]*>f\(x\) = \(x \+ 1\)</);
+});
+
+test('a value stays on the line of its symbol', () => {
+  assert.match(shown('Relative atomic masses: H = 1  O = 16'), /O\u00a0=\u00a016/);
+});
+
+test('a formula with a line to itself is set at full size', () => {
+  const alone = shown('Show that\n$x = \\frac{1}{2^{3x}}$\nfor all x');
+  assert.match(alone, /displaystyle/);
+  assert.doesNotMatch(shown('Show that $x = \\frac{1}{2}$ here'), /displaystyle/);
+  assert.doesNotMatch(shown('- $\\frac{1}{2}$\n- $\\frac{1}{3}$'), /displaystyle/);
+});
+
+test('an amount and a rank are set as text on one line', () => {
+  assert.match(shown('an overdraft of £65 000 and 25 cm of wire'), /£65\u00a0000 and 25\u00a0cm of wire/);
+  assert.match(shown('the $7^{\\text{th}}$ highest'), /7<sup>th<\/sup> highest/);
+});
+
+test("a source's line numbers stand apart from its text", () => {
+  const html = shown('announced a bonus for lorry 5 │ drivers joining.\n10 │ **keep** the shelves full');
+  assert.match(html, /for lorry <span class="[^"]*" title="Line 5">5<\/span>drivers joining/);
+  assert.match(html, /title="Line 10">10<\/span><strong>keep/);
+  assert.doesNotMatch(html, /│/);
+});
+
+test('a line of verse set in from its neighbours stays set in', () => {
+  const EM = '\u2003';
+  const html = shown(`The future in the instant.\n${EM.repeat(4)}*My dearest* love,\nDuncan comes here tonight.\n5 │ ${EM.repeat(3)}And when goes hence?`);
+  assert.match(html, /padding-left:5em;text-indent:-1em"><em>My dearest<\/em> love/);
+  assert.match(html, new RegExp(`>5</span>${EM.repeat(3)}And when`));
+  assert.match(shown(`Enter two\n${EM.repeat(3)}*Exit Katherina*`), /padding-left:4em;text-indent:-1em"><em>Exit/);
+});
+
+test('a star the paper prints is shown and is no bullet', () => {
+  const html = shown('(a) Name it.\n\\*(b) Interactions make the beam visible.\n\\* la pression = pressure');
+  assert.match(bare(html), /\*\(b\) Interactions/);
+  assert.match(bare(html), /\* la pression/);
+  assert.doesNotMatch(html, /<li|\\\*/);
+});
+
+test('a formula with no maths letters is in the type of the words around it', () => {
+  const plain = (md) => assert.match(shown(md), /class="katex katex-plain"/, md);
+  const maths = (md) => assert.doesNotMatch(shown(md), /katex-plain/, md);
+  plain('a setting of 5 ms $\\text{cm}^{-1}$');
+  plain('a gain of $10 \\mathrm{V} \\text{cm}^{-1}$');
+  plain('$\\text{MgCO}_3 \\rightarrow$ MgO $+ \\text{CO}_2$');
+  plain('| Country | Change |\n| --- | --- |\n| Estonia | $+28.8$ |');
+  plain('the addition $(+)$ operator');
+  plain('$1.6 \\times 10^{-19}$ C');
+  maths('where $v = 5$');
+  maths('$\\frac{1}{2}$ of it');
+  maths('the matrix $\\mathbf{M}$');
+  maths('$\\sqrt{2}$');
+  assert.match(shown('rms voltage / $\\mathbf{V}$: 14'), /rms voltage \/ V: 14/);
+});
+
+test('what an equation is of stays on its line', () => {
+  assert.match(shown('$(M_r)$: MgO $= 40.3\\quad \\text{CO}_2 = 44.0$'), / MgO\u00a0<span class="katex/);
+  assert.match(shown('the mass $m$ is given'), /the mass <span/);
+});
+
+test('a value beside an equation is a formula of its own', () => {
+  const html = shown('$\\text{CO}_2 \\rightleftharpoons \\text{CO} \\qquad \\Delta H = +206$');
+  assert.equal((html.match(/class="katex katex-plain"/g) ?? []).length, 1);
+  assert.equal((html.match(/class="katex"/g) ?? []).length, 1);
+  assert.match(shown('| Rate / $\\mathbf{dm}^{\\mathbf{-3}}$ |\n| --- |\n| 1 |'), /katex-plain/);
+});
+
+test('a line of verse too wide for the card goes on under itself', () => {
+  const html = shown('OLD MAN\u2003\u2003Threescore and ten I can remember well;\n\u2003\u2003Hours dreadful and things strange; but this sore night\nExeunt');
+  assert.match(html, /<span class="block" style="padding-left:3em;text-indent:-3em">OLD MAN\u2003\u2003Threescore/);
+  assert.match(html, /<span class="block" style="padding-left:3em;text-indent:-1em">Hours dreadful and things strange; but this sore night<\/span>Exeunt/);
+  // Its words are free to part from each other
+  assert.doesNotMatch(shown('OLD MAN\u2003\u2003’Tis said they eat each other.\n\u2003\u2003It is so.'), /said\u00a0they/);
+});

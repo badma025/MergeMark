@@ -717,6 +717,7 @@ pub fn extract_page_with(page: &PdfPage, page_index: usize, fonts: Option<&PageF
     walk_objects(&root, PdfMatrix::IDENTITY, &frame, None, &mut out, 0);
     out.rules = merge_collinear_rules(std::mem::take(&mut out.rules));
     add_vector_arrows(&mut out);
+    add_heading_arrows(&mut out);
     add_vector_equals(&mut out);
     add_vector_inequalities(&mut out);
     add_vector_bars(&mut out);
@@ -725,11 +726,14 @@ pub fn extract_page_with(page: &PdfPage, page_index: usize, fonts: Option<&PageF
     add_power_boxes(&mut out);
     add_script_blanks(&mut out);
     add_sentence_boxes(&mut out);
+    add_crossed_boxes(&mut out);
     add_sample_lines(&mut out);
     raise_ring_degrees(&mut out.glyphs);
+    round_letter_bullets(&mut out.glyphs);
     add_outline_glyphs(&mut out);
     add_vector_suns(&mut out);
     take_picture_signs(&mut out);
+    add_ring_sign(&mut out);
     add_inline_images(&mut out);
     join_boxed_pairs(&mut out);
     doubt_joined_font(&mut out);
@@ -979,6 +983,27 @@ fn add_script_blanks(out: &mut PageGlyphs) {
     }
 }
 
+/// The crossed box a sentence shows for the mark it asks for is a sign of it:
+/// "Pon una equis ☒ en la casilla apropiada" (Edexcel Spanish Jun 2023 P1).
+fn add_crossed_boxes(out: &mut PageGlyphs) {
+    let mut next_idx = out.glyphs.iter().map(|g| g.idx + 1).max().unwrap_or(0);
+    let mut found: Vec<Glyph> = Vec::new();
+    for b in out.paths.iter().flat_map(|p| axis_rectangles(&p.pts)).filter(|b| (6.0..=14.0).contains(&(b[2] - b[0])) && ((b[2] - b[0]) - (b[3] - b[1])).abs() <= 1.0) {
+        let corner_to_corner = |w: &[(bool, [f32; 2])]| !w[1].0 && (w[0].1[0] - w[1].1[0]).abs() >= 0.5 * (b[2] - b[0]) && (w[0].1[1] - w[1].1[1]).abs() >= 0.5 * (b[3] - b[1]);
+        let inside = |p: &&VPath| p.stroked && p.x0 >= b[0] - 1.5 && p.x1 <= b[2] + 1.5 && p.y0 >= b[1] - 1.5 && p.y1 <= b[3] + 1.5;
+        let level = |g: &&Glyph| g.angle == 0.0 && g.ch.is_alphabetic() && g.oy > 0.5 * (b[1] + b[3]) && g.oy <= b[3] + 0.3 * g.size;
+        let before = out.glyphs.iter().filter(level).filter(|g| (0.0..=0.9 * g.size).contains(&(b[0] - g.x1))).max_by(|p, q| p.x1.total_cmp(&q.x1));
+        let after = out.glyphs.iter().filter(level).filter(|g| (0.0..=0.9 * g.size).contains(&(g.x0 - b[2]))).min_by(|p, q| p.x0.total_cmp(&q.x0));
+        let (Some(a), Some(z)) = (before, after) else { continue };
+        if (a.oy - z.oy).abs() > 1.0 || found.iter().any(|f| (f.x0 - b[0]).abs() <= 2.0 && (f.y0 - b[1]).abs() <= 2.0) || out.paths.iter().filter(inside).flat_map(|p| p.pts.windows(2)).filter(|w| corner_to_corner(w)).count() < 2 {
+            continue;
+        }
+        found.push(Glyph { idx: next_idx, ch: '☒', raw: 0x2612, x0: b[0], x1: b[2], y0: b[1], y1: b[3], ox: b[0], lx0: b[0], lx1: b[2], italic: false, bold: false, ..a.clone() });
+        next_idx += 1;
+    }
+    out.glyphs.extend(found);
+}
+
 /// An empty box drawn in a sentence is a word of it to fill in ("… alzó su
 /// voz por los venezolanos a ☐ de las redes sociales.", AQA Spanish A-level
 /// Jun 2023 Q8): it stands where a word would, and the sentence goes on after
@@ -1128,6 +1153,23 @@ fn raise_ring_degrees(glyphs: &mut [Glyph]) {
     }
 }
 
+/// The bullet of a list within a list is a typewriter's "o" at the start of a
+/// line, before words in another font (AQA Computer Science 2023 P1 Q13).
+fn round_letter_bullets(glyphs: &mut [Glyph]) {
+    for i in 0..glyphs.len() {
+        let g = &glyphs[i];
+        if g.ch != 'o' || !g.mono {
+            continue;
+        }
+        let level = |o: &&Glyph| (o.oy - g.oy).abs() <= 1.0 && !is_space_char(o.ch) && !std::ptr::eq(*o, g);
+        let next = glyphs.iter().filter(level).filter(|o| o.x0 > g.x0).min_by(|a, b| a.x0.total_cmp(&b.x0));
+        let alone = !glyphs.iter().filter(level).any(|o| o.x0 < g.x0 && g.x0 - o.x1 <= 3.0 * g.size);
+        if alone && next.is_some_and(|o| !o.mono && (0.2 * g.size..=3.0 * g.size).contains(&(o.x0 - g.x1))) {
+            (glyphs[i].ch, glyphs[i].mono) = ('◦', false);
+        }
+    }
+}
+
 /// The "fj" ligature, which has no character of its own ("Eyjafjallajökull").
 const LIGATURE_FJ: char = '\u{F0FA}';
 
@@ -1202,6 +1244,25 @@ fn take_picture_signs(out: &mut PageGlyphs) {
     out.images.extend(signs);
 }
 
+/// The ring drawn between brackets to show how to mark an answer ("Circle
+/// (◯) the correct answer", AQA Chemistry Jun 2022) is a sign of its line.
+fn add_ring_sign(out: &mut PageGlyphs) {
+    let next = out.glyphs.iter().map(|g| g.idx + 1).max().unwrap_or(0);
+    let bracket = |ch: char, p: &VPath, gap: &dyn Fn(&Glyph) -> f32| out.glyphs.iter().find(|g| g.ch == ch && g.cy() > p.y0 && g.cy() < p.y1 && (-1.0..=6.0).contains(&gap(g))).cloned();
+    let mut rings = Vec::new();
+    for p in out.curves.keys().map(|&k| &out.paths[k]).filter(|p| p.stroked && !p.filled && (8.0..=26.0).contains(&(p.x1 - p.x0)) && (5.0..=14.0).contains(&(p.y1 - p.y0))) {
+        let (Some(open), Some(close)) = (bracket('(', p, &|g| p.x0 - g.x1), bracket(')', p, &|g| g.x0 - p.x1)) else { continue };
+        if !out.glyphs.iter().any(|g| !is_space_char(g.ch) && g.cx() > p.x0 && g.cx() < p.x1 && g.cy() > p.y0 && g.cy() < p.y1) {
+            rings.push(Glyph { idx: next + rings.len(), ch: '◯', raw: '◯' as u32, x0: p.x0, x1: p.x1, y0: open.y0, y1: open.y1, ox: p.x0, lx0: open.lx1, lx1: close.lx0, ..open });
+        }
+    }
+    // (The room left for it was typed.)
+    let typed = |s: &[f32; 3]| rings.iter().any(|r| s[1] >= r.lx0 - 1.0 && s[2] <= r.lx1 + 1.0 && (s[0] - r.oy).abs() <= 2.0);
+    out.spaces.retain(|s| !typed(s));
+    out.glyphs.retain(|g| !(is_space_char(g.ch) && typed(&[g.oy, g.lx0, g.lx1])));
+    out.glyphs.extend(rings);
+}
+
 /// A picture inside a line of text (Naiker Maths prints dy/dx and other
 /// formulas as embedded images): it keeps its place in the sentence as an
 /// [`INLINE_IMAGE`] glyph, sized and based like the text beside it. Page
@@ -1266,7 +1327,8 @@ fn add_outline_glyphs(out: &mut PageGlyphs) {
     let mut next_idx = out.glyphs.iter().map(|g| g.idx + 1).max().unwrap_or(0);
     let mut outlined: Vec<Glyph> = Vec::new();
     let mut spent: Vec<usize> = Vec::new();
-    // (A root sign is the only one with fewer turns: Edexcel C4 Jan 2011 Q7.)
+    // (Of the signs drawn with fewer than twenty turns, too few to tell from a
+    // shape of a drawing, only a root sign is read: Edexcel C4 Jan 2011 Q7.)
     let root = |k: usize, p: &VPath| (8..20).contains(&p.pts.len()) && crate::outlines::read(out.curves.get(&k).unwrap_or(&p.pts)).is_some_and(|r| r.ch == '√');
     for (k, p) in out.paths.iter().enumerate().filter(|(_, p)| p.filled) {
         let (w, h) = (p.x1 - p.x0, p.y1 - p.y0);
@@ -1552,6 +1614,53 @@ fn read_middle_dot_decimals(glyphs: &mut [Glyph]) {
             (glyphs[d].lx0, glyphs[d].lx1) = (left, right);
         }
     }
+}
+
+/// The arrow beside the words of a heading that spans a table, "← increasing
+/// frequency" (CIE Science Nov 2023 P3 Q9): a level stroke with one head, alone
+/// with its words between two rules of the table.
+fn add_heading_arrows(out: &mut PageGlyphs) {
+    let body = median(out.glyphs.iter().filter(|g| g.ch.is_alphanumeric()).map(|g| g.size).collect());
+    if body <= 0.0 {
+        return;
+    }
+    let level = |p: &VPath, from: f32, to: f32| p.y1 - p.y0 <= 1.5 && (from * body..=to * body).contains(&(p.x1 - p.x0));
+    // (A border may be drawn cell by cell: the rules are joined.)
+    let borders: Vec<[f32; 3]> = out.rules.iter().filter(|r| (15.0 * body..=90.0 * body).contains(&r.w())).map(|r| [r.x0, r.x1, r.cy()]).collect();
+    let heads: Vec<(usize, [f32; 4])> = out.paths.iter().enumerate().filter(|(_, p)| p.filled && p.x1 - p.x0 <= 1.2 * body && (2.0..=body).contains(&(p.y1 - p.y0))).map(|(k, p)| (k, [p.x0, p.y0, p.x1, p.y1])).collect();
+    let mut drawn: Vec<Glyph> = Vec::new();
+    let mut spent: Vec<usize> = Vec::new();
+    for (k, p) in out.paths.iter().enumerate().filter(|(_, p)| level(p, 3.0, 14.0)) {
+        let y = 0.5 * (p.y0 + p.y1);
+        let head = |x: f32| heads.iter().find(|(_, b)| (0.5 * (b[1] + b[3]) - y).abs() <= 1.0 && b[0] - 0.5 * body <= x && b[2] + 0.5 * body >= x).copied();
+        let (ch, (j, tip)) = match (head(p.x0), head(p.x1)) {
+            (Some(h), None) => ('←', h),
+            (None, Some(h)) => ('→', h),
+            _ => continue,
+        };
+        let (x0, x1) = (p.x0.min(tip[0]), p.x1.max(tip[2]));
+        let over = borders.iter().filter(|b| b[2] < y && y - b[2] <= 3.0 * body && b[0] < x0 && b[1] > x1).max_by(|a, b| a[2].total_cmp(&b[2]));
+        let under = borders.iter().filter(|b| b[2] > y && b[2] - y <= 3.0 * body && b[0] < x0 && b[1] > x1).min_by(|a, b| a[2].total_cmp(&b[2]));
+        let (Some(over), Some(under)) = (over, under) else { continue };
+        let words: Vec<&Glyph> = out.glyphs.iter().filter(|g| !is_space_char(g.ch) && g.cy() > over[2] && g.cy() < under[2] && g.cx() > over[0].max(under[0]) && g.cx() < over[1].min(under[1])).collect();
+        let one_line = words.iter().filter(|g| g.ch.is_alphabetic()).count() >= 4 && words.iter().all(|g| y > g.oy - 0.8 * body && y < g.oy + 0.35 * body);
+        let (left, right) = (words.iter().filter(|g| g.x1 <= x0 + 1.0).count(), words.iter().filter(|g| g.x0 >= x1 - 1.0).count());
+        if !one_line || left + right != words.len() || left.min(right) != 0 {
+            continue;
+        }
+        let beside = words.iter().copied().min_by(|a, b| (a.x0 - x1).max(x0 - a.x1).total_cmp(&(b.x0 - x1).max(x0 - b.x1)));
+        let Some(beside) = beside.filter(|g| (g.x0 - x1).max(x0 - g.x1) <= 5.0 * body) else { continue };
+        // (Set next to them, as a sign of their line is.)
+        let from = if right > 0 { beside.x0 - 1.3 * beside.size } else { beside.x1 + 0.3 * beside.size };
+        drawn.push(Glyph { idx: 0, ch, raw: ch as u32, font: "VectorArrow".to_string(), x0: from, x1: from + beside.size, ox: from, lx0: from, lx1: from + beside.size, y0: y - 0.2 * beside.size, y1: y + 0.2 * beside.size, italic: false, ..beside.clone() });
+        spent.extend([k, j]);
+    }
+    if drawn.is_empty() {
+        return;
+    }
+    let next = out.glyphs.iter().map(|g| g.idx + 1).max().unwrap_or(0);
+    out.glyphs.extend(drawn.into_iter().enumerate().map(|(i, g)| Glyph { idx: next + i, ..g }));
+    drop_paths(out, |k| spent.contains(&k));
 }
 
 /// Reaction arrows drawn as lines (OCR B Chemistry Jun 2022 prints every "→"
@@ -2724,9 +2833,9 @@ fn cid_font(doc: &pdf_extract::Document, font: &pdf_extract::Dictionary) -> Opti
     }
     // A known font converted to CFF keeps its glyph ids as its CIDs when
     // every width stated for them is that glyph's (Euclid Symbol's "<" and
-    // ">", Edexcel C4 Jan 2011). Another one's ids say nothing, and are no
-    // characters either: 754 of a Batang on that paper's last page read as
-    // "˲".
+    // ">", and the root sign of its Batang, Edexcel C4 Jan 2011). Another
+    // one's ids say nothing, and are no characters either: read as one, 754
+    // is "˲".
     if compact && (cf.widths.is_empty() || !cf.widths.iter().all(|(cid, w)| original_glyph(&base, *cid, *w).is_some())) {
         let system = desc.get(b"CIDSystemInfo").ok().and_then(|s| doc.dereference(s).ok()).and_then(|(_, s)| s.as_dict().ok());
         if system.and_then(|s| s.get(b"Ordering").ok()).and_then(|o| o.as_str().ok()) != Some(b"Identity".as_slice()) {
@@ -4667,6 +4776,7 @@ static NAVIGATION_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::n
         r"|n\d{4,5}[a-z]?\s+\d{1,2}",
         // (The arrow after it may be a character no font names.)
         r"|(?:please )?turn over\s*[^a-z0-9\s]{0,4}|\[?turn to page \d+ for section [a-z0-9]{1,2}\.?\]?|questions? continues? on page \d+\.?|question continues on the next page\.?",
+        r"|if you answer question \d+,? put a cross in the box\s*\S{0,3}\s*\.?",
         // (A listening paper's ruled space for notes, and the end of its section.)
         r"|(?-i:Notes space|NOTES PAGE|END OF [A-Z]+(?: AND [A-Z]+)? SECTION)",
         r"|do not write (?:in|on) this (?:space|page)\.?|question \d+ continues on page \d+\.?|please turn over for (?:the next question|question \d+)\.?",
@@ -4680,6 +4790,7 @@ static NAVIGATION_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::n
         r"|(?:you may |please )?use this space to plan your (?:answer|work|essay|response|investigation)\.?|the space below can be used to plan your (?:answer|work)\b.*",
         r"|space for (?:calculations?|rough work|working)[.:]?|(?-i:\[PAUSE\])|you should continue your answer on the next page if you need more space\.?",
         r"|there is space for you to write notes on page \d+ of this answer book\.?",
+        r"|(?:you may (?:make notes|do (?:your )?(?:rough )?work(?:ing)?) on (?:this )?page(?: \d+)?\.? )?(?:these notes|but it) will not be marked\.?",
         r"|save your work for question \d+ (?:as|in) (?:a|the) word[- ]processed document named \S+",
         r"|(?-i:QUESTION \d+ IS THE|LAST QUESTION IN SECTION [A-Z])",
         // (A notice on a page before the question it names.)
@@ -4687,21 +4798,22 @@ static NAVIGATION_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::n
         // (The form at the top of an essay's answer pages, Economics Edexcel
         // IAL Unit 3.)
         r"|put a cross in the box\s*\S?\s*indicating the question from section [a-z] that you have chosen",
-        r"|for your (?:first|second|third) essay\. if you change your mind, put a line through the box",
+        r"|for your (?:first|second|third) essay\. if you change your mind, put a line through the box(?: ?☒)?",
         r"|and then indicate your new question with a cross\b.*|please start your (?:first|second|third) essay response on page \d+\.?",
         r"|you must answer (?:two|three) essays in this section\.?|essay choice \d\s*:.*|(?:question \d+\s*☐\s*){2,}",
         // (Edexcel's answer-form box for the alternative answered.)
         r"|chosen question number:.*",
         r"|(?:please )?write (?:your|the) chosen question number (?:here|in the box)\b.*",
+        r"|write (?:down )?the number of the question you have chosen(?: to answer)?(?: (?:here|below|in the (?:box|margin)))?\.?",
         r"|escribe el n[úu]mero de la (?:tarea|pregunta) (?:que has )?elegid[oa] aqu[íi]\b.*",
         r"|(?:if you answer|indicate (?:which|the (?:first|second|third))) question (?:\d+ |you are answering )(?:put|by marking) a cross in the box\b.*",
-        r"|(?:your )?mind, put a line through the box and then indicate your new (?:question|answer) with a cross\b.*",
+        r"|(?:your )?mind, put a line through the box(?: ?☒)? and then indicate your new (?:question|answer) with a cross\b.*",
         // The board's copyright line, which OCR and WJEC also print above
         // the footer zone ("© OCR 2018" under a question's last answer
-        // line), and an extract's source attribution.
+        // line).
         // (WJEC sets the page number before it, "05  © WJEC CBAC Ltd.  (3410U10-1)
         // Turn over.", and CIE the paper's reference after it.)
-        r"|(?:\d{1,2}\s+)?©\s*(?:ocr|wjec|ucles)\b.*|\(\d{4}[a-z]\d{2}-\d\)(?:\s+turn over\.?)?|dc \([a-z/]+\)\s*\d{5,6}(?:/\d+)?(?:\s+turn over)?|source:\s+[^,]{1,60},\s*(?:19|20)\d{2}\.?",
+        r"|(?:\d{1,2}\s+)?©\s*(?:ocr|wjec|ucles)\b.*|\(\d{4}[a-z]\d{2}-\d\)(?:\s+turn over\.?)?|dc \([a-z/]+\)\s*\d{5,6}(?:/\d+)?(?:\s+turn over)?",
         r")$"
     ))
     .unwrap()
@@ -4907,7 +5019,10 @@ fn dotted_answer_prompt(t: &str) -> Option<Option<String>> {
     // ("Name of compound" is a label; "Name the gas", "Work out" commands.)
     let command = word(0).is_some_and(|w| COMMAND_VERBS.contains(&w)) && word(1) != Some("of") || word(0) == Some("work") && word(1) == Some("out");
     let short_noun_phrase = label.len() <= 4
-        && label.iter().all(|w| w.chars().any(char::is_alphabetic))
+        // (Its number too: "Error 1 line number ………".
+        // Nothing that says something of a thing with a number: "Table 2
+        // shows ………".)
+        && label.iter().enumerate().all(|(i, w)| w.chars().any(char::is_alphabetic) || i == 1 && w.len() == 1 && w.bytes().all(|c| c.is_ascii_digit()) && (label.len() == 2 || matches!(label.last().map(String::as_str), Some("number" | "correction"))))
         && !label.iter().any(|w| COMMAND_VERBS.contains(&w.trim_end_matches(':')) || LINKING.contains(&w.as_str()))
         && !word(0).is_some_and(|w| RUN_ON.contains(&w))
         && !label.last().is_some_and(|w| RUN_ON.contains(&w.as_str()));
@@ -4915,6 +5030,19 @@ fn dotted_answer_prompt(t: &str) -> Option<Option<String>> {
         return None;
     }
     Some(mark)
+}
+
+/// A part that is a word or two, with its allocation, asks about them:
+/// "explain what the writer means by each of the words underlined: …", then
+/// "(i) endless ………… [1]" (CIE English Language Jun 2022 P1 Q2). Returns the
+/// line without its dots.
+fn asked_word(t: &str) -> Option<String> {
+    static PART_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^((?:\*\*)?(?:\([a-z]{1,4}\)\s*)+(?:\*\*)?\s*)((?:[\p{L}’'-]{3,}\s+){1,3})(?:\.{10,}|…{4,}|_{10,})\s*(\[\d{1,2}\])$").unwrap()
+    });
+    static OWN_LABEL_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:answers?|reasons?|explanations?|workings?|units?|examples?|mistakes?|errors?)\b").unwrap());
+    let c = PART_RE.captures(t.trim())?;
+    (!OWN_LABEL_RE.is_match(&c[2])).then(|| format!("{}{} {}", &c[1], c[2].trim_end(), &c[3]))
 }
 
 /// The allocation closing a line of answer space, as printed ("[5]"), for
@@ -5067,7 +5195,9 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
             continue;
         }
         let x0 = run.iter().map(|&j| pg.glyphs[j].x0).fold(f32::MAX, f32::min);
-        let crowded = (0..n).any(|j| !run.contains(&j) && furniture[j].is_none() && same_row(&pg.glyphs[j]) && pg.glyphs[j].x1 > x0 - 3.0 * s && pg.glyphs[j].x1 <= x0);
+        // (Nearer after an allocation: "[5 marks]  5".)
+        let clear = |o: &Glyph| if o.ch == ']' { 1.2 * s } else { 3.0 * s };
+        let crowded = (0..n).any(|j| !run.contains(&j) && furniture[j].is_none() && same_row(&pg.glyphs[j]) && pg.glyphs[j].x1 > x0 - clear(&pg.glyphs[j]) && pg.glyphs[j].x1 <= x0);
         if !crowded {
             for j in run {
                 furniture[j] = Some(FurnitureKind::Margin);
@@ -5135,7 +5265,19 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
             let held = |g: &Glyph| !is_space_char(g.ch) && cell(&[g.x0, g.y0, g.x1, g.y1]) == (c, k) && inside(&[g.x0, g.y0, g.x1, g.y1]);
             r[2] - r[0] >= 14.0 && r[3] - r[1] >= 8.0 && r[2] - r[0] >= 1.5 * (r[3] - r[1]) && inside(r) && !pg.glyphs.iter().any(held)
         };
-        let cells: std::collections::BTreeSet<(usize, usize)> = regions.iter().filter(|r| inside(r)).chain(pg.images.iter().filter(alone)).map(cell).collect();
+        let mut cells: std::collections::BTreeSet<(usize, usize)> = regions.iter().filter(|r| inside(r)).chain(pg.images.iter().filter(alone)).map(cell).collect();
+        // (Or many strokes clear of its sides: a burette and its scale, in
+        // each cell of OCR A Chemistry Jun 2022 P2 Q1.)
+        let mut strokes: std::collections::BTreeMap<(usize, usize), (usize, [f32; 4])> = std::collections::BTreeMap::new();
+        for b in pg.paths.iter().filter(|p| p.stroked).map(|p| [p.x0, p.y0, p.x1, p.y1]).filter(|b| inside(b)) {
+            let (c, k) = cell(&b);
+            let clear = c > 0 && k > 0 && c < g.xs.len() && k < g.ys.len() && b[0] >= g.xs[c - 1] + 3.0 && b[2] <= g.xs[c] - 3.0 && b[1] >= g.ys[k - 1] + 3.0 && b[3] <= g.ys[k] - 3.0;
+            if clear {
+                let held = strokes.entry((c, k)).or_insert((0, b));
+                *held = (held.0 + 1, both_boxes(held.1, b));
+            }
+        }
+        cells.extend(strokes.iter().filter(|(_, (n, b))| *n >= 12 && b[2] - b[0] >= 15.0 && b[3] - b[1] >= 40.0).map(|(c, _)| *c));
         let print = pg.glyphs.iter().filter(|g| !is_space_char(g.ch) && !matches!(g.ch, '.' | '_' | '…') && g.cx() > x0 && g.cx() < x1 && g.cy() > y0 && g.cy() < y1).count();
         if cells.len() >= 2 && print <= 260 && x1 - x0 <= 0.95 * pg.width {
             regions.retain(|r| !inside(r));
@@ -5425,6 +5567,7 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
         }
         built.push(LayoutLine { x0, x1, y0, y1, baseline: base, size, text, glyphs, furniture: None, bold_lead, unplaced, code: false, char_width: 0.0 });
     }
+    gaps_in_programs(pg, &mut built);
     attach_option_letters(pg, &mut built);
     letters_before_entries(pg, &mut built);
     raise_centred_numbers(pg, &mut built);
@@ -5565,9 +5708,18 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
             captions.push(n);
         }
     }
-    for (r, letters) in lettered_drawings(&built, &regions, &lp.parts) {
-        regions[r.0] = r.1;
-        captions.extend(letters);
+    captions.extend(join_arrow_under(pg, &built, &mut regions));
+    for found in lettered_drawings(&built, &regions, &lp.parts).into_iter().chain(class_diagrams(pg, &built, &table_lines, &regions)).chain(level_diagrams(pg, &built, &regions)) {
+        let all = found.rect;
+        match found.figure.and_then(|k| regions.get_mut(k)) {
+            Some(region) => *region = all,
+            None => regions.push(all),
+        }
+        // (A class read as a table is in the picture too.)
+        let shown = |b: &[f32; 4]| box_gap(b, &all) <= 0.0 && (b[1] + b[3]) * 0.5 > all[1] && (b[1] + b[3]) * 0.5 < all[3];
+        table_lines.retain(|t| !shown(&[t.x0, t.y0, t.x1, t.y1]));
+        lp.tables.retain(|t| !shown(t));
+        captions.extend(found.letters);
     }
     lp.figures = regions.clone();
     // (A periodic table set sideways is ruled like graph paper, and printed
@@ -5674,6 +5826,9 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
                 line.text = text.trim_start_matches(COMPLETED).to_string();
             }
         }
+        if let Some(text) = kind.is_none().then(|| asked_word(&line.text)).flatten() {
+            line.text = text;
+        }
         line.furniture = kind;
         // The allocation that closes a line of answer space is the
         // question's: it stays a body line of its own.
@@ -5733,6 +5888,7 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
     lp.lines.extend(table_lines);
     lp.lines.sort_by(|a, b| a.baseline.partial_cmp(&b.baseline).unwrap_or(std::cmp::Ordering::Equal));
     join_lone_bullets(&mut lp.lines);
+    formula_before_its_key(&mut lp.lines);
     show_example_answers(pg, &mut lp.lines);
     name_paragraphs(pg, &mut lp.lines);
     lp.line_numbers = take_line_numbers(pg, &mut lp.lines);
@@ -5853,7 +6009,8 @@ fn picture_unread_text(lp: &mut LayoutPage, top: f32) {
         lp.figures.push(r);
         lp.lines.extend(marks.into_iter().map(|m| line(m, b[2] - 20.0, r[3] + 0.5, size)));
     }
-    lp.runs.clear();
+    // (Its bar code stays a thing no picture takes in.)
+    lp.runs.retain(|t| t.furniture == Some(FurnitureKind::Barcode));
     lp.parts.clear();
     lp.strays.clear();
     lp.blank_strays.clear();
@@ -5885,6 +6042,25 @@ fn join_lone_bullets(lines: &mut Vec<LayoutLine>) {
         l.text = format!("• {}", l.text.trim_start());
         l.glyphs.splice(0..0, b.glyphs);
         l.x0 = b.x0;
+    }
+}
+
+/// A formula with the list of what its letters stand for set to its right,
+/// one entry over another, is read first: its line falls half way down the
+/// list (CAIE Biology Jun 2021 P5 Q2).
+fn formula_before_its_key(lines: &mut Vec<LayoutLine>) {
+    let formula = |l: &LayoutLine| l.furniture.is_none() && !l.code && l.text.trim().starts_with('$') && l.text.contains('=') && !l.text.contains(['\t', '|']) && !l.text.contains("$ ");
+    for i in 1..lines.len() {
+        if !formula(&lines[i]) {
+            continue;
+        }
+        let f = &lines[i];
+        let entry = |l: &LayoutLine| l.furniture.is_none() && !l.code && l.x0 >= f.x1 + f.size && crate::flow::DEFINES_RE.is_match(l.text.trim()) && (l.x0 - lines[i - 1].x0).abs() <= 4.0 && l.x1 - l.x0 <= 300.0;
+        let over = lines[..i].iter().rev().take_while(|l| entry(l) && f.baseline - l.baseline <= 6.0 * f.size).count();
+        if over > 0 && lines.get(i + 1).is_some_and(|l| entry(l) && l.baseline - f.baseline <= 3.0 * f.size) {
+            let line = lines.remove(i);
+            lines.insert(i - over, line);
+        }
     }
 }
 
@@ -6335,6 +6511,9 @@ pub fn page_text_free(lp: &LayoutPage) -> bool {
 /// points per pixel. Page furniture is told from each line's text and
 /// place, as for printed lines; there are no glyphs, so no maths structure.
 pub fn set_ocr_lines(lp: &mut LayoutPage, lines: &[crate::ocr::OcrLine], px: f32) {
+    // The code at the foot of an Edexcel page and the bars over it, as they
+    // are read off a picture: "P 58360 AOI 228", "I 11 Ill I".
+    static PRINTERS_CODE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(?:\W*P ?\d[\dOIl ]{3,}A[\dOIl ]{2,}\W*|[Il1|!]+(?: [Il1|!]+){3,})$").unwrap());
     let (w, h) = (lp.width, lp.height);
     let mut body = Vec::new();
     for l in lines {
@@ -6352,7 +6531,7 @@ pub fn set_ocr_lines(lp: &mut LayoutPage, lines: &[crate::ocr::OcrLine], px: f32
             Some(FurnitureKind::Navigation)
         } else if WATERMARK_RE.is_match(&plain) {
             Some(FurnitureKind::Watermark)
-        } else if zone && HEADER_FOOTER_RE.is_match(&plain) {
+        } else if zone && (HEADER_FOOTER_RE.is_match(&plain) || PRINTERS_CODE_RE.is_match(&plain)) {
             Some(if line.y1 < 0.068 * h { FurnitureKind::Header } else { FurnitureKind::Footer })
         } else if line.x0 > 0.84 * w && MARGIN_TEXT_RE.is_match(&t) {
             Some(FurnitureKind::Margin)
@@ -6586,6 +6765,9 @@ fn classify_line_furniture(pg: &PageGlyphs, all: &[LayoutLine], idx: usize, rule
     }
     // (A line of a program with a gap in it is the program's: "RETURN ………".)
     if !(line.code && t.starts_with(|c: char| c.is_ascii_alphabetic())) && (is_answer_line_text(t) || answer_space_mark(t).is_some()) {
+        if in_program(all, idx) {
+            return None;
+        }
         return Some(FurnitureKind::AnswerLine);
     }
     // (The label of a space that prints no line of its own: "Answer(b)(ii)".)
@@ -6593,7 +6775,7 @@ fn classify_line_furniture(pg: &PageGlyphs, all: &[LayoutLine], idx: usize, rule
         return Some(FurnitureKind::AnswerPrompt);
     }
     let heading = line.bold_lead && t.chars().next().is_some_and(|c| c.is_ascii_digit());
-    if !heading && !line.code && dotted_answer_prompt(t).is_some() && !to_complete(all, idx) {
+    if !heading && !line.code && asked_word(t).is_none() && dotted_answer_prompt(t).is_some() && !to_complete(all, idx) {
         return Some(FurnitureKind::AnswerPrompt);
     }
     if CONTINUED_RE.is_match(t) {
@@ -6753,6 +6935,22 @@ fn classify_line_furniture(pg: &PageGlyphs, all: &[LayoutLine], idx: usize, rule
     None
 }
 
+/// A line of dots among a program's lines stands for one of them, to be
+/// written: "// if so, increment counter / ………… / endif" (OCR Computer
+/// Science Jun 2022 P1 Q5). A line of code is close above it, and one below.
+fn in_program(all: &[LayoutLine], idx: usize) -> bool {
+    let line = &all[idx];
+    if ANSWER_MARK_END_RE.is_match(line.text.trim()) {
+        return false;
+    }
+    let s = line.size.max(4.0);
+    let step = |o: &LayoutLine| (o.baseline - line.baseline) / s;
+    let written = |o: &&LayoutLine| !is_answer_line_text(o.text.trim());
+    let above = all.iter().filter(|o| step(o) < -0.5).filter(written).max_by(|a, b| a.baseline.total_cmp(&b.baseline));
+    let below = all.iter().filter(|o| step(o) > 0.5).filter(written).min_by(|a, b| a.baseline.total_cmp(&b.baseline));
+    above.is_some_and(|o| o.code && step(o) >= -6.0) && below.is_some_and(|o| o.code && step(o) <= 6.0)
+}
+
 /// The bounds of a rounded length, to write in: "…… ≤ l < …… cm".
 static BOUNDS_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(r"^\s*[.…_]{5,}\s*((?:\\[lg]eq?(?:slant)?|[<>])\s*(?:[A-Za-z]|\\mathrm\{[A-Za-z]\})\s*(?:\\[lg]eq?(?:slant)?|[<>]))\s*[.…_]{5,}\s*((?:[a-z]{1,3}\s*)?(?:\[\d\])?)$").unwrap()
@@ -6855,13 +7053,21 @@ fn is_answer_prompt(pg: &PageGlyphs, line: &LayoutLine, rule_used: &[bool]) -> b
     // ("Function 1 ______", "Working ______", "Advantage ______").
     // (A numbered one may close with a colon: "Reason 1: ______".)
     static NUMBERED_LABEL_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^\p{Lu}\p{Ll}+ \d:$").unwrap());
-    let labelled_space = words <= 4
+    // (Of labels one over another with their rules in line, the short ones
+    // stand further from theirs: "Substance ____ / Reason ____".)
+    let in_line = |r: &Rule| {
+        pg.rules.iter().any(|o| {
+            (o.x0 - r.x0).abs() <= 1.0 && (o.cy() - r.cy()).abs() > 0.8 * s && (o.cy() - r.cy()).abs() <= 6.0 * s
+                && pg.glyphs.iter().any(|g| !is_space_char(g.ch) && g.x0 >= line.x0 - 2.0 && o.x0 >= g.x1 - 2.0 && o.x0 <= g.x1 + 1.5 * s && o.cy() >= g.oy - 0.5 * s && o.cy() <= g.oy + 0.6 * s)
+        })
+    };
+    let labelled_space = words <= 4 && !says_what_to_do(plain)
         && (!plain.ends_with(['.', '?', '!', ':', ';']) || NUMBERED_LABEL_RE.is_match(plain))
         && pg.rules.iter().enumerate().any(|(ri, r)| {
             !rule_used[ri]
                 && r.w() >= 8.0 * s
                 && r.x0 >= line.x1 - 2.0
-                && r.x0 <= line.x1 + 1.5 * s
+                && (r.x0 <= line.x1 + 1.5 * s || r.x0 <= line.x1 + 6.0 * s && in_line(r))
                 && r.cy() >= line.baseline - 0.5 * s
                 && r.cy() <= line.baseline + 0.6 * s
         });
@@ -6884,12 +7090,21 @@ fn is_answer_prompt(pg: &PageGlyphs, line: &LayoutLine, rule_used: &[bool]) -> b
     })
 }
 
+/// Text printed beside its answer space that says what to do there: "Explain
+/// your answer ______" (AQA Chemistry Jun 2022 P1 Q4). "State at room
+/// temperature ____" labels its space, and "Explain what the checksum is used
+/// for ____" says again what the question asks.
+fn says_what_to_do(plain: &str) -> bool {
+    let mut words = plain.split_whitespace();
+    words.next().is_some_and(|w| COMMAND_VERBS.contains(&w.to_ascii_lowercase().as_str())) && matches!(words.next(), Some("your" | "why"))
+}
+
 /// A labels-and-blanks template line ("Stationary point ( , ) Nature") whose
 /// blanks are answer rules laid within the line.
 fn is_answer_template(pg: &PageGlyphs, line: &LayoutLine, rule_used: &[bool]) -> bool {
     let plain = line.text.replace('$', "");
     let plain = plain.trim();
-    if plain.is_empty() || plain.split_whitespace().count() > 8 || plain.ends_with('.') || plain.ends_with('?') || plain.contains("mark") || plain.contains("rightarrow") {
+    if plain.is_empty() || plain.split_whitespace().count() > 8 || plain.ends_with('.') || plain.ends_with('?') || plain.contains("mark") || plain.contains("rightarrow") || says_what_to_do(plain) {
         return false;
     }
     let s = line.size.max(6.0);
@@ -7046,6 +7261,20 @@ fn unlike(a: [u8; 3], b: [u8; 3]) -> bool {
     a.iter().zip(&b).any(|(a, b)| a.abs_diff(*b) >= 24)
 }
 
+/// The boxes four of `strokes` close: one along the top and one along the
+/// bottom, as wide, and one down either side.
+fn stroked_boxes(strokes: &[[f32; 4]]) -> Vec<[f32; 4]> {
+    let flat = |d: &[f32; 4]| d[2] - d[0] > d[3] - d[1];
+    let side = |x: f32, y0: f32, y1: f32| strokes.iter().any(|d| !flat(d) && ((d[0] + d[2]) * 0.5 - x).abs() <= 2.0 && d[1] <= y0 + 2.0 && d[3] >= y1 - 2.0);
+    let closes = |t: &[f32; 4], b: &[f32; 4]| b[1] > t[1] && (t[0] - b[0]).abs() <= 1.5 && (t[2] - b[2]).abs() <= 1.5 && side(t[0], t[3], b[1]) && side(t[2], t[3], b[1]);
+    let tops = strokes.iter().filter(|d| flat(d));
+    tops.filter_map(|t| {
+        let under = strokes.iter().filter(|b| flat(b) && closes(t, b)).min_by(|a, b| a[1].total_cmp(&b[1]))?;
+        Some([t[0], t[1], t[2], under[3]])
+    })
+    .collect()
+}
+
 /// The empty boxes to tick beside the statements of a page: near-square,
 /// nothing in them, and standing clear of every other stroke.
 fn tick_boxes(pg: &PageGlyphs) -> Vec<[f32; 4]> {
@@ -7060,9 +7289,21 @@ fn tick_boxes(pg: &PageGlyphs) -> Vec<[f32; 4]> {
             boxes.push(b);
         }
     }
+    // (AQA draws a box as four strokes.)
+    let strokes: Vec<[f32; 4]> = pg.paths.iter().map(|p| [p.x0, p.y0, p.x1, p.y1]).filter(|b| (b[3] - b[1]).min(b[2] - b[0]) <= 1.5 && (8.0..=46.0).contains(&(b[3] - b[1]).max(b[2] - b[0]))).collect();
+    for b in stroked_boxes(&strokes).into_iter().filter(square) {
+        if !boxes.iter().any(|o| (0..4).all(|k| (o[k] - b[k]).abs() <= 1.5)) {
+            boxes.push(b);
+        }
+    }
     let empty = |b: &[f32; 4]| !pg.glyphs.iter().any(|g| !is_space_char(g.ch) && g.cx() > b[0] && g.cx() < b[2] && g.cy() > b[1] && g.cy() < b[3]);
+    // (Its own strokes, and the points at its corners, are along its sides.)
+    let side = |p: &[f32; 4], b: &[f32; 4]| (0..2).any(|k| (p[k + 2] - b[k]).abs() <= 1.5 && p[k] >= b[k] - 1.5 || (p[k] - b[k + 2]).abs() <= 1.5 && p[k + 2] <= b[k + 2] + 1.5);
+    let own = |p: &[f32; 4], b: &[f32; 4]| (0..2).all(|k| p[k] >= b[k] - 1.5 && p[k + 2] <= b[k + 2] + 1.5) && side(p, b);
+    // (One of a column of them, 2 points apart: OCR B Biology Jun 2023 Q4.)
+    let stacked = |p: &[f32; 4], b: &[f32; 4]| boxes.iter().any(|o| (o[0] - b[0]).abs() <= 1.5 && (o[2] - b[2]).abs() <= 1.5 && (o[1] - b[3]).max(b[1] - o[3]) >= 1.0 && (0..2).all(|k| p[k] >= o[k] - 1.5 && p[k + 2] <= o[k + 2] + 1.5) && box_gap(p, b) >= 1.0);
     let alone = |b: &[f32; 4]| {
-        pg.paths.iter().map(|p| [p.x0, p.y0, p.x1, p.y1]).filter(|p| (p[2] - p[0]) * (p[3] - p[1]) < 0.5 * pg.width * pg.height).all(|p| box_gap(&p, b) >= 3.0 || (0..4).all(|k| (p[k] - b[k]).abs() <= 1.5))
+        pg.paths.iter().map(|p| [p.x0, p.y0, p.x1, p.y1]).filter(|p| (p[2] - p[0]) * (p[3] - p[1]) < 0.5 * pg.width * pg.height).all(|p| box_gap(&p, b) >= 3.0 || (0..4).all(|k| (p[k] - b[k]).abs() <= 1.5) || own(&p, b) || stacked(&p, b))
     };
     // (The boxes to tick are alike: those of a chart's key are each filled in
     // their own colour.)
@@ -7210,6 +7451,151 @@ fn completion_tasks(pg: &PageGlyphs, lines: &[LayoutLine], regions: &[[f32; 4]],
             continue;
         }
         out.push(b);
+    }
+    out.extend(energy_levels(pg, lines).filter(|b| !regions.iter().chain(tables).any(|r| meets(r, b))));
+    out
+}
+
+/// The levels of an atom's energy, each a short stroke between its name and its
+/// value ("n = 5 ____ −0.54 eV", Edexcel Physics Jun 2024 P1 Q18), with what is
+/// printed beside them ("Not to scale").
+fn energy_levels(pg: &PageGlyphs, lines: &[LayoutLine]) -> Option<[f32; 4]> {
+    static VALUE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\d\s*(?:[kM]?eV|[ak]?J)$").unwrap());
+    let valued: Vec<&LayoutLine> = lines.iter().filter(|l| !l.code && VALUE_RE.is_match(plain_line(&l.text).replace("\\mathrm", "").replace(['{', '}'], "").trim_end())).collect();
+    if valued.len() < 3 {
+        return None;
+    }
+    let levels: Vec<([f32; 4], &LayoutLine)> = pg
+        .rules
+        .iter()
+        .filter(|r| (12.0..=120.0).contains(&r.w()))
+        .filter_map(|r| {
+            let l = *valued.iter().find(|l| l.x0 < r.x0 - 4.0 && l.x1 > r.x1 + 4.0 && r.cy() > l.y0 && r.cy() < l.y1 + 0.5 * l.size)?;
+            // (Between its name and its value, not under either.)
+            let clear = !l.glyphs.iter().map(|&g| &pg.glyphs[g]).any(|g| !is_space_char(g.ch) && g.cx() > r.x0 && g.cx() < r.x1);
+            clear.then_some(([r.x0, r.y0, r.x1, r.y1], l))
+        })
+        .collect();
+    let first = levels.first()?.0;
+    if levels.len() < 3 || !levels.iter().all(|(r, _)| (r[0] - first[0]).abs() <= 1.5 && (r[2] - first[2]).abs() <= 1.5) {
+        return None;
+    }
+    let all = levels.iter().map(|(r, l)| both_boxes(r, &[l.x0, l.y0, l.x1, l.y1])).reduce(|a, b| both_boxes(&a, &b))?;
+    let beside = lines.iter().filter(|l| word_count(l) <= 4 && l.y0 >= all[1] - 2.0 && l.y1 <= all[3] + 2.0).map(|l| [l.x0 - 8.0, l.y0 - 5.0, l.x1 + 8.0, l.y1 + 5.0]);
+    Some(beside.fold(all, |a, b| both_boxes(&a, &b)))
+}
+
+/// A drawing found by what is printed round it: the page's figure it is, when
+/// that was found before (its place among them), its whole box, and the lines
+/// that are its lettering.
+struct FoundDrawing {
+    figure: Option<usize>,
+    rect: [f32; 4],
+    letters: Vec<usize>,
+}
+
+/// A diagram of classes, joined by lines, whose boxes hold the lines of a
+/// program: the picture takes in every box a stroke joins to it, and the
+/// program's lines in them are its lettering (Eduqas Computer Science Jun
+/// 2018 C2 Q1).
+fn class_diagrams(pg: &PageGlyphs, lines: &[LayoutLine], tables: &[LayoutLine], regions: &[[f32; 4]]) -> Vec<FoundDrawing> {
+    if !lines.iter().any(|l| l.code) {
+        return Vec::new();
+    }
+    let strokes: Vec<[f32; 4]> = pg.paths.iter().map(|p| [p.x0, p.y0, p.x1, p.y1]).filter(|b| (b[2] - b[0]).min(b[3] - b[1]) <= 2.0 && (b[2] - b[0]).max(b[3] - b[1]) >= 8.0 && b[2] - b[0] <= 0.9 * pg.width && b[3] - b[1] <= 0.6 * pg.height).collect();
+    let mut out: Vec<FoundDrawing> = Vec::new();
+    // One class over another, a line from the foot of its box to the head of
+    // the next (CIE Computer Science Nov 2020 P4 Q3): no text beside the line,
+    // which ends in the middle of both.
+    // (The lower one may have been read as a table.)
+    let program = |l: &LayoutLine| l.code || l.text.starts_with("\n|") && l.text.contains('`');
+    let level = |b: &[f32; 4]| b[3] - b[1] <= 2.0 && b[2] - b[0] >= 100.0;
+    let joins = |v: &&[f32; 4]| {
+        let across = |b: &&[f32; 4]| level(b) && b[0] + 20.0 < v[0] && b[2] - 20.0 > v[2];
+        v[2] - v[0] <= 2.0
+            && (12.0..=90.0).contains(&(v[3] - v[1]))
+            && strokes.iter().filter(across).any(|b| (-2.0..=16.0).contains(&(v[1] - b[3])))
+            && strokes.iter().filter(across).any(|b| (b[1] - v[3]).abs() <= 2.0)
+            && !lines.iter().any(|l| l.y0 < v[3] - 2.0 && l.y1 > v[1] + 2.0 && l.x1 > v[0] - 60.0 && l.x0 < v[2] + 60.0)
+    };
+    let grown = |from: [f32; 4]| {
+        let mut all = from;
+        while let Some(more) = strokes.iter().find(|b| box_gap(b, &all) <= 2.0 && both_boxes(*b, &all) != all) {
+            all = both_boxes(more, &all);
+        }
+        all
+    };
+    let held = |all: &[f32; 4]| -> Vec<usize> { (0..lines.len()).filter(|&i| (lines[i].x0 + lines[i].x1) * 0.5 > all[0] && (lines[i].x0 + lines[i].x1) * 0.5 < all[2] && (lines[i].y0 + lines[i].y1) * 0.5 > all[1] && (lines[i].y0 + lines[i].y1) * 0.5 < all[3]).collect() };
+    for v in strokes.iter().filter(joins) {
+        // (Up to the box over it, past the sign at its end.)
+        let all = grown([v[0], v[1] - 16.0, v[2], v[3]]);
+        let inside = held(&all);
+        let is_program = |from: f32, to: f32| inside.iter().map(|&i| &lines[i]).chain(tables).any(|l| program(l) && l.x0 >= all[0] - 2.0 && l.x1 <= all[2] + 2.0 && (from..to).contains(&((l.y0 + l.y1) * 0.5)));
+        if is_program(all[1], v[1]) && is_program(v[3], all[3]) && !inside.iter().any(|&i| !program(&lines[i]) && word_count(&lines[i]) >= 6) && !out.iter().any(|o| box_gap(&o.rect, &all) <= 0.0) {
+            out.push(FoundDrawing { figure: regions.iter().position(|r| box_gap(r, &all) <= 0.0), rect: all, letters: inside });
+        }
+    }
+    if !out.is_empty() {
+        return out;
+    }
+    for (k, r) in regions.iter().enumerate() {
+        let all = grown(*r);
+        let inside = held(&all);
+        let code = inside.iter().filter(|&&i| lines[i].code).count();
+        // (Boxes side by side, or one over another: a listing has one.)
+        let sides: Vec<f32> = strokes.iter().filter(|b| b[3] - b[1] >= 20.0 && box_gap(b, &all) <= 0.0).map(|b| b[0]).collect();
+        let apart = sides.iter().enumerate().filter(|(i, x)| !sides[..*i].iter().any(|o| (o - *x).abs() <= 3.0)).count();
+        if code >= 3 && apart >= 4 && !inside.iter().any(|&i| !lines[i].code && word_count(&lines[i]) >= 6) {
+            out.push(FoundDrawing { figure: Some(k), rect: all, letters: inside });
+        }
+    }
+    out
+}
+
+/// Energy levels: short strokes one under another, all from one place and as
+/// long as each other, each with its value beside it (Edexcel Physics Jun 2020
+/// P2 Q17). They are a drawing, with the note beside them ("Not to scale").
+fn level_diagrams(pg: &PageGlyphs, lines: &[LayoutLine], regions: &[[f32; 4]]) -> Vec<FoundDrawing> {
+    let strokes: Vec<[f32; 4]> = pg.paths.iter().map(|p| [p.x0, p.y0, p.x1, p.y1]).filter(|b| b[3] - b[1] <= 1.5 && (10.0..=90.0).contains(&(b[2] - b[0]))).collect();
+    // (From left to right as well: a page of graph paper has thousands.)
+    let mut across = strokes.clone();
+    across.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let mut out: Vec<FoundDrawing> = Vec::new();
+    for first in &strokes {
+        let near = across.partition_point(|b| b[0] < first[0] - 1.5)..across.partition_point(|b| b[0] <= first[0] + 1.5);
+        let alike: Vec<&[f32; 4]> = across[near].iter().filter(|b| (b[2] - first[2]).abs() <= 1.5).collect();
+        // (Its value: "−1.56 eV", on the line the stroke is level with.)
+        let value = |b: &[f32; 4]| -> Option<[f32; 4]> {
+            let y = 0.5 * (b[1] + b[3]);
+            let row: Vec<&Glyph> = pg.glyphs.iter().filter(|g| !is_space_char(g.ch) && y > g.oy - 0.7 * g.size && y < g.oy + 0.1 * g.size && g.x0 >= b[2] - 0.5 && g.x0 <= b[2] + 8.0 * g.size).collect();
+            let near = row.iter().any(|g| g.x0 <= b[2] + 2.0 * g.size);
+            let (digits, letters) = (row.iter().filter(|g| g.ch.is_ascii_digit()).count(), row.iter().filter(|g| g.ch.is_alphabetic()).count());
+            (near && digits >= 1 && (1..=6).contains(&letters)).then(|| row.iter().map(|g| [g.x0, g.y0, g.x1, g.y1]).reduce(|a, b| both_boxes(a, b))).flatten()
+        };
+        let mut heights: Vec<f32> = alike.iter().map(|b| b[1]).collect();
+        heights.sort_by(f32::total_cmp);
+        heights.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+        let apart = heights.windows(2).all(|w| w[1] - w[0] >= 4.0);
+        if heights.len() < 4 || !apart || first[1] != heights[0] {
+            continue;
+        }
+        let Some(values) = alike.iter().map(|b| value(b)).collect::<Option<Vec<_>>>() else { continue };
+        let mut all = alike.into_iter().copied().chain(values).reduce(|a, b| both_boxes(a, b)).unwrap_or(*first);
+        // (A line of the question may say no more than two words beside them.)
+        let within = |l: &LayoutLine, all: &[f32; 4]| (l.y0 + l.y1) * 0.5 > all[1] && (l.y0 + l.y1) * 0.5 < all[3] && l.x0 < all[2] + 120.0 && l.x1 > all[0] - 120.0;
+        let held: Vec<usize> = (0..lines.len()).filter(|&i| within(&lines[i], &all)).collect();
+        if held.iter().any(|&i| word_count(&lines[i]) > 6) || regions.iter().any(|r| box_gap(r, &all) <= 0.0) {
+            continue;
+        }
+        all = held.iter().map(|&i| [lines[i].x0, lines[i].y0, lines[i].x1, lines[i].y1]).fold(all, both_boxes);
+        let (top, bottom) = (all[1] - 6.0, all[3] + 6.0);
+        for p in pg.paths.iter().filter(|p| p.y0 > top && p.y1 < bottom && p.x1 - p.x0 <= 120.0) {
+            let b = [p.x0, p.y0, p.x1, p.y1];
+            if box_gap(&b, &all) <= 10.0 {
+                all = both_boxes(all, b);
+            }
+        }
+        out.push(FoundDrawing { figure: None, rect: all, letters: held });
     }
     out
 }
@@ -8500,7 +8886,7 @@ fn chart_keys(pg: &PageGlyphs, all: &[LayoutLine], regions: &[[f32; 4]], parts: 
     let mut entries: Vec<(usize, [f32; 4], f32)> = Vec::new();
     // (Names that are years, "■ 2018  ■ 2019": Business Edexcel GCSE P2 2023.
     // Numbers name samples only where each has a colour of its own.)
-    let year = |t: &str| t.trim().len() >= 4 && t.trim().chars().all(|c| c.is_ascii_digit() || matches!(c, '/' | '-' | '–'));
+    let year = |t: &str| t.trim().chars().count() >= 4 && t.trim().chars().all(|c| c.is_ascii_digit() || matches!(c, '/' | '-' | '–'));
     let mut whole: Vec<usize> = Vec::new();
     let mut years: Vec<usize> = Vec::new();
     for (i, l) in all.iter().enumerate().filter(|(_, l)| !l.code) {
@@ -8685,6 +9071,8 @@ fn whole_drawings(pg: &PageGlyphs, lines: &[LayoutLine], regions: &mut Vec<[f32;
         // the letters too far over them to be printed with each, AQA Physics
         // Jun 2020 P2 Q16.)
         let drawn = regions.iter().filter(|r| mine(r)).count();
+        // (Under 45 points a letter still stands with its drawing; over 80 it is
+        // another question's.)
         let far = regions.iter().filter(|r| mine(r)).any(|r| {
             let near = rows.iter().map(|o| (r[1] - o.1[3]).max(o.1[1] - r[3])).min_by(f32::total_cmp);
             near.is_some_and(|gap| (45.0..=80.0).contains(&gap))
@@ -8763,11 +9151,43 @@ fn whole_drawings(pg: &PageGlyphs, lines: &[LayoutLine], regions: &mut Vec<[f32;
     }
 }
 
+/// An arrow along the foot of a row of drawings, with what each end of it
+/// stands for, is of their figure: "increasing concentration of starch
+/// present" over it, "no starch" and "high starch concentration" at its ends
+/// and "yellow-brown colour … blue-black colour" under it (Edexcel A Biology
+/// Jun 2024 P1 Q6). The lines that are its lettering.
+fn join_arrow_under(pg: &PageGlyphs, lines: &[LayoutLine], regions: &mut [[f32; 4]]) -> Vec<usize> {
+    let mut lettering = Vec::new();
+    let arrows = pg.paths.iter().map(|p| [p.x0, p.y0, p.x1, p.y1]).filter(|a| a[3] - a[1] <= 1.5 && a[2] - a[0] >= 100.0 && a[2] - a[0] <= 0.8 * pg.width && arrow_tipped(pg, *a));
+    for a in arrows {
+        let across = |l: &LayoutLine| l.x0 < a[2] && l.x1 > a[0];
+        let over = |o: &[f32; 4]| (0.0..=60.0).contains(&(a[1] - o[3])) && o[3] - o[1] >= 40.0 && o[2].min(a[2]) - o[0].max(a[0]) >= 0.6 * (o[2] - o[0]).min(a[2] - a[0]);
+        let Some(o) = regions.iter_mut().find(|o| over(o)) else { continue };
+        let short = |l: &LayoutLine, most: usize| !plain_line(&l.text).trim_end().ends_with(['.', ':', '?', ')', ']']) && l.text.split('\t').all(|c| c.split_whitespace().count() <= most);
+        let ends = |l: &LayoutLine| l.text.matches('\t').count() == 1 && short(l, 3);
+        let between: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].y1 > o[3] && lines[i].y1 <= a[1] + 3.0 && across(&lines[i])).collect();
+        let level = (0..lines.len()).filter(|&i| lines[i].y0 < a[1] && lines[i].y1 > a[1] + 3.0 && (across(&lines[i]) || lines[i].x1 <= a[0] && a[0] - lines[i].x1 <= 40.0 || lines[i].x0 >= a[2] && lines[i].x0 - a[2] <= 40.0));
+        let under = (0..lines.len()).filter(|&i| (0.0..=25.0).contains(&(lines[i].y0 - a[3])) && across(&lines[i]));
+        // (A sentence near it is the question's: they stay apart.)
+        let sides: Vec<usize> = level.chain(under).collect();
+        if sides.is_empty() || !sides.iter().all(|&i| ends(&lines[i])) || between.len() > 1 || between.iter().any(|&i| !short(&lines[i], 6) || (lines[i].x0 + lines[i].x1 - a[0] - a[2]).abs() > 80.0) {
+            continue;
+        }
+        *o = both_boxes(*o, &a);
+        for &i in between.iter().chain(&sides) {
+            let l = &lines[i];
+            *o = both_boxes(*o, &[l.x0, l.y0, l.x1, l.y1]);
+            lettering.push(i);
+        }
+    }
+    lettering
+}
+
 /// Drawings to choose from, one under another with their letters down the
 /// left ("A" to "D" beside the phasors of OCR B Physics Jun 2018 P1 Q5): when
 /// a figure holds two or more of them, the next in the column are of the same
 /// set, small as they are. The figure's box with them, and their letters.
-fn lettered_drawings(all: &[LayoutLine], regions: &[[f32; 4]], parts: &[DrawnPart]) -> Vec<((usize, [f32; 4]), Vec<usize>)> {
+fn lettered_drawings(all: &[LayoutLine], regions: &[[f32; 4]], parts: &[DrawnPart]) -> Vec<FoundDrawing> {
     let letter = |l: &LayoutLine| {
         let t = plain_line(&l.text);
         (t.len() == 1).then(|| t.as_bytes()[0]).filter(|c| (b'A'..=b'H').contains(c))
@@ -8799,7 +9219,7 @@ fn lettered_drawings(all: &[LayoutLine], regions: &[[f32; 4]], parts: &[DrawnPar
         if letters.len() > held.len() || letters.len() >= 3 {
             let x0 = letters.iter().map(|&i| all[i].x0).fold(box_[0], f32::min);
             let y1 = letters.iter().map(|&i| all[i].y1).fold(box_[3], f32::max);
-            out.push(((k, [x0, box_[1], box_[2], y1]), letters));
+            out.push(FoundDrawing { figure: Some(k), rect: [x0, box_[1], box_[2], y1], letters });
         }
     }
     out
@@ -9707,8 +10127,8 @@ fn build_fractions(pg: &PageGlyphs, mut items: Vec<Item>, rule_used: &mut [bool]
             let below = if below.is_empty() { below } else { grow(below, false) };
             // A part never holds a word of the line above or below it
             // ("portion" over cos θ = 4/5, "constants" under dy/dx).
-            let above = without_text_lines(pg, &items, above);
-            let below = without_text_lines(pg, &items, below);
+            let above = without_text_lines(pg, &items, above, SAME_WORD);
+            let below = without_text_lines(pg, &items, below, SAME_WORD);
             // Nor a value of the row over or under its own: the "0" set close
             // over "(x + 2)/5" in a piecewise function (WJEC Further Jun 2024
             // Unit 2 Q2). A whole-size character clear of the row beside the
@@ -9962,6 +10382,16 @@ fn build_accents(pg: &PageGlyphs, mut items: Vec<Item>, rule_used: &mut [bool]) 
         if touching.is_empty() || !above.is_empty() && !inside_word(pg, &items, &above) {
             continue;
         }
+        // (A word that reaches under its own line, "parched", rests on it; the
+        // letters below are of some word of the next line: CIE English
+        // Language Nov 2021 P1 Q2.)
+        let resting = items_in(&items, |o| span(o) && o.base <= r.cy() + 0.05 * o.size && o.base >= r.cy() - 0.3 * o.size && o.x0 >= r.x0 - 2.0 && o.x1 <= r.x1 + 2.0);
+        if resting.len() > 1 && inside_word(pg, &items, &touching) {
+            let (x0, x1, _, _) = union_box(&resting.iter().map(|&k| items[k].clone()).collect::<Vec<_>>());
+            if (x1 - x0) >= 0.9 * r.w() {
+                continue;
+            }
+        }
         // Everything under the bar reaching into the touching items' band
         // belongs to the decorated group: an operator between two barred
         // letters, or the letter under a bar set high to clear its square
@@ -10003,8 +10433,15 @@ fn build_accents(pg: &PageGlyphs, mut items: Vec<Item>, rule_used: &mut [bool]) 
         let s = parts.iter().map(|p| p.size).fold(0.0, f32::max).max(4.0);
         // (The next line of text set close under the rule is no part below
         // it: Eduqas Computer Science Jun 2023 Q7's underlined key.)
-        let below = without_text_lines(pg, &items, items_in(&items, |o| span(o) && o.y0 >= r.y1 - 0.5 && o.y0 <= r.y1 + 0.35 * s));
-        if !below.is_empty() || r.w() > (bx1 - bx0) + 1.0 * s || r.w() < 0.8 * (bx1 - bx0) {
+        let below = without_text_lines(pg, &items, items_in(&items, |o| span(o) && o.y0 >= r.y1 - 0.5 && o.y0 <= r.y1 + 0.35 * s), SAME_LINE);
+        // (One under a row of heads set apart, "OrderID   Customer   ProductID",
+        // is the table's: WJEC Computer Science Jun 2023 U4 Q10.)
+        let apart = {
+            let mut words: Vec<(f32, f32)> = parts.iter().filter(|p| !p.glyphs.iter().all(|&g| is_space_char(pg.glyphs[g].ch))).map(|p| (p.x0, p.x1)).collect();
+            words.sort_by(|a, b| a.0.total_cmp(&b.0));
+            words.windows(2).any(|w| w[1].0 - w[0].1 >= 1.5 * s)
+        };
+        if !below.is_empty() || apart || r.w() > (bx1 - bx0) + 1.0 * s || r.w() < 0.8 * (bx1 - bx0) {
             continue;
         }
         rule_used[ri] = true;
@@ -11068,6 +11505,36 @@ fn part_program_tag(pg: &PageGlyphs, mut items: Vec<Item>) -> Vec<Vec<Item>> {
     vec![items, tag]
 }
 
+/// The lines of a program with a gap to complete, whose dots are set in the
+/// type of the text ("return …………", "function linearSearch(array, …………)", or
+/// a line all dots): code like the lines around them (OCR Computer Science AS
+/// Jun 2025 P2 Q5).
+fn gaps_in_programs(pg: &PageGlyphs, lines: &mut [LayoutLine]) {
+    let gap = |l: &LayoutLine| {
+        let printed = || l.glyphs.iter().map(|&g| &pg.glyphs[g]).filter(|g| !is_space_char(g.ch));
+        let mono = printed().filter(|g| g.mono).count();
+        let dots: usize = printed().filter(|g| !g.mono).map(|g| match g.ch { '.' | '_' => 1, '…' => 3, _ => 0 }).sum();
+        let other = printed().filter(|g| !g.mono && !matches!(g.ch, '.' | '_' | '…')).count();
+        !l.code && dots >= 6 && if mono == 0 { other == 0 } else { mono >= 3 && other <= 2 && !printed().any(|g| !g.mono && g.ch.is_alphanumeric()) }
+    };
+    let gaps: Vec<usize> = (0..lines.len()).filter(|&i| gap(&lines[i])).collect();
+    let in_code = |i: usize| {
+        let l = &lines[i];
+        let step = |k: usize| (lines[k].baseline - l.baseline) / l.size.max(4.0);
+        let near = |below: bool| (0..lines.len()).filter(|&k| !gaps.contains(&k) && if below { step(k) > 0.5 } else { step(k) < -0.5 }).min_by(|&a, &b| step(a).abs().total_cmp(&step(b).abs())).is_some_and(|k| lines[k].code && step(k).abs() <= 6.0);
+        // (One that ends in its dots may be the answer to what stands over it.)
+        let ends = l.text.trim_end().ends_with(['.', '_', '…']);
+        if ends { near(true) && near(false) } else { near(true) || near(false) }
+    };
+    let found: Vec<usize> = gaps.iter().copied().filter(|&i| in_code(i)).collect();
+    for i in found {
+        let printed: Vec<&Glyph> = lines[i].glyphs.iter().map(|&g| &pg.glyphs[g]).filter(|g| !is_space_char(g.ch)).collect();
+        let (text, advance) = spaced_as_set(printed);
+        let char_width = if lines[i].glyphs.iter().any(|&g| pg.glyphs[g].mono) { advance } else { lines.iter().filter(|l| l.code).map(|l| l.char_width).fold(advance, f32::max) };
+        lines[i] = LayoutLine { text, char_width, code: true, ..lines[i].clone() };
+    }
+}
+
 /// The verbatim text of a line set (almost) entirely in a monospace font,
 /// with the spacing its glyph positions show, and the font's advance.
 fn code_line_text(pg: &PageGlyphs, glyphs: &[usize]) -> Option<(String, f32)> {
@@ -11079,7 +11546,22 @@ fn code_line_text(pg: &PageGlyphs, glyphs: &[usize]) -> Option<(String, f32)> {
     if mono * 5 < gl.len() * 4 {
         return None;
     }
-    gl.sort_by(|a, b| a.lx0.partial_cmp(&b.lx0).unwrap_or(std::cmp::Ordering::Equal));
+    gl.sort_by(|a, b| a.lx0.total_cmp(&b.lx0));
+    // A sentence that opens with words of its own, "The function
+    // Substring(Variable, …)", or ends with its stop after a name, holds
+    // code and is none.
+    let led = gl.iter().take_while(|g| !g.mono).filter(|g| g.ch.is_alphabetic()).count() >= 6;
+    let stopped = gl.len() > 1 && gl.last().is_some_and(|g| !g.mono && g.ch == '.') && gl[..gl.len() - 1].iter().all(|g| g.mono);
+    if led || stopped {
+        return None;
+    }
+    Some(spaced_as_set(gl))
+}
+
+/// The signs of a line of code with the spaces between them that their places
+/// show, and the advance of its type.
+fn spaced_as_set(mut gl: Vec<&Glyph>) -> (String, f32) {
+    gl.sort_by(|a, b| a.lx0.total_cmp(&b.lx0));
     let advance = median(gl.iter().filter(|g| g.mono).map(|g| g.lx1 - g.lx0).collect()).max(1.0);
     let mut text = String::new();
     let mut right: Option<(f32, bool)> = None;
@@ -11095,7 +11577,7 @@ fn code_line_text(pg: &PageGlyphs, glyphs: &[usize]) -> Option<(String, f32)> {
         text.push(g.ch);
         right = Some((g.lx1, drawn));
     }
-    Some((text, advance))
+    (text, advance)
 }
 
 /// Multiple-choice letters set in their own column are vertically centred on
@@ -11334,9 +11816,10 @@ fn raise_centred_numbers(pg: &PageGlyphs, built: &mut Vec<LayoutLine>) {
 }
 
 /// `set` less every row of it that is a line of text reaching into it: a row
-/// running on into letters outside `set` (see `touches_word`). The line's
+/// running on, `within` so much of its size, into letters outside `set` (see
+/// `touches_word`). The line's
 /// raised and lowered glyphs, level with its letters, go with it.
-fn without_text_lines(pg: &PageGlyphs, items: &[Item], set: Vec<usize>) -> Vec<usize> {
+fn without_text_lines(pg: &PageGlyphs, items: &[Item], set: Vec<usize>, within: f32) -> Vec<usize> {
     let mut rows: Vec<Vec<usize>> = Vec::new();
     for &k in &set {
         match rows.iter_mut().find(|row| same_line(items[row[0]].base, items[row[0]].size, &items[k])) {
@@ -11344,7 +11827,7 @@ fn without_text_lines(pg: &PageGlyphs, items: &[Item], set: Vec<usize>) -> Vec<u
             None => rows.push(vec![k]),
         }
     }
-    let (lines, kept): (Vec<Vec<usize>>, Vec<Vec<usize>>) = rows.into_iter().partition(|row| touches_word(pg, items, row, &set));
+    let (lines, kept): (Vec<Vec<usize>>, Vec<Vec<usize>>) = rows.into_iter().partition(|row| touches_word(pg, items, row, &set, within));
     let level_with_line = |k: usize| lines.iter().flatten().any(|&j| items[k].y0 <= items[j].y1 && items[k].y1 >= items[j].y0);
     kept.into_iter().flatten().filter(|&k| !level_with_line(k)).collect()
 }
@@ -11370,7 +11853,7 @@ fn leader_dots(pg: &PageGlyphs) -> std::collections::HashSet<usize> {
 /// The items `set` are letters inside a longer word on their own baseline:
 /// another letter or digit of their size touches them there.
 fn inside_word(pg: &PageGlyphs, items: &[Item], set: &[usize]) -> bool {
-    touches_word(pg, items, set, set)
+    touches_word(pg, items, set, set, SAME_WORD)
 }
 
 /// `item` is set on the line of text at `base` in type of `size`.
@@ -11378,9 +11861,17 @@ fn same_line(base: f32, size: f32, item: &Item) -> bool {
     (item.base - base).abs() < 0.1 * size && (item.size - size).abs() < 0.15 * size
 }
 
+/// How far apart two letters of a word stand at most, as a share of their
+/// size.
+const SAME_WORD: f32 = 0.08;
+
+/// How far apart the words of a line stand at most, likewise.
+const SAME_LINE: f32 = 0.45;
+
 /// A letter or digit outside `part`, on the baseline and in the size of the
-/// items `row`, touches them: they are letters of a longer word.
-fn touches_word(pg: &PageGlyphs, items: &[Item], row: &[usize], part: &[usize]) -> bool {
+/// items `row`, comes as close to them as `within` of that size
+/// (`SAME_WORD`, `SAME_LINE`).
+fn touches_word(pg: &PageGlyphs, items: &[Item], row: &[usize], part: &[usize], within: f32) -> bool {
     if row.is_empty() {
         return false;
     }
@@ -11392,7 +11883,7 @@ fn touches_word(pg: &PageGlyphs, items: &[Item], row: &[usize], part: &[usize]) 
         !part.contains(&k)
             && matches!(o.node, Node::G(g) if pg.glyphs[g].ch.is_alphanumeric())
             && same_line(base, size, o)
-            && ((o.lx1 - l).abs() < 0.08 * size || (o.lx0 - r).abs() < 0.08 * size)
+            && ((o.lx1 - l).abs() < within * size || (o.lx0 - r).abs() < within * size)
     })
 }
 
@@ -12072,7 +12563,10 @@ fn parse_box_in(pg: &PageGlyphs, items: Vec<Item>, in_script: bool) -> (Vec<Node
         } else if left.is_some() && left_gap <= 0.7 * s && !(right_gap < 0.15 * s && left_gap > 0.35 * s) {
             let map = if *role == Role::Sub { &mut subs } else { &mut sups };
             map.entry(left.unwrap()).or_default().extend(members.iter().copied());
-        } else if right.is_some() && right_gap <= 0.4 * s {
+        } else if right.is_some() && right_gap <= if left.is_none() && *role == Role::Sup { 0.7 } else { 0.4 } * s {
+            // (The number of a note may stand a word space before it, a "1"
+            // more: "¹ beguilingly florid: …", Eduqas English Language Jun
+            // 2022 C1 Q1.)
             let map = if *role == Role::Sub { &mut pre_sub } else { &mut pre_sup };
             map.entry(right.unwrap()).or_default().extend(members.iter().copied());
         } else {
@@ -12576,6 +13070,33 @@ fn join_spanning_labels(cells: &mut [Vec<Vec<Item>>]) {
     }
 }
 
+/// A cell as tall as two rows, "degrees of / freedom" beside "probability (p)"
+/// and the levels ruled off under it (Biology CAIE P5 Jun 2021 Q2): no rule is
+/// drawn between its lines, and they are the upper row's.
+fn join_split_cells(pg: &PageGlyphs, grid: &TableGrid, cells: &mut [Vec<Vec<Item>>]) {
+    let rules: Vec<&Rule> = grid.rules.iter().filter_map(|&k| pg.rules.get(k)).collect();
+    if rules.is_empty() {
+        return;
+    }
+    for r in 1..cells.len() {
+        let y = grid.ys[r];
+        for c in 0..cells[r].len() {
+            let mid = 0.5 * (grid.xs[c] + grid.xs[c + 1]);
+            if rules.iter().any(|k| (k.cy() - y).abs() <= 2.0 && k.x0 <= mid && k.x1 >= mid) {
+                continue;
+            }
+            let (above, below) = cells.split_at_mut(r);
+            let (up, down) = (&mut above[r - 1][c], &mut below[0][c]);
+            let last = up.iter().map(|it| it.base).fold(f32::MIN, f32::max);
+            let next = down.iter().map(|it| it.base).fold(f32::MAX, f32::min);
+            let size = up.iter().chain(down.iter()).map(|it| it.size).fold(4.0, f32::max);
+            if !up.is_empty() && !down.is_empty() && next - last <= 1.6 * size {
+                up.append(down);
+            }
+        }
+    }
+}
+
 /// The text lines of a cell: its items by baseline, top to bottom.
 fn cell_rows(cell: &[Item]) -> Vec<(f32, Vec<Item>)> {
     let mut items = cell.to_vec();
@@ -12771,6 +13292,7 @@ fn table_line(pg: &PageGlyphs, grid: &TableGrid, inside: Vec<Item>) -> Result<La
         }
     }
     join_spanning_labels(&mut cells);
+    join_split_cells(pg, grid, &mut cells);
     let cells = split_unruled_rows(pg, &grid.xs, cells);
     let nr = cells.len();
     let filled = cells.iter().flatten().filter(|c| !c.is_empty()).count();
@@ -14118,6 +14640,9 @@ pub struct LayoutQuestion {
     /// A question that was not found (an allocation or a lettered part with
     /// no number of its own) was read among this one's lines.
     pub holds_missed: bool,
+    /// The lines of an extract printed on the page that faces the question,
+    /// moved to the part that sends to it: from this one, up to that.
+    pub inset: Option<(usize, usize)>,
 }
 
 impl LayoutQuestion {
@@ -14153,6 +14678,8 @@ pub struct AheadWindow {
     /// The material is shown as one picture, this part of its page (a map
     /// with its key, a page of photographs).
     pub whole: Option<[f32; 4]>,
+    /// The first of the question's lines that sends to this material.
+    pub asked: Option<(usize, usize)>,
 }
 
 impl AheadWindow {
@@ -14415,7 +14942,7 @@ pub fn unnumbered_task(pages: &[LayoutPage]) -> Option<LayoutQuestion> {
         return None;
     }
     let (&(fp, fl), &(ep, _)) = (lines.first()?, lines.last()?);
-    Some(LayoutQuestion { number: 1, start_page: fp, start_y: pages[fp].lines[fl].y0, end_page: ep, end_y: None, lines, reference_from: None, ahead: None, attached: Vec::new(), opening: 0, worth: None, holds_missed: false })
+    Some(LayoutQuestion { number: 1, start_page: fp, start_y: pages[fp].lines[fl].y0, end_page: ep, end_y: None, lines, reference_from: None, ahead: None, attached: Vec::new(), opening: 0, worth: None, holds_missed: false, inset: None })
 }
 
 /// The headings of a paper that numbers its questions within its sections
@@ -14674,7 +15201,7 @@ pub fn build_layout_map(pages: &[LayoutPage]) -> LayoutMap {
         };
         // Where material printed from (p, l) for a question further on lies
         // (one follows: the next heading ends it).
-        let ahead = |p: usize, l: usize, appended: bool| AheadWindow { start_page: p, start_y: pages[p].lines[l].y0, end_page: heads[k + 1].0, end_y: top(k + 1), appended, whole: None };
+        let ahead = |p: usize, l: usize, appended: bool| AheadWindow { start_page: p, start_y: pages[p].lines[l].y0, end_page: heads[k + 1].0, end_y: top(k + 1), appended, whole: None, asked: None };
         let mut lines = Vec::new();
         // Reference material for this question's own parts printed at its
         // end ("This table is included so that you can answer question parts
@@ -14787,6 +15314,7 @@ pub fn build_layout_map(pages: &[LayoutPage]) -> LayoutMap {
             opening: 0,
             worth: None,
             holds_missed: false,
+            inset: None,
         });
         if stopped_at.is_some() {
             stopped.insert(number);
@@ -14834,6 +15362,7 @@ pub fn build_layout_map(pages: &[LayoutPage]) -> LayoutMap {
     crate::openings::assign(pages, &placed, &mut map, &stopped, &of_no_question);
     crate::openings::share_marks(pages, &mut map);
     crate::openings::give_facing_pages(pages, &mut map);
+    crate::openings::give_section_sources(pages, &mut map);
     if let Some((ep, _)) = end_marker {
         crate::openings::attach_booklet(pages, &mut map, ep + 1);
     }
@@ -14979,7 +15508,9 @@ fn answer_space_label(page: &LayoutPage, line: &LayoutLine) -> bool {
     }
     // Ruled answer lines starting just beneath it, from its own left edge.
     let rule_under = |d: &&[f32; 4]| d[3] - d[1] <= 1.5 && d[2] - d[0] >= 8.0 * s && d[0] >= line.x0 - 2.0 * s && d[0] <= line.x0 + 3.0 * s && d[1] > line.y1;
-    let mut rules: Vec<&[f32; 4]> = page.drawings.iter().filter(rule_under).collect();
+    // (Lines of dots too.)
+    let dots: Vec<[f32; 4]> = page.furniture.iter().filter(|o| o.furniture == Some(FurnitureKind::AnswerLine) && ANSWER_RUN_RE.is_match(&o.text)).map(|o| [o.x0, o.baseline, o.x1, o.baseline]).collect();
+    let mut rules: Vec<&[f32; 4]> = page.drawings.iter().chain(&dots).filter(rule_under).collect();
     rules.sort_by(|a, b| a[1].total_cmp(&b[1]));
     let ruled = rules.len() >= 2 && rules[0][1] <= line.y1 + 3.0 * s && rules[1][1] - rules[0][1] <= 3.0 * s && {
         let (top, bottom) = (rules[0][1], rules[1][1]);
@@ -14991,7 +15522,19 @@ fn answer_space_label(page: &LayoutPage, line: &LayoutLine) -> bool {
     let next = page.lines.iter().chain(&page.furniture).filter(|o| o.y0 > line.y1 && o.y0 < foot && o.x0 < right && o.x1 > line.x0 - 2.0 * s).map(|o| o.y0).fold(foot, f32::min);
     let empty = next - line.y1 >= 6.0 * s
         && !page.drawings.iter().chain(&page.figures).any(|d| d[0] < right && d[2] > line.x0 - 2.0 * s && d[3] > line.y1 && d[1] < next);
-    ruled || empty
+    ruled || empty || {
+        // Or one of the labels of the answer space under the marks, the others
+        // beside their rules ("[3 marks] / How buffer solution is made ____ /
+        // Equation / ____": AQA Chemistry Jun 2022).
+        let column = |o: &&LayoutLine| !std::ptr::eq(*o, line) && o.x0 < right && o.x1 > line.x0 - 2.0 * s;
+        let above = page.lines.iter().filter(column).filter(|o| o.y1 <= line.y0 + 1.0).max_by(|a, b| a.y1.total_cmp(&b.y1));
+        let under_marks = above.is_some_and(|o| ANSWER_MARK_END_RE.is_match(plain_line(&o.text).trim_end()));
+        let ruled_later = page.drawings.iter().any(|d| d[3] - d[1] <= 1.5 && d[2] - d[0] >= 8.0 * s && d[1] > line.y1 && d[1] <= next.min(line.y1 + 8.0 * s));
+        let beside = page.furniture.iter().any(|o| o.furniture == Some(FurnitureKind::AnswerPrompt) && (o.x0 - line.x0).abs() <= 2.0 && (o.y0 - line.y1).max(line.y0 - o.y1) <= 14.0 * s);
+        // ("[6 marks] / Named example / ………": Edexcel Geography Jun 2022 P1.)
+        let dotted = page.furniture.iter().any(|o| o.furniture == Some(FurnitureKind::AnswerLine) && o.y0 > line.y0 && o.y0 <= next + 0.5 && o.y0 - line.y1 <= 3.0 * s);
+        under_marks && (dotted || beside && (ruled_later || next - line.y1 <= 2.5 * s))
+    }
 }
 
 /// Options answered by ticking a box: after "Tick (✓) one box.", a column
@@ -15026,6 +15569,70 @@ fn tick_box_options(pages: &[LayoutPage], lines: &[(usize, usize)]) -> std::coll
         }
     }
     options
+}
+
+/// The first lines of the answers a question has the student tick: each beside
+/// a box of its own, two or more of them down a column, under words that say
+/// to tick, cross or number them. Without their boxes they are bare lines of text. (Lettered
+/// answers say what they are.)
+fn answers_to_tick(pages: &[LayoutPage], lines: &[(usize, usize)]) -> std::collections::HashSet<(usize, usize)> {
+    static SAYS_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)[✓✔]|\b(?:tick|cochez|coche|croix|kreuz(?:en?)?)\b|\b(?:cross|numbers?)\b.*\bbox(?:es)?\b|^\W*(?:marca|marque)\b").unwrap());
+    static PLACED_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(?:\(?(?:[a-z]|[ivx]{1,4})\)|\d{1,2}(?:\)|\.(?:\D|$))|\[\d|☐|\||[A-H]$)").unwrap());
+    // How deep in the question a part's label stands: "(b)" and AQA's "04.2"
+    // under the question (not an answer of "0.1 °C"), "(ii)" under a part.
+    static LETTER_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^\W*(?:(?:\d{1,2} ?)?\(?[a-z]\)|(?:0 ?[1-9]|1 ?\d) ?\. ?\d{1,2}(?:\s*$|\s+\p{Lu}(?:\p{Ll}|\s)))").unwrap());
+    static NUMERAL_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^\W*\(?(?:i{1,3}|iv|vi{0,3}|ix|x)\)").unwrap());
+    let line = |&(p, l): &(usize, usize)| &pages[p].lines[l];
+    // The instruction holds for the part it is printed in.
+    let mut telling: std::collections::HashSet<(usize, usize)> = Default::default();
+    let (mut level, mut told_at) = (0, None);
+    for x in lines {
+        let t = plain_line(&line(x).text);
+        let label = if NUMERAL_RE.is_match(&t) { 2 } else if LETTER_RE.is_match(&t) { 1 } else { 0 };
+        if label > 0 {
+            told_at = told_at.filter(|&at| at < label);
+            level = label;
+        }
+        if told_at.is_some() {
+            telling.insert(*x);
+        }
+        if SAYS_RE.is_match(&t) {
+            told_at = Some(told_at.map_or(level, |at: i32| at.min(level)));
+        }
+    }
+    let Some(told) = lines.iter().position(|x| SAYS_RE.is_match(&plain_line(&line(x).text))) else { return Default::default() };
+    // The paragraphs under it, each its lines.
+    let mut paragraphs: Vec<Vec<(usize, usize)>> = Vec::new();
+    for &(p, l) in &lines[told + 1..] {
+        match paragraphs.last_mut() {
+            Some(last) if last.last().is_some_and(|&(lp, ll)| lp == p && pages[p].flow.get(&l) == Some(&ll)) => last.push((p, l)),
+            _ => paragraphs.push(vec![(p, l)]),
+        }
+    }
+    let mut own: Vec<((usize, usize), [f32; 4])> = Vec::new();
+    for lines in &paragraphs {
+        let (p, first) = lines[0];
+        let (top, bottom) = lines.iter().map(line).fold((f32::MAX, f32::MIN), |(t, b), l| (t.min(l.y0), b.max(l.y1)));
+        if !telling.contains(&lines[0]) || lines.iter().map(line).any(|l| l.code || l.text.contains(['\t', '\n', '☐'])) || PLACED_RE.is_match(&plain_line(&pages[p].lines[first].text)) {
+            continue;
+        }
+        let beside: Vec<&[f32; 4]> = pages[p]
+            .tick_boxes
+            .iter()
+            .filter(|b| {
+                let mid = 0.5 * (b[1] + b[3]);
+                mid > top - 3.0 && mid < bottom + 3.0 && lines.iter().map(line).all(|l| b[0] >= l.x1 || b[2] <= l.x0)
+            })
+            .collect();
+        if let [b] = beside[..] {
+            own.push(((p, first), *b));
+        }
+    }
+    let column = |i: usize| own.iter().enumerate().any(|(j, (at, b))| j != i && at.0 == own[i].0 .0 && (b[0] - own[i].1[0]).abs() <= 3.0 && b[1] != own[i].1[1]);
+    let single = |i: usize| own.iter().filter(|(at, b)| at.0 == own[i].0 .0 && *b == own[i].1).count() == 1;
+    let answers: Vec<(usize, usize)> = (0..own.len()).filter(|&i| column(i) && single(i)).map(|i| own[i].0).collect();
+    let lettered = answers.len() >= 2 && answers.iter().take(4).enumerate().all(|(i, x)| OPTION_HEAD_RE.captures(&plain_line(&line(x).text)).is_some_and(|c| c[1].starts_with((b'A' + i as u8) as char)));
+    if lettered { Default::default() } else { answers.into_iter().collect() }
 }
 
 /// Lines that wrap a multiple-choice option: for each bold option head
@@ -15081,6 +15688,38 @@ pub const FIGURE_PLACEHOLDER: &str = "[DIAGRAM_PLACEHOLDER]";
 /// it, as a new paragraph or stanza.
 const APART: char = '\u{FDD6}';
 
+/// Whether the edge of a frame, or a rule across the text, is printed between
+/// two lines: the one is of an extract, a list of words or a source, and the
+/// other is not.
+fn edge_between(lp: &LayoutPage, above: &LayoutLine, below: &LayoutLine) -> bool {
+    let frame = |d: &[f32; 4]| d[2] - d[0] >= 100.0 && d[3] - d[1] >= 12.0 && d[2] - d[0] <= 0.95 * lp.width && d[3] - d[1] <= 0.8 * lp.height;
+    let within = |d: &[f32; 4], l: &LayoutLine| {
+        let mid = 0.5 * (l.y0 + l.y1);
+        d[0] <= l.x0 + 2.0 && d[2] >= l.x1 - 2.0 && d[1] <= mid && d[3] >= mid
+    };
+    let sides = |l: &LayoutLine| lp.drawings.iter().filter(|d| frame(d) && within(d, l)).count();
+    if sides(above) != sides(below) && lp.drawings.iter().any(|d| frame(d) && within(d, above) != within(d, below)) {
+        return true;
+    }
+    // (A rule under a heading's own words is its underline.)
+    let left = above.x0.min(below.x0);
+    lp.drawings.iter().any(|d| d[3] - d[1] <= 1.5 && d[2] - d[0] >= 0.5 * lp.width && d[0] <= left + 20.0 && d[1] > above.baseline + 1.0 && d[3] < below.y0 + 0.3 * below.size && (d[1] - above.baseline > 4.0 || d[2] > above.x1 + 20.0))
+}
+
+/// Whether a line at the head of a page opens a paragraph: the last one of the
+/// page before it is finished. (Lines of verse, short ones, may be of one
+/// stanza.) A heading in bold does, however short.
+fn opens_page((before, above): (&LayoutPage, usize), (lp, line): (&LayoutPage, usize)) -> bool {
+    let (a, b) = (&before.lines[above], &lp.lines[line]);
+    let (pa, pb) = (plain_line(&a.text), plain_line(&b.text));
+    let text = |l: &LayoutLine| !l.code && !l.text.contains(['|', '\n', '\t', INLINE_IMAGE]);
+    let long = |lp: &LayoutPage, i: usize| lp.lines[i].text.split_whitespace().count() >= 8 || lp.flow.contains_key(&i) || lp.flow.values().any(|&u| u == i);
+    let gap = pa.contains("__") || pa.contains("....");
+    let bold = |lp: &LayoutPage, i: usize| lp.typed.get(&i).is_some_and(|t| crate::emphasis::in_bold(t));
+    let heading = bold(lp, line) && !bold(before, above);
+    text(a) && text(b) && pa.trim_end().ends_with(['.', '?', '!', ':']) && pb.trim_start().starts_with(char::is_uppercase) && (heading || pb.split_whitespace().count() >= 3 && (gap || long(before, above)) && long(lp, line))
+}
+
 /// Whether `line` opens a paragraph, set further below the line above it than
 /// the lines of a paragraph are from each other; or a stanza, among lines of
 /// one pitch. (A part, an option, an entry of a list has a place of its own.)
@@ -15089,16 +15728,41 @@ fn set_apart(lp: &LayoutPage, above: usize, line: usize, next: Option<usize>) ->
         std::sync::LazyLock::new(|| regex::Regex::new(r"^\**(?:\(?[a-z]{1,4}\)|\(?\d{1,2}[.)]|\d{1,2}(?:\s|$)|[A-Z][.)]?\s*(?:\t|\s\S+$)|[A-Z]$|[•●▪■◦○▸►–−-]|\[\d|\|)").unwrap());
     let (a, b) = (&lp.lines[above], &lp.lines[line]);
     let words = |l: &LayoutLine| l.text.split_whitespace().filter(|w| w.chars().any(char::is_alphabetic)).count();
-    let prose = |l: &LayoutLine| !l.code && !l.text.contains(['\t', '|', '\n', INLINE_IMAGE]) && words(l) >= 2;
-    if !prose(a) || !prose(b) || OWN_PLACE_RE.is_match(&plain_line(&b.text)) || a.text.trim_end().ends_with(']') {
+    let text = |l: &LayoutLine| !l.code && !l.text.contains(['|', '\n', INLINE_IMAGE]) && words(l) >= 1;
+    let prose = |l: &LayoutLine| text(l) && !l.text.contains('\t') && words(l) >= 2;
+    if !a.code && !b.code && !a.text.contains(['|', '\n']) && !b.text.contains(['|', '\n']) && edge_between(lp, a, b) {
+        return true;
+    }
+    if !text(a) || !text(b) || OWN_PLACE_RE.is_match(&plain_line(&b.text)) || a.text.trim_end().ends_with(']') {
         return false;
     }
     let s = b.size.max(4.0);
     let gap = b.baseline - a.baseline;
     let over = lp.flow.get(&above).map(|&u| (a.baseline - lp.lines[u].baseline, a.size));
     let under = lp.flow.iter().find(|(_, &u)| u == line).map(|(&d, _)| (lp.lines[d].baseline - b.baseline, b.size));
-    let pitch = [over, under].into_iter().flatten().filter(|(p, _)| *p >= 0.8 * s).map(|(p, _)| p).fold(f32::MAX, f32::min);
-    if gap >= 1.4 * pitch {
+    let own = [over, under].into_iter().flatten().filter(|(p, _)| *p >= 0.8 * s).map(|(p, _)| p).reduce(f32::min);
+    // (Neither line is of a longer paragraph: the pitch is that of the page's
+    // others in print as large.)
+    let usual = || {
+        let mut all: Vec<f32> = lp.flow.iter().filter(|(&d, _)| (lp.lines[d].size - b.size).abs() <= 0.6).map(|(&d, &u)| lp.lines[d].baseline - lp.lines[u].baseline).filter(|p| (0.8 * s..=2.0 * s).contains(p)).collect();
+        all.sort_by(f32::total_cmp);
+        all.get(all.len() / 2).copied().unwrap_or(1.3 * s)
+    };
+    // (The entries of a list are as far from each other.)
+    let near = |i: usize, o: usize| {
+        let (x, y) = (&lp.lines[i], &lp.lines[o]);
+        (text(y) && (x.size - y.size).abs() <= 0.6 && (x.x0 - y.x0).abs() <= 3.0).then(|| (x.baseline - y.baseline).abs())
+    };
+    let ends = |l: &LayoutLine| plain_line(&l.text).trim_end().ends_with(['.', '?', '!', ':', ')', ';', '”', '’']);
+    let alike = |g: Option<f32>| g.is_some_and(|g| (g - gap).abs() <= 0.15 * gap);
+    // (Nor is a sentence broken by the room left for what is written in it, or
+    // one row of a box of words by the next.)
+    let goes_on = words(a) >= 4 && plain_line(&a.text).trim_end().ends_with(|c: char| c.is_alphabetic() || c == ',') && plain_line(&b.text).trim_start().starts_with(char::is_lowercase) && !b.text.contains(['=', ':']);
+    if own.is_none() && (goes_on || a.text.contains('\t') && b.text.contains('\t')) {
+        return false;
+    }
+    let listed = !ends(a) && !ends(b) && (alike(above.checked_sub(1).and_then(|u| near(above, u))) || alike(next.and_then(|d| near(line, d))));
+    if gap >= 1.4 * own.unwrap_or_else(usual) && !(own.is_none() && listed) {
         return true;
     }
     // (A stanza: the lines on either side of the gap stand at one pitch.)
@@ -15135,10 +15799,18 @@ pub(crate) fn sources_first(pages: &[LayoutPage], q: &LayoutQuestion) -> Option<
     let from = q.reference_from.filter(|_| !q.attached.is_empty())?;
     let own = q.lines.get(..from)?;
     let plain = |&(p, l): &(usize, usize)| plain_line(&pages[p].lines[l].text);
-    let first = own.iter().position(|x| PART_RE.is_match(&plain(x)))?;
-    if own.iter().filter(|x| PART_RE.is_match(&plain(x))).count() < 2 {
+    // (WJEC numbers its parts in boxes: "1 1 Read the extract on the opposite
+    // page. Then answer the following question:".)
+    static BOX_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^\W*(\d{1,2})[ \t]+[1-9][ \t]+\S").unwrap());
+    let part = |x: &(usize, usize)| {
+        let t = plain(x);
+        PART_RE.is_match(&t) || BOX_RE.captures(&t).is_some_and(|c| c[1].parse() == Ok(q.number))
+    };
+    let first = own.iter().position(part)?;
+    if own.iter().filter(|x| part(x)).count() < 2 {
         return None;
     }
+    let first = first + usize::from(plain(&own[first]).trim_end().ends_with(':'));
     // (The instruction may run over two lines.)
     (0..first).find_map(|k| {
         let next = own.get(k + 1).filter(|n| n.0 == own[k].0 && pages[n.0].flow.get(&n.1) == Some(&own[k].1));
@@ -15160,14 +15832,40 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
     // appended to its lines go among those lines, after its own figures.
     let appended = |&(fp, r): &(usize, [f32; 4])| q.ahead.iter().chain(&q.attached).any(|w| w.appended && w.contains(fp, (r[1] + r[3]) * 0.5));
     let (own, others): (Vec<usize>, Vec<usize>) = (0..figures.len()).partition(|&i| !appended(&figures[i]));
+    // (A page of a booklet shown as one picture goes where the question first
+    // sends to it, "(b) Study Figure 6a in the Resource Booklet.", not after
+    // its last part.)
+    let sources_at = sources_first(pages, q);
+    static SENDS_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(&format!(r"^\W*(?:\d{{1,2}}\s+)?(?:\({PART_LABEL}\)\s*)*(?i:study|look at|refer to|read|examine)\b[^.?]*\.?$")).unwrap());
+    static OWN_PART_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(&format!(r"^\W*(?:\d{{1,2}}\s+)?\({PART_LABEL}\)(?:\s|$)")).unwrap());
+    let sent_from = |&i: &usize| {
+        let (fp, r) = figures[i];
+        let at = q.attached.iter().find(|w| w.whole.is_some() && w.contains(fp, (r[1] + r[3]) * 0.5)).and_then(|w| w.asked).filter(|_| sources_at.is_none())?;
+        let own = &q.lines[..q.reference_from.unwrap_or(q.lines.len())];
+        let more = own.iter().skip_while(|x| **x != at).skip(1).any(|&(p, l)| OWN_PART_RE.is_match(&plain_line(&pages[p].lines[l].text)));
+        more.then_some(at)
+    };
+    let (asked, others): (Vec<usize>, Vec<usize>) = others.into_iter().partition(|i| sent_from(i).is_some());
+    let sent_to: Vec<((usize, usize), usize)> = asked.into_iter().filter_map(|i| Some((sent_from(&i)?, i))).collect();
+    // Those met so far and not yet placed, whether the line that sends to them
+    // asks something as well, and where they go in `kept`.
+    let mut booklet_due: Vec<usize> = Vec::new();
+    let mut after_part = false;
+    let mut booklet_at: Vec<(usize, usize)> = Vec::new();
     let own_figures = own.len();
     let mut figure_order = [own, others].concat();
     let ordered: Vec<(usize, [f32; 4])> = figure_order.iter().map(|&i| figures[i]).collect();
+    let every_figure = figures;
     let figures = &ordered[..];
     let mut kept: Vec<String> = Vec::new();
     // The line whose text was kept last, with nothing after it.
     let mut under: Option<(usize, usize)> = None;
     let mut kept_under = 0;
+    // Whether the last line was an answer to tick: a list of them stands apart.
+    let mut was_ticked = false;
+    // Whether the last line was one it shares, one of its own, or one of the
+    // material appended to it.
+    let mut was_side = 0;
     let mut footer_marks = None;
     let continuations = option_continuations(pages, &q.lines);
     let mut next_figure = 0usize;
@@ -15190,6 +15888,7 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
             && ((plain.chars().count() <= 40 || goes_on(line)) && held(&[line.x0, line.y0, line.x1, line.y1]) || runs.len() >= 2 && runs.iter().all(|r| !r.prose && r.chars <= 24 && held(&r.rect)))
     };
     let tick_options = tick_box_options(pages, &q.lines);
+    let to_tick = answers_to_tick(pages, &q.lines);
     // Parts numbered in boxes beside the question's own number ("6 1 Read
     // the extract …", "6 2 …", WJEC English Literature) are its (a) and (b),
     // as "0 6 . 1" is.
@@ -15244,7 +15943,8 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
     }
     // Where appended material belongs in `kept`, the figures placed before
     // that, and where it starts.
-    let sources_at = sources_first(pages, q);
+    // The line each kept one was read from.
+    let mut placed_at: std::collections::BTreeMap<usize, (usize, usize)> = Default::default();
     let (mut sources_go, mut sources_from) = (None, None);
     for (k, &(p, l)) in q.lines.iter().enumerate() {
         if ends_at.is_some_and(|f| k > f) {
@@ -15292,7 +15992,12 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
         if in_figure(p, line) || answer_space_label(&pages[p], line) {
             continue;
         }
-        let mut t = line.text.as_str();
+        // (Where to write is no part of what a line asks: "Write about 350 to
+        // 450 words on one of the following questions. Answer on this
+        // question paper.")
+        static ON_PAPER_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"([.?!])\s+Answer on (?:this|the) question paper\.\s*$").unwrap());
+        let asked = ON_PAPER_RE.replace(&line.text, "$1");
+        let mut t = if line.code { line.text.as_str() } else { asked.as_ref() };
         // Labels set level with a line of text ("12 cm    Q    Diagram NOT
         // accurately drawn") stay in the picture that shows them.
         let index = pages[p].lines.iter().position(|o| std::ptr::eq(o, line));
@@ -15314,8 +16019,18 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
         }
         let boxed;
         if let Some((n, rest)) = boxed_part(t).filter(|_| boxed_parts) {
-            boxed = format!("({}) {rest}", (b'a' + n - 1) as char);
+            // (The star beside its box, a little higher, may be read as a line.)
+            let starred = k > 0 && !rest.starts_with('*') && plain_line(&line_at(k - 1).text).trim() == "*" && q.lines[k - 1].0 == p && (line.baseline - line_at(k - 1).baseline).abs() <= 1.2 * line.size.max(4.0);
+            boxed = format!("({}) {}{rest}", (b'a' + n - 1) as char, if starred { "*" } else { "" });
             t = boxed.as_str();
+        }
+        // (The question's number printed again over its second source, "0 2
+        // Item B: Skate4U Ltd": AQA Business Jun 2022.)
+        static NUMBER_AGAIN_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^\**0 ([1-9])\s+(\**(?:Item|Source|Extract|Figure|Table|Text|Case)\b)").unwrap());
+        let once;
+        if k > q.opening && NUMBER_AGAIN_RE.captures(t).is_some_and(|c| c[1].parse() == Ok(q.number)) {
+            once = NUMBER_AGAIN_RE.replace(t, "$2").into_owned();
+            t = once.as_str();
         }
         // (The number of a question that opens with lines printed before it.)
         let unnumbered;
@@ -15372,6 +16087,11 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
             code_run.push(line);
             continue;
         }
+        let ticked;
+        if to_tick.contains(&(p, l)) {
+            ticked = format!("☐ {t}");
+            t = ticked.as_str();
+        }
         flush_code(&mut kept, &mut code_run);
         // (The number a source counts this line with stands beside it.)
         let counted;
@@ -15406,9 +16126,30 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
             let above = &pages[up].lines[ul];
             pages[p].flow.get(&l) == Some(&ul) && up == p || (up + 1 == p || up == p && above.baseline > line.baseline) && crate::flow::runs_over(above, line)
         });
-        let runs_on = runs_on && kept.len() == kept_under;
+        // What is printed for several questions stands apart from what this one
+        // asks of it.
+        let side = (q.opening > 0 && k >= q.opening) as u8 + q.reference_from.is_some_and(|r| k >= r) as u8 + q.inset.map_or(0, |(a, b)| (k >= a) as u8 + (k >= b) as u8);
+        let turns = side != was_side && !kept.is_empty() && !t.starts_with('[');
+        was_side = side;
+        let runs_on = runs_on && kept.len() == kept_under && !turns;
+        let plain = plain_line(t);
+        if !runs_on && !booklet_due.is_empty() && (!after_part || OWN_PART_RE.is_match(&plain)) {
+            booklet_at.extend(booklet_due.drain(..).map(|i| (kept.len(), i)));
+        }
+        let sent: Vec<usize> = sent_to.iter().filter(|(x, _)| *x == (p, l)).map(|a| a.1).collect();
+        if !sent.is_empty() {
+            after_part = !SENDS_RE.is_match(&plain);
+            booklet_due.extend(sent);
+        } else if runs_on && !booklet_due.is_empty() && plain.trim_end().ends_with('?') {
+            after_part = true;
+        }
         let next = q.lines.get(k + 1).filter(|n| n.0 == p).map(|n| n.1);
-        let apart = !runs_on && kept.len() == kept_under && under.is_some_and(|(up, ul)| up == p && set_apart(&pages[p], ul, l, next));
+        let apart = !runs_on && kept.len() == kept_under && under.is_some_and(|(up, ul)| if up == p { set_apart(&pages[p], ul, l, next) } else { opens_page((&pages[up], ul), (&pages[p], l)) });
+        let ticked = to_tick.contains(&(p, l));
+        let apart = turns || apart && !(ticked && was_ticked) || !runs_on && kept.len() == kept_under && under.is_some() && ticked != was_ticked && !t.starts_with('[');
+        if !runs_on {
+            was_ticked = ticked;
+        }
         match kept.last_mut() {
             Some(last) if continuations.contains(&k) && last != FIGURE_PLACEHOLDER => {
                 last.push(' ');
@@ -15420,6 +16161,7 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
         }
         under = Some((p, l));
         kept_under = kept.len();
+        placed_at.entry(kept.len() - 1).or_insert((p, l));
     }
     flush_code(&mut kept, &mut code_run);
     for &(fp, r) in &figures[next_figure.min(figures.len())..] {
@@ -15427,12 +16169,26 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
             kept.push(FIGURE_PLACEHOLDER.to_string());
         }
     }
+    booklet_at.extend(booklet_due.drain(..).map(|i| (kept.len(), i)));
+    for (n, &(at, i)) in booklet_at.iter().enumerate() {
+        let at = at + n;
+        let before: usize = kept[..at].iter().map(|k| usize::from(k == FIGURE_PLACEHOLDER) + k.matches(INLINE_IMAGE).count()).sum();
+        kept.insert(at, FIGURE_PLACEHOLDER.to_string());
+        figure_order.insert(before.min(figure_order.len()), i);
+    }
+    if booklet_at.is_empty() {
+        captions_first(pages, figures, &placed_at, &mut kept);
+    }
     if let (Some((at, placed)), Some(from)) = (sources_go, sources_from.or((q.reference_from == Some(q.lines.len())).then(|| kept.len() - (figures.len() - own_figures).min(kept.len())))) {
         let sources = kept.split_off(from);
+        if let Some(next) = kept.get_mut(at).filter(|n| !n.starts_with([APART, RUNS_ON]) && *n != FIGURE_PLACEHOLDER) {
+            next.insert(0, APART);
+        }
         kept.splice(at..at, sources);
         let others = figure_order.split_off(own_figures);
         figure_order.splice(placed..placed, others);
     }
+    rows_as_options(&mut kept);
     // Inline pictures become placeholders where they stand in the text.
     for k in kept.iter_mut() {
         if k.contains(INLINE_IMAGE) {
@@ -15474,7 +16230,7 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
         }
     }
     let footer_marks = footer_marks.or(q.worth);
-    let undetected_figures = undetected_figure_captions(pages, q, figures);
+    let undetected_figures = undetected_figure_captions(pages, q, every_figure);
     let ocr = q.lines.iter().any(|&(p, _)| pages[p].ocr);
     let ends_at_footer = footer_line.is_some_and(|f| last_text_line.is_some_and(|l| l <= f));
     let ends_on_tick_options = last_text_line.is_some_and(|l| tick_options.contains(&l));
@@ -15512,6 +16268,75 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
         }
     }
     QuestionBody { text, footer_marks, figure_order, pages: (q.first_page(), q.end_page), undetected_figures, ends_with_reference: q.reference_from.is_some() && sources_go.is_none(), ends_at_footer, ends_on_tick_options, ocr, holds_missed: q.holds_missed }
+}
+
+/// The rows of a table that are the answers to choose from, each in a frame of
+/// its own with a box to cross, under a frame with the columns' names: each
+/// says what it holds, as the options of a ruled table do ("A can transfer
+/// energy: yes; can transfer air: no", Edexcel Physics Jun 2024 P1F Q5).
+fn rows_as_options(kept: &mut Vec<String>) {
+    let cells = |t: &str| -> Vec<String> { t.trim().trim_matches('|').split('|').map(|c| c.trim().to_string()).collect() };
+    let head = |t: &str| -> Option<Vec<String>> {
+        let rows: Vec<&str> = t.trim_start_matches(APART).trim().lines().collect();
+        let [names, rule] = rows[..] else { return None };
+        let names = cells(names);
+        (names.len() >= 3 && names[0].is_empty() && !names[1..].iter().any(String::is_empty) && rule.chars().all(|c| matches!(c, '|' | '-' | ' '))).then(|| names[1..].to_vec())
+    };
+    for i in 0..kept.len() {
+        let Some(names) = head(&kept[i]) else { continue };
+        let row = |k: usize| -> Option<Vec<String>> {
+            let line = kept.get(i + 1 + k)?.trim_start_matches(APART);
+            let values = line.strip_prefix((b'A' + k.min(25) as u8) as char)?.strip_prefix([' ', '\t'])?;
+            let values: Vec<String> = values.split('\t').map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).collect();
+            (values.len() == names.len()).then_some(values)
+        };
+        let rows: Vec<Vec<String>> = (0..26).map_while(row).collect();
+        if rows.len() < 3 {
+            continue;
+        }
+        let said = rows.iter().enumerate().map(|(k, values)| {
+            let pairs: Vec<String> = names.iter().zip(values).map(|(n, v)| format!("{n}: {v}")).collect();
+            format!("{} {}", (b'A' + k as u8) as char, pairs.join("; "))
+        });
+        let said: Vec<String> = said.collect();
+        kept.splice(i..=i + rows.len(), said);
+        return;
+    }
+}
+
+/// Puts the names printed under their pictures over them, where another picture
+/// comes next: "Figure 3a" between the two would read as the name of the
+/// second (Edexcel Geography Jun 2022 P1 Q3).
+fn captions_first(pages: &[LayoutPage], figures: &[(usize, [f32; 4])], placed_at: &std::collections::BTreeMap<usize, (usize, usize)>, kept: &mut [String]) {
+    static NAME_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^(?:figure|fig\.?|map|photograph|chart|graph)\s*\d{1,2}(?:\.\d{1,2})?\s*\(?[a-z]?\)?\s*(?:$|[:–-]|\S+(?:\s+\S+){0,14}[^.]$)").unwrap());
+    let line = |i: usize| placed_at.get(&i).map(|&(p, l)| (p, &pages[p].lines[l]));
+    // (Not the first line of a sentence: "Figure 5 shows how the …".)
+    static SPEAKS_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^\w+\.?\s*\d{1,2}(?:\.\d{1,2})?\s*\(?[a-z]?\)?\s+(?:shows?|is|are|was|gives?|has|represents?|illustrates?|compares?|and|or|to|below|above|on|in)\b").unwrap());
+    // (Nearer the picture over it than the one under it.)
+    let names_above = |i: usize| {
+        let Some((p, l)) = line(i).filter(|(_, l)| NAME_RE.is_match(&plain_line(&l.text)) && !SPEAKS_RE.is_match(&plain_line(&l.text))) else { return false };
+        let beside = |r: &[f32; 4]| r[0] < l.x1 && r[2] > l.x0;
+        let nearest = |gap: &dyn Fn(&[f32; 4]) -> f32| figures.iter().filter(|(fp, r)| *fp == p && beside(r)).map(|(_, r)| gap(r)).filter(|g| *g > -0.5 * l.size).fold(f32::MAX, f32::min);
+        let over = nearest(&|r| l.y0 - r[3]);
+        over <= 3.0 * l.size && over < nearest(&|r| r[1] - l.y1)
+    };
+    let mut moved = false;
+    for i in 1..kept.len() {
+        if kept[i - 1] != FIGURE_PLACEHOLDER || !names_above(i) {
+            continue;
+        }
+        // The name may take two lines more, one under another. (Not the text
+        // after it: CAIE Biology P5 Jun 2021 Q1.)
+        let under = |a: &LayoutLine, b: &LayoutLine| (a.x0 - b.x0).abs() <= 2.0 || ((a.x0 + a.x1) - (b.x0 + b.x1)).abs() <= 6.0;
+        let mut end = i + 1;
+        while end < kept.len().min(i + 3) && matches!((line(end - 1), line(end)), (Some((p, a)), Some((q, b))) if p == q && b.baseline > a.baseline && b.baseline - a.baseline <= if a.bold_lead && b.bold_lead { 2.4 } else { 1.6 } * b.size && under(a, b) && !plain_line(&b.text).trim_end().ends_with('.')) {
+            end += 1;
+        }
+        if moved || kept.get(end).is_some_and(|k| k == FIGURE_PLACEHOLDER) {
+            kept[i - 1..end].rotate_left(1);
+            moved = true;
+        }
+    }
 }
 
 /// The pieces of a line between its maths delimiters: every other one is
@@ -15570,7 +16395,7 @@ fn space_digits(line: &str) -> Option<String> {
 
 /// The numbers of a line with a minus sign between them, "4−9".
 fn printed_differences(pg: &PageGlyphs, l: &LayoutLine) -> Vec<String> {
-    static DIFFERENCE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\d+(?:\.\d+)?−\d+(?:\.\d+)?").unwrap());
+    static DIFFERENCE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\d+(?:\.\d+)?[A-Za-z%]{0,4}−\d+(?:\.\d+)?").unwrap());
     let ink: String = l.glyphs.iter().map(|&g| pg.glyphs[g].ch).filter(|c| !is_space_char(*c)).collect();
     if !ink.contains('−') {
         return Vec::new();
@@ -15583,6 +16408,8 @@ fn printed_differences(pg: &PageGlyphs, l: &LayoutLine) -> Vec<String> {
 /// to work out stands alone or after its instruction.)
 fn hyphens_as_text(line: &str, differences: &[&str]) -> Option<String> {
     static RANGE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(\d+(?:\.\d+)?)( ?)-( ?)(\d+(?:\.\d+)?)$").unwrap());
+    // ("a frequency range 10 Hz–20 kHz".)
+    static UNIT_RANGE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(\d+(?:\.\d+)?) ?\\(?:text|mathrm)\{([A-Za-z]{1,4})\}-(\d+(?:\.\d+)?)$").unwrap());
     static NAMED_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^([A-Za-z]) ?- ?\\(?:text|mathrm)\{([a-z]{2,})\}$").unwrap());
     static SPOKEN_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^-\\text\{(\p{Lu}?\p{Ll}{2,})\}$").unwrap());
     static TASK_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)(?:\b(?:out|calculate|find|evaluate|simplify|of|is|are|and|equals|sum|value|expression|product|difference|calculation)|[=:(+×÷])\s*$|^\W*(?:\([a-z]+\)\s*)*$").unwrap());
@@ -15605,6 +16432,8 @@ fn hyphens_as_text(line: &str, differences: &[&str]) -> Option<String> {
         if let Some(c) = range {
             // (With spaces it would read as a sum again.)
             out.push_str(&format!("{}–{}", &c[1], &c[4]));
+        } else if let Some(c) = UNIT_RANGE_RE.captures(p).filter(|c| words >= 4 && after.trim_start().starts_with(|c: char| c.is_alphabetic()) && !differences.contains(&format!("{}{}−{}", &c[1], &c[2], &c[3]).as_str())) {
+            out.push_str(&format!("{} {}–{}", &c[1], &c[2], &c[3]));
         } else if let Some(c) = NAMED_RE.captures(p) {
             out.push_str(&format!("${}$-{}", &c[1], &c[2]));
         } else if let Some(c) = SPOKEN_RE.captures(p).filter(|c| &c[1] != "ve") {
@@ -15800,6 +16629,22 @@ fn with_margin(lp: &LayoutPage, out: [f32; 4]) -> [f32; 4] {
             c[2] = c[2].min(b[0] - 0.4).max(out[2]);
         } else {
             cut.push(run);
+        }
+    }
+    // (Nor does it take in the border of a table beside it: "Scale" beside the
+    // table of Figure 9, AQA Geography Jun 2019 P2.)
+    for b in &lp.tables {
+        if clear(b, &c) {
+            continue;
+        }
+        if b[3] <= out[1] {
+            c[1] = c[1].max(b[3] + 0.8).min(out[1]);
+        } else if b[1] >= out[3] {
+            c[3] = c[3].min(b[1] - 0.8).max(out[3]);
+        } else if b[2] <= out[0] {
+            c[0] = c[0].max(b[2] + 0.8).min(out[0]);
+        } else if b[0] >= out[2] {
+            c[2] = c[2].min(b[0] - 0.8).max(out[2]);
         }
     }
     // Print the picture's edge would run through stands wholly in it: a
@@ -16422,7 +17267,7 @@ mod tests {
         // "−−→" typed over OA is the vector's arrow.
         let q8 = body(&pages, &map, 8);
         assert!(q8.contains(r"$\overrightarrow{OA} = ") && q8.contains(r"$\overrightarrow{BA}$"), "{q8}");
-        assert!(!q8.lines().any(|l| l.trim().chars().all(|c| matches!(c, '−' | '-' | '\t' | ' '))), "{q8}");
+        assert!(!q8.lines().any(|l| !l.trim().is_empty() && l.trim().chars().all(|c| matches!(c, '−' | '-' | '\t' | ' '))), "{q8}");
         // Navigation and the publisher's small print are page furniture.
         assert!(!body(&pages, &map, 9).contains("printed on the next page"));
         assert!(!body(&pages, &map, 12).contains("Permission to reproduce"));
@@ -16994,9 +17839,11 @@ mod tests {
             "© OCR 2018",
             "© WJEC CBAC Ltd. (2300U10-1)",
             "© WJEC CBAC Ltd. (B500U20-1) Turn over.",
-            "Source: News reports, 2019",
             "Your answer",
+            "your mind, put a line through the box ☒ and then indicate your new question with a cross ☒.",
             "Start your answer here",
+            "These notes will not be marked.",
+            "You may make notes on this page. These notes will not be marked.",
             "Save your work for Question 1 as a word processed document named Answers.",
             "Save your work for Question 2 in the word processed document named Answers.",
             "Extra space is available on the next page if needed",
@@ -17007,8 +17854,11 @@ mod tests {
         }
         for line in [
             "Your answer should refer to the data in Figure 2.",
+            "These notes will not be marked down for their spelling.",
             "The total for section A of the survey is 58.",
             "Source: Table 1 shows the results.",
+            // (Who a text is by is printed for its reader.)
+            "Source: News reports, 2019",
             "Turn over the card and record its colour.",
             "Question 20 is the hardest on the paper.",
             "your answer",
@@ -17063,15 +17913,15 @@ mod tests {
         if let Some(pages) = corpus_pages("papers/used/Chemistry_GCSE_Past-Papers_AQA__June_2022_QP.pdf") {
             let map = build_layout_map(&pages);
             let q3 = question(&pages, &map, 3);
-            assert!(q3.text.ends_with("Tick (✓) one box.\nBurette\nPipette\nSyringe\nTube") && q3.ends_on_tick_options, "{}", q3.text);
+            assert!(q3.text.ends_with("Tick (✓) one box.\n\n☐ Burette\n☐ Pipette\n☐ Syringe\n☐ Tube") && q3.ends_on_tick_options, "{}", q3.text);
         }
         // AQA Biology GCSE Jun 2022 Q1 ends on such a list; a row of choices
         // across the page ("25%  50%  75%  100%") is no column of options.
         if let Some(pages) = corpus_pages("papers/used/Biology_GCSE_Past-Papers_AQA__June_2022_QP.pdf") {
             let map = build_layout_map(&pages);
             let q1 = question(&pages, &map, 1);
-            assert!(q1.text.ends_with("Carbohydrates\nMinerals\nProteins") && q1.ends_on_tick_options, "{}", q1.text);
-            assert!(q1.text.contains("Tick (✓) one box.\n25%\t50%\t75%\t100%"), "{}", q1.text);
+            assert!(q1.text.ends_with("Tick (✓) one box.\n\n☐ Carbohydrates\n☐ Minerals\n☐ Proteins") && q1.ends_on_tick_options, "{}", q1.text);
+            assert!(q1.text.contains("Tick (✓) one box.\n25% ☐\t50% ☐\t75% ☐\t100% ☐"), "{}", q1.text);
             assert!(!q1.text.contains("[MCQ:"), "{}", q1.text);
         }
     }
@@ -17244,7 +18094,7 @@ mod tests {
         let ln = |y0: f32, text: &str| LayoutLine { x0: 72.0, x1: 400.0, y0, y1: y0 + 8.0, baseline: y0 + 8.0, size: 11.0, text: text.to_string(), glyphs: Vec::new(), furniture: None, bold_lead: false, unplaced: 0, code: false, char_width: 0.0 };
         let body_of = |texts: &[&str]| {
             let lines: Vec<LayoutLine> = texts.iter().enumerate().map(|(i, t)| ln(100.0 + 30.0 * i as f32, t)).collect();
-            let q = LayoutQuestion { number: 6, lines: (0..lines.len()).map(|l| (0, l)).collect(), start_page: 0, end_page: 0, start_y: 100.0, end_y: None, reference_from: None, ahead: None, attached: Vec::new(), opening: 0, worth: None, holds_missed: false };
+            let q = LayoutQuestion { number: 6, lines: (0..lines.len()).map(|l| (0, l)).collect(), start_page: 0, end_page: 0, start_y: 100.0, end_y: None, reference_from: None, ahead: None, attached: Vec::new(), opening: 0, worth: None, holds_missed: false, inset: None };
             let pages = vec![LayoutPage { width: 595.0, height: 842.0, lines, ..Default::default() }];
             question_body(&pages, &q).text
         };
@@ -17504,7 +18354,7 @@ mod tests {
         let ln = |y0: f32, text: &str| LayoutLine { x0: 72.0, x1: 400.0, y0, y1: y0 + 8.0, baseline: y0 + 8.0, size: 11.0, text: text.to_string(), glyphs: Vec::new(), furniture: None, bold_lead: false, unplaced: 0, code: false, char_width: 0.0 };
         let body_of = |texts: &[&str]| {
             let lines: Vec<LayoutLine> = texts.iter().enumerate().map(|(i, t)| ln(100.0 + 30.0 * i as f32, t)).collect();
-            let q = LayoutQuestion { number: 13, lines: (0..lines.len()).map(|l| (0, l)).collect(), start_page: 0, end_page: 0, start_y: 100.0, end_y: None, reference_from: None, ahead: None, attached: Vec::new(), opening: 0, worth: None, holds_missed: false };
+            let q = LayoutQuestion { number: 13, lines: (0..lines.len()).map(|l| (0, l)).collect(), start_page: 0, end_page: 0, start_y: 100.0, end_y: None, reference_from: None, ahead: None, attached: Vec::new(), opening: 0, worth: None, holds_missed: false, inset: None };
             let pages = vec![LayoutPage { width: 595.0, height: 842.0, lines, ..Default::default() }];
             question_body(&pages, &q)
         };
@@ -17680,7 +18530,7 @@ mod tests {
         let b = question_body_with_figures(&pages, q(2), &[(0, figure), (1, own_figure)]);
         assert_eq!(
             b.text,
-            format!("2 Use Figure 1 to find the height.\n(a) Show the forces. [1]\n{FIGURE_PLACEHOLDER}\n(b) Find the height. [1]\nThis figure is included so that you can answer question 2.\n{FIGURE_PLACEHOLDER}\nFigure 1")
+            format!("2 Use Figure 1 to find the height.\n(a) Show the forces. [1]\n{FIGURE_PLACEHOLDER}\n(b) Find the height. [1]\n\nThis figure is included so that you can answer question 2.\n{FIGURE_PLACEHOLDER}\nFigure 1")
         );
         assert_eq!(b.pages, (0, 1), "Q2 is read from the figure's page too");
     }
@@ -17797,9 +18647,7 @@ mod tests {
         let Some(pages) = corpus_pages("papers/used/Maths_GCSE_Past-Papers_Edexcel__June_2018_QP.pdf") else { return };
         let map = build_layout_map(&pages);
         let q8 = body(&pages, &map, 8);
-        assert!(q8.starts_with("8 3 kg ") && q8.contains("meat costs £54
-Nina buys 2 kg of the meat.
-Work out how much Nina pays."), "{q8}");
+        assert!(q8.starts_with("8 3 kg ") && q8.contains("meat costs £54\nNina buys 2 kg of the meat.\n\nWork out how much Nina pays."), "{q8}");
         assert!(!body(&pages, &map, 7).contains("meat costs"), "{}", body(&pages, &map, 7));
     }
 

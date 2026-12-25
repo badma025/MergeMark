@@ -73,8 +73,29 @@ pub fn sum_inline_marks(content: &str) -> u32 {
     let largest = |c: Choice| c.answered.into_iter().chain([c.current]).max().unwrap_or(0);
     let mut total = 0;
     let mut choice: Option<Choice> = None;
+    let mut chosen = Vec::new();
     for line in content.lines() {
         let t = line.trim();
+        // Parts a sentence before them names as alternatives: "Select the
+        // language of your choice from section (a), (b) or (c)" (Eduqas
+        // Computer Science), "Elige uno de estos temas 3(a) o 3(b)" (CIE).
+        if chosen.is_empty() && choice.is_none() && total == 0 {
+            chosen = alternatives_named(t);
+        }
+        let part = re(r"^\**\(([a-h])\)").captures(t).map(|c| c[1].to_string());
+        if let Some(at) = part.and_then(|p| chosen.iter().position(|c| *c == p)) {
+            match choice.as_mut() {
+                Some(c) if at > 0 => {
+                    c.answered.push(c.current);
+                    c.current = line_marks(t);
+                }
+                _ => {
+                    total += choice.take().map_or(0, largest);
+                    choice = Some(Choice { answered: Vec::new(), current: line_marks(t), kind: Some(Label::Letter), opening: false });
+                }
+            }
+            continue;
+        }
         let word = t.trim_matches(|c: char| c == '*' || c == '_' || c == ',' || c == ':').trim();
         if word.eq_ignore_ascii_case("either") {
             total += choice.take().map_or(0, largest);
@@ -100,6 +121,20 @@ pub fn sum_inline_marks(content: &str) -> u32 {
         }
     }
     total + choice.map_or(0, largest)
+}
+
+/// The letters of the parts a sentence offers to choose from: one of a list
+/// of them that starts at "(a)", as the sentence says ("either", "one of",
+/// "of your choice").
+fn alternatives_named(line: &str) -> Vec<String> {
+    let t = line.replace('*', "");
+    let list = re(r"(?i)\(a\)(?:,?\s*(?:(?:or|and|o|ou|oder)\s+)?(?:(?:question|section|part)\s+)?\d{0,2}\([b-h]\))+");
+    let picks = re(r"(?i)\b(?:either|one\s+of|one\s+(?:section|part|question)|only\s+one|your\s+choice|uno|una|eine[nrs]?)\b");
+    let joined = re(r"(?i)\b(?:or|o|ou|oder)\b");
+    match list.find(&t) {
+        Some(m) if picks.is_match(&t) && joined.is_match(m.as_str()) => re(r"\(([a-h])\)").captures_iter(m.as_str()).map(|c| c[1].to_string()).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// Style-and-clarity allocations printed as "(+S1)" / "(+S2)" (AEA papers):
@@ -1949,6 +1984,34 @@ fn space_units(math: &str) -> String {
     GAP.replace_all(&once, "${1}\\,${2}").into_owned()
 }
 
+/// The wide spaces of a card, which text fonts have no glyph for: between
+/// columns, and those a line of verse is set in by. (LaTeX drops a space at the
+/// start of a line, unless something stands before it: `\\null`, an empty box.)
+/// A stanza or a speech with lines set in or counted keeps its lines, which
+/// LaTeX would run on.
+fn set_wide_spaces(content: &str) -> String {
+    const EM: char = '\u{2003}';
+    static COUNTED_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\d{1,3} │ ").unwrap());
+    static OTHER_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^(?:\||!\[|- |```|\$\$|\\(?:begin|end|item|hline|par)|\**\[\d)").unwrap());
+    let printed: Vec<&str> = content.split('\n').collect();
+    let verse = |line: &str| line.starts_with(EM) || COUNTED_RE.is_match(line);
+    let plain = |line: &str| !line.trim().is_empty() && !OTHER_RE.is_match(line.trim());
+    // (Whether the lines that stand together with this one are verse.)
+    let kept = |i: usize| {
+        let from = (0..=i).rev().take_while(|&k| plain(printed[k])).last();
+        from.is_some_and(|from| printed[from..].iter().take_while(|l| plain(l)).any(|l| verse(l)))
+    };
+    let lines = printed.iter().enumerate().map(|(i, line)| {
+        let goes_on = printed.get(i + 1).is_some_and(|next| plain(next)) && kept(i);
+        let end = if goes_on { "\\newline" } else { "" };
+        let text = line.trim_start_matches(EM);
+        let set_in = line[..line.len() - text.len()].chars().count();
+        let text = text.replace(crate::deterministic::COLUMN_SPACE, "\\qquad ").replace(EM, "\\quad ") + end;
+        if set_in > 0 && !text.trim().is_empty() { format!("\\null{} {text}", "\\quad".repeat(set_in)) } else { text }
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// Robust full pipeline to convert exam question Markdown into valid, beautifully formatted LaTeX.
 pub fn format_markdown_for_latex(raw_content: &str) -> String {
     let relocated = relocate_misplaced_marks(raw_content);
@@ -1964,8 +2027,7 @@ pub fn format_markdown_for_latex(raw_content: &str) -> String {
     for (i, figure) in figures.iter().enumerate() {
         sanitized = sanitized.replace(&format!("\u{FDD3}{i}\u{FDD3}"), figure);
     }
-    // (The wide space between columns, which text fonts have no glyph for.)
-    let sanitized = sanitized.replace(crate::deterministic::COLUMN_SPACE, "\\qquad ");
+    let sanitized = set_wide_spaces(&sanitized);
     let (mut text, tables) = take_markdown_tables(&mark_answer_blanks(&escape_percent(&sanitized.replace("\r\n", "\n"))));
 
     // A part's marks become \partmark{N}: the paper (worksheet.rs) prints
@@ -2980,6 +3042,12 @@ mod tests {
         // sub-part inside an alternative stays in it.
         let after = "EITHER\n(f) Evaluate.\n**[25 marks]**\nOR\n(g) Evaluate.\n**[20 marks]**\n(h) Explain.\n**[5 marks]**";
         assert_eq!(sum_inline_marks(after), 30);
+        // Or a sentence names them.
+        let named = "Select the programming language of your choice from section *(a), (b) or (c)* and answer **all** questions in your chosen section.\n(a) **Visual Basic**\n(i) Open the file.\n**[4 marks]**\n(ii) Create a program.\n**[12 marks]**\n(b) **Java**\n(i) Open the file.\n**[4 marks]**\n(ii) Create a program.\n**[12 marks]**\n(c) **Python**\n(i) Open the file.\n**[4 marks]**\n(ii) Create a program.\n**[12 marks]**";
+        assert_eq!(sum_inline_marks(named), 16);
+        assert_eq!(sum_inline_marks("Elige **uno** de estos temas 3(a) **o** 3(b).\n(a) **Un año**\n**[28 marks]**\nO\n(b) **La salud**\n**[28 marks]**"), 28);
+        assert_eq!(sum_inline_marks("Answer **either** Question 1(a) **or** Question 1(b).\nEITHER\n(a) One.\n**[16 marks]**\nOR\n(b) Two.\n**[16 marks]**"), 16);
+        assert_eq!(sum_inline_marks("Use one of your answers to (a) and (b).\n(a) One.\n**[2 marks]**\n(b) Two.\n**[3 marks]**"), 5);
         let inside = "EITHER\n(f) (i) Explain.\n**[10 marks]**\n(ii) Evaluate.\n**[10 marks]**\nOR\n(g) Evaluate.\n**[20 marks]**";
         assert_eq!(sum_inline_marks(inside), 20);
     }
@@ -3600,6 +3668,13 @@ mod tests {
     /// Economics' "R&D") and `~` (a URL). Maths and a matrix's columns keep theirs.
     #[test]
     fn reserved_characters_in_text_print_as_themselves() {
+        // Lines of verse set in, by an odd number of ems too (OCR English
+        // Literature Nov 2021 P1 Q1).
+        let verse = format_markdown_for_latex("BRUTUS\u{2003}\u{2003}\u{2003}Well,\n\u{2003}\u{2003}\u{2003}to our work alive.\n5 │ \u{2003}What do you think?");
+        assert_eq!(verse.matches("\\newline\n").count(), 2, "{verse}");
+        let columns = format_markdown_for_latex("Name them.\nCopper\u{2003}\u{2003}Zinc\nThen explain.");
+        assert!(columns.contains("Copper\\qquad Zinc") && !columns.contains("newline"), "{columns}");
+        assert!(!verse.contains('\u{2003}') && verse.contains("BRUTUS\\qquad \\quad Well,") && verse.contains("\\null\\quad\\quad\\quad to our work alive."), "{verse}");
         let print = format_markdown_for_latex("MOV R3, #0\nInvestment in R&D grew.\nSee pr200318_1~3949d6f266.en.html\n\n$\\begin{pmatrix} 1 & 2 \\end{pmatrix}$ and \\begin{pmatrix} 3 & 4 \\end{pmatrix}");
         assert!(print.contains("MOV R3, \\#0") && print.contains("R\\&D") && print.contains("pr200318\\_1\\textasciitilde{}3949d6f266"), "{print}");
         assert!(print.contains("1 & 2") && print.contains("3 & 4"), "a matrix keeps its columns: {print}");

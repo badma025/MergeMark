@@ -238,6 +238,17 @@ article,
   max-width: 100%;
 }
 
+/* A unit, a chemical formula or a value, in the type of the words around it
+   (src/lib/rehype-plain-math.ts). */
+.katex.katex-plain,
+.katex.katex-plain :is(.mathrm, .textrm, .mainrm) {
+  font-family: inherit;
+}
+.katex.katex-plain {
+  font-size: 1em;
+  font-weight: inherit;
+}
+
 /* ─── Image-based MCQ options ─────────────────────────────────────────────── */
 /* Diagrams bound to MCQ options (`- [MCQ:A] ![Option A](...)`) must scale
    proportionally and stay inside their interactive card, never overflowing

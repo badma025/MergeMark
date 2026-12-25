@@ -48,9 +48,14 @@ export function spaceUnits(text: string): string {
 export function keepColumnTermsWhole(text: string): string {
   return text
     .split('\n')
-    .map((line) => {
-      if (!line.includes(COLUMN_SPACE) || line.trimStart().startsWith('|')) return line;
-      return line
+    .map((line, i, lines) => {
+      // (A speaker's name has room after it too, over a line of verse.)
+      if ([lines[i - 1], lines[i + 1]].some((beside) => beside?.startsWith('\u2003'))) return line;
+      // (What a line of verse is set in by is no column, nor is its number.)
+      const lead = /^(?:\d{1,3} │ )?\u2003*/.exec(line)?.[0] ?? '';
+      const rest = line.slice(lead.length);
+      if (!rest.includes(COLUMN_SPACE) || line.trimStart().startsWith('|')) return line;
+      return lead + rest
         .split(COLUMN_SPACE)
         .map((cell) => (cell.length <= 32 && !/[$`[\]]/.test(cell) ? cell.replace(/ /g, '\u00a0') : cell))
         .join(COLUMN_SPACE);

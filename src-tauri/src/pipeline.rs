@@ -427,6 +427,9 @@ pub async fn run_question_pipeline<P: Progress>(
     // exact line boundaries.
     let mut layout_spans: Option<Vec<QuestionSpan>> = None;
     let mut layout_letters: std::collections::HashMap<u32, Vec<crate::emphasis::Letter>> = std::collections::HashMap::new();
+    let mut layout_indents: std::collections::HashMap<u32, Vec<crate::verse::Place>> = std::collections::HashMap::new();
+    let mut layout_stars: std::collections::HashMap<u32, Vec<crate::finish::StarredMarks>> = std::collections::HashMap::new();
+    let mut layout_labels: std::collections::HashMap<u32, Vec<(char, String)>> = std::collections::HashMap::new();
     let layout_pages_input: Option<Vec<PageInput>> = match config.layout_evidence.as_ref() {
         Some(ev) if !ev.layout.is_empty() && ev.layout.len() == pages.len() => {
             let mut lmap = crate::layout::build_layout_map(&ev.layout);
@@ -474,6 +477,9 @@ pub async fn run_question_pipeline<P: Progress>(
                     let mut body = crate::layout::question_body_with_figures(&ev.layout, q, &rects);
                     body.undetected_figures += unshown_labels(&ev.layout, q, &shown);
                     typed.insert(q.number, crate::emphasis::question_letters(&ev.layout, q));
+                    layout_indents.insert(q.number, crate::verse::indents(&ev.layout, q));
+                    layout_stars.insert(q.number, crate::finish::starred_marks(&ev.layout, q));
+                    layout_labels.insert(q.number, crate::finish::printed_labels(&ev.layout, q));
                     let mut placed: Vec<Option<LayoutFigure>> = figures.into_iter().map(|(f, _)| Some(f)).collect();
                     question_figures.insert(q.number, body.figure_order.iter().filter_map(|&i| placed.get_mut(i)?.take()).collect::<Vec<_>>());
                     let h0 = ev.layout[q.start_page].height.max(1.0);
@@ -887,11 +893,18 @@ pub async fn run_question_pipeline<P: Progress>(
     );
 
     // Every check is done: the words the paper sets in bold or italics
-    // within a sentence are marked, and nothing else changes.
+    // within a sentence are marked, verse is set in as printed, and the last
+    // touches are made (see `finish`).
     for q in &mut built {
         if let Some(letters) = layout_letters.get(&(q.question_number as u32)) {
             q.content = crate::emphasis::apply(&q.content, letters);
         }
+        if let Some(indents) = layout_indents.get(&q.question_number) {
+            q.content = crate::verse::set_in(&q.content, indents);
+        }
+        let stars = layout_stars.get(&q.question_number).map(Vec::as_slice).unwrap_or_default();
+        let labels = layout_labels.get(&q.question_number).map(Vec::as_slice).unwrap_or_default();
+        q.content = crate::finish::finish(&q.content, q.question_number, stars, labels);
     }
 
     Ok((built, report))
@@ -1351,9 +1364,11 @@ async fn attach_detected_figure_content(
         return Vec::new();
     }
     let mut requests = Vec::with_capacity(eligible.len());
+    // The card sets an option's letter itself.
+    let letters_out = if are_options(content, &option_letters(eligible.iter().map(|e| e.1))) { letters_beside(config, &eligible) } else { Vec::new() };
     let mut page_b64 = std::collections::HashMap::new();
     let mut figs: Vec<&crate::pdf_render::DetectedFigure> = Vec::with_capacity(eligible.len());
-    for (global_pi, fig, exact) in eligible {
+    for (at, (global_pi, fig, exact)) in eligible.into_iter().enumerate() {
         let graph_like = fig
             .kind
             .as_deref()
@@ -1376,7 +1391,7 @@ async fn attach_detected_figure_content(
             let [x, y, w, h] = [fig.bbox[0] * lp.width, fig.bbox[1] * lp.height, fig.bbox[2] * lp.width, fig.bbox[3] * lp.height];
             crate::layout::turned_print(lp, &[x, y, x + w, y + h])
         });
-        let mask = page
+        let mut mask: Vec<[f32; 4]> = page
             .map(|lp| {
                 let (w, h) = (lp.width.max(1.0), lp.height.max(1.0));
                 // Only a small picture (a code, a logo) is painted out: a
@@ -1388,6 +1403,7 @@ async fn attach_detected_figure_content(
                     .collect()
             })
             .unwrap_or_default();
+        mask.extend(letters_out.iter().filter(|l| l.0 == at).map(|l| l.1));
         requests.push(DiagramSaveRequest {
             global_page_idx: global_pi,
             bbox: fig.bbox.to_vec(),
@@ -1431,15 +1447,7 @@ async fn attach_detected_figure_content(
     let option_pairs: Option<Vec<(char, String)>> = if !content.contains("[DIAGRAM_PLACEHOLDER]")
         && stem_supports_mcq_options(content)
     {
-        let labels: Vec<Option<char>> = figs
-            .iter()
-            .map(|fig| {
-                fig.option_label
-                    .as_deref()
-                    .and_then(|l| l.trim().chars().next())
-                    .filter(|c| matches!(c, 'A'..='H'))
-            })
-            .collect();
+        let labels = option_letters(figs.iter().copied());
         bind_detached_option_pairs(&links, &labels)
     } else {
         None
@@ -1499,6 +1507,71 @@ async fn attach_detected_figure_content(
     attached
 }
 
+/// The option a picture is, by its printed letter.
+fn option_letter(fig: &crate::pdf_render::DetectedFigure) -> Option<char> {
+    fig.option_label.as_deref().and_then(|l| l.trim().chars().next()).filter(|c| matches!(c, 'A'..='H'))
+}
+
+fn option_letters<'a>(figs: impl Iterator<Item = &'a crate::pdf_render::DetectedFigure>) -> Vec<Option<char>> {
+    figs.map(option_letter).collect()
+}
+
+/// Whether a question's lettered pictures are its options: A, B, C… in full,
+/// in a question of one part that asks for a choice ("Which pair of graphs
+/// …?"), wherever its question sentence falls among its figures.
+fn are_options(content: &str, labels: &[Option<char>]) -> bool {
+    let mut letters: Vec<char> = labels.iter().flatten().copied().collect();
+    letters.sort_unstable();
+    static PART_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?m)^\s*\([a-h]\)").unwrap());
+    static CHOICE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:which|choose|select|identify)\b[^?]*\?").unwrap());
+    let stem = strip_placeholder_tokens(content);
+    letters.len() >= 3 && letters.iter().enumerate().all(|(i, &c)| c == (b'A' + i as u8) as char) && !PART_RE.is_match(&stem) && CHOICE_RE.is_match(&stem)
+}
+
+/// Where the letter of each option stands in its picture, by the picture's
+/// place among `figs`: on the same side of every one, or none is given.
+fn letters_beside(config: &PipelineConfig, figs: &[(usize, &crate::pdf_render::DetectedFigure, bool)]) -> Vec<(usize, [f32; 4])> {
+    let page = |p: usize| config.layout_evidence.as_ref().and_then(|ev| ev.layout.get(p));
+    let options = figs.iter().enumerate().filter_map(|(i, f)| Some((i, f, option_letter(f.1)?)));
+    let found: Option<Vec<_>> = options.map(|(i, &(p, fig, exact), letter)| page(p).filter(|_| exact).and_then(|lp| letter_beside(lp, &fig.bbox, letter)).map(|(side, b)| (side, i, b))).collect();
+    let found = found.unwrap_or_default();
+    if found.windows(2).any(|w| w[0].0 != w[1].0) {
+        return Vec::new();
+    }
+    found.into_iter().map(|(_, i, b)| (i, b)).collect()
+}
+
+/// The side of its drawing an option's letter stands on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum LetterSide {
+    Left,
+    Over,
+    Under,
+}
+
+/// Where the letter of an option stands in its picture's box (`[x, y, w, h]`
+/// page fractions, as the answer): once, clear of every stroke on one side.
+fn letter_beside(lp: &crate::layout::LayoutPage, bbox: &[f32], letter: char) -> Option<(LetterSide, [f32; 4])> {
+    let &[x, y, w, h] = bbox else { return None };
+    let (pw, ph) = (lp.width.max(1.0), lp.height.max(1.0));
+    let r = [x * pw, y * ph, (x + w) * pw, (y + h) * ph];
+    let within = |b: &[f32; 4]| b[0] >= r[0] - 1.0 && b[1] >= r[1] - 1.0 && b[2] <= r[2] + 1.0 && b[3] <= r[3] + 1.0;
+    let parts: Vec<[f32; 4]> = lp.parts.iter().map(|p| p.rect).filter(within).collect();
+    let side = |b: &[f32; 4]| {
+        [
+            (LetterSide::Left, parts.iter().all(|p| p[0] > b[2])),
+            (LetterSide::Over, parts.iter().all(|p| p[1] > b[3])),
+            (LetterSide::Under, parts.iter().all(|p| p[3] < b[1])),
+        ]
+        .into_iter()
+        .find(|s| s.1 && !parts.is_empty())
+        .map(|s| s.0)
+    };
+    let mut held = lp.runs.iter().filter(|t| t.letter == Some(letter) && within(&t.rect)).filter_map(|t| Some((side(&t.rect)?, t.rect)));
+    let ((side, b), others) = (held.next()?, held.next());
+    others.is_none().then(|| (side, [b[0] / pw, b[1] / ph, (b[2] - b[0]) / pw, (b[3] - b[1]) / ph]))
+}
+
 /// Splice a layout question's crops into its body: crop `i` replaces the
 /// `i`-th placeholder (a rejected crop removes its placeholder). When the
 /// question asks for a choice and its labelled crops are the options A, B,
@@ -1510,21 +1583,9 @@ fn splice_layout_figures(
     links: &[Option<String>],
     figs: &[&crate::pdf_render::DetectedFigure],
 ) -> Vec<Option<u32>> {
-    let labels: Vec<Option<char>> = figs
-        .iter()
-        .map(|f| f.option_label.as_deref().and_then(|l| l.trim().chars().next()).filter(|c| matches!(c, 'A'..='H')))
-        .collect();
-    let mut letters: Vec<char> = labels.iter().flatten().copied().collect();
-    letters.sort_unstable();
-    let options_complete = letters.len() >= 3
-        && letters.iter().enumerate().all(|(i, &c)| c == (b'A' + i as u8) as char)
-        && labels.iter().zip(links).all(|(l, k)| l.is_none() || k.is_some());
-    // A single-part question that asks for a choice ("Which pair of graphs
-    // …?"), wherever its question sentence falls among its figures.
-    let stem = strip_placeholder_tokens(content);
-    static PART_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?m)^\s*\([a-h]\)").unwrap());
-    static CHOICE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:which|choose|select|identify)\b[^?]*\?").unwrap());
-    let as_options = options_complete && !PART_RE.is_match(&stem) && CHOICE_RE.is_match(&stem);
+    let labels = option_letters(figs.iter().copied());
+    let letters: Vec<char> = labels.iter().flatten().copied().collect();
+    let as_options = are_options(content, &labels) && labels.iter().zip(links).all(|(l, k)| l.is_none() || k.is_some());
     let mut attached = Vec::new();
     let mut cursor = 0usize;
     for (i, fig) in figs.iter().enumerate() {
@@ -2890,6 +2951,26 @@ pub async fn run_markscheme_pipeline<P: Progress>(
 mod tests {
     use super::*;
 
+    /// AQA Physics Jun 2023 P2 Q22: the letter beside a graph to choose is on
+    /// the card as its option's, not in the picture as well; so is one under
+    /// it (Edexcel Physics Jun 2022 P1 Q1). One among the drawing's strokes, an
+    /// ammeter's, is the drawing's.
+    #[test]
+    fn the_letter_of_an_option_is_found_beside_its_drawing() {
+        use crate::layout::{DrawnPart, LayoutPage, PartKind, TextRun};
+        let at = |x: f32, y: f32| TextRun { rect: [x, y, x + 8.0, y + 10.0], chars: 1, furniture: None, line: Some(0), prose: false, letter: Some('A') };
+        let letter = |x: f32| at(x, 130.0);
+        let page = |runs| LayoutPage { width: 100.0, height: 200.0, runs, parts: vec![DrawnPart { rect: [30.0, 100.0, 90.0, 180.0], kind: PartKind::Drawing }], ..Default::default() };
+        let bbox = [0.05, 0.5, 0.9, 0.45];
+        let (side, found) = letter_beside(&page(vec![letter(10.0), letter(50.0)]), &bbox, 'A').unwrap();
+        assert_eq!(side, LetterSide::Left);
+        assert!((found[0] - 0.1).abs() < 1e-4 && (found[1] - 0.65).abs() < 1e-4 && (found[2] - 0.08).abs() < 1e-4, "{found:?}");
+        assert_eq!(letter_beside(&page(vec![letter(10.0)]), &bbox, 'B'), None);
+        assert_eq!(letter_beside(&page(vec![letter(50.0)]), &bbox, 'A'), None);
+        assert_eq!(letter_beside(&page(vec![letter(10.0), letter(20.0)]), &bbox, 'A'), None);
+        assert_eq!(letter_beside(&page(vec![at(50.0, 181.0)]), &bbox, 'A').map(|l| l.0), Some(LetterSide::Under));
+    }
+
     /// A label taken out of the text for a drawing that no picture shows is on
     /// no card: the question is one to check.
     #[test]
@@ -2897,7 +2978,7 @@ mod tests {
         use crate::layout::{FurnitureKind, LayoutPage, LayoutQuestion, TextRun};
         let run = |x: f32, furniture| TextRun { rect: [x, 100.0, x + 20.0, 110.0], chars: 4, furniture, line: None, prose: false, letter: None };
         let page = LayoutPage { width: 595.0, height: 842.0, runs: vec![run(100.0, Some(FurnitureKind::Figure)), run(300.0, Some(FurnitureKind::Figure)), run(400.0, None)], ..Default::default() };
-        let q = LayoutQuestion { number: 1, lines: Vec::new(), start_page: 0, end_page: 0, start_y: 50.0, end_y: None, reference_from: None, ahead: None, attached: Vec::new(), opening: 0, worth: None, holds_missed: false };
+        let q = LayoutQuestion { number: 1, lines: Vec::new(), start_page: 0, end_page: 0, start_y: 50.0, end_y: None, reference_from: None, ahead: None, attached: Vec::new(), opening: 0, worth: None, holds_missed: false, inset: None };
         let pages = [page];
         assert_eq!(unshown_labels(&pages, &q, &[(0, [90.0, 90.0, 340.0, 200.0])]), 0);
         assert_eq!(unshown_labels(&pages, &q, &[(0, [90.0, 90.0, 200.0, 200.0])]), 1);
@@ -2944,8 +3025,8 @@ mod tests {
     fn a_question_takes_the_figure_of_its_stem_on_an_earlier_page() {
         let page = |figures: Vec<[f32; 4]>| crate::layout::LayoutPage { width: 595.0, height: 842.0, figures, ..Default::default() };
         let layout = vec![page(vec![[100.0, 440.0, 300.0, 480.0]]), page(vec![])];
-        let stem = crate::layout::AheadWindow { start_page: 0, start_y: 400.0, end_page: 0, end_y: 500.0, appended: false, whole: None };
-        let q = crate::layout::LayoutQuestion { number: 3, lines: vec![], start_page: 1, end_page: 1, start_y: 100.0, end_y: None, reference_from: None, ahead: Some(stem), attached: Vec::new(), opening: 0, worth: None, holds_missed: false };
+        let stem = crate::layout::AheadWindow { start_page: 0, start_y: 400.0, end_page: 0, end_y: 500.0, appended: false, whole: None, asked: None };
+        let q = crate::layout::LayoutQuestion { number: 3, lines: vec![], start_page: 1, end_page: 1, start_y: 100.0, end_y: None, reference_from: None, ahead: Some(stem), attached: Vec::new(), opening: 0, worth: None, holds_missed: false, inset: None };
         let figures = layout_question_figures(&layout, &q, &[vec![], vec![]]);
         assert_eq!(figures.iter().map(|(f, _)| f.page).collect::<Vec<_>>(), vec![0]);
     }

@@ -170,7 +170,7 @@ fn economics_gcse_edexceligcse_p1_jan2023() {
 fn economics_al_eduqas_c2_2022() {
     check("papers/used/Economics_AL_Eduqas_C2_2022.pdf", &[
         // (The forecasters of Figure 2 stand at the ends of its arrows.)
-        Card { number: 1, marks: 40, pictures: Some(6), has: &["\n5 │ "], lacks: &["S&P"] },
+        Card { number: 1, marks: 40, pictures: Some(6), has: &[" 5 │ "], lacks: &["S&P"] },
         Card { number: 2, marks: 40, pictures: None, has: &[], lacks: &[] },
     ]);
 }
@@ -227,7 +227,7 @@ fn physics_gcse_cie_p3_jun2023() {
 #[test]
 fn economics_al_edexcelb_p2_2023() {
     check("papers/used/Economics_AL_EdexcelB_P2_2023.pdf", &[
-        Card { number: 1, marks: 60, pictures: Some(2), has: &["\n5 │ ", "March 2022 (2015 = 100)"], lacks: &["Extract E"] },
+        Card { number: 1, marks: 60, pictures: Some(2), has: &[" 5 │ ", "March 2022 (2015 = 100)"], lacks: &["Extract E"] },
         Card { number: 2, marks: 20, pictures: Some(0), has: &["Extract E"], lacks: &["Extract A", "Extract H"] },
         Card { number: 3, marks: 20, pictures: Some(0), has: &["Extract H"], lacks: &["Extract E"] },
     ]);
@@ -247,7 +247,7 @@ fn french_al_edexcel_p1_2024() {
 fn politics_al_edexcel_p2_2024() {
     check("papers/used/Politics_AL_Edexcel_P2_2024.pdf", &[
         Card { number: 1, marks: 30, pictures: Some(0), has: &["*Source 1 (a) explores the role of the unelected House of Lords in UK democracy*"], lacks: &[] },
-        Card { number: 2, marks: 30, pictures: Some(0), has: &["AND EITHER\n"], lacks: &[] },
+        Card { number: 2, marks: 30, pictures: Some(0), has: &["EITHER\n"], lacks: &["AND EITHER"] },
     ]);
 }
 
@@ -255,7 +255,7 @@ fn politics_al_edexcel_p2_2024() {
 #[test]
 fn business_gcse_aqa_81322_qp_jun23() {
     check("papers/used/Business_GCSE__AQA-81322-QP-JUN23.pdf", &[
-        Card { number: 1, marks: 20, pictures: Some(0), has: &["\n(j) ", "\n(k) ", "\n(l) "], lacks: &["0 1 . 1"] },
+        Card { number: 1, marks: 20, pictures: Some(0), has: &["\n**01.10** ", "\n**01.11** ", "\n**01.12** "], lacks: &["0 1 . 1"] },
     ]);
 }
 
@@ -513,7 +513,7 @@ fn physics_a_level_past_papers_ocr_b_june_2018_qp_paper_1_ocr_b_physics_as_level
 #[test]
 fn edexcel_17_edexcel() {
     check("papers/used/edexcel '17 edexcel.pdf", &[
-        Card { number: 15, marks: 6, pictures: Some(2), has: &[r"\* The diagram shows apparatus"], lacks: &["*15", "light detector\n"] },
+        Card { number: 15, marks: 6, pictures: Some(2), has: &["The diagram shows apparatus"], lacks: &["*15", "* The diagram", "light detector\n"] },
     ]);
 }
 
@@ -563,7 +563,7 @@ fn englishlang_al_eduqas_as_component_1_oct2020() {
 fn economics_al_edexcel_a_paper_2_jun2023() {
     check("papers/used/Economics_AL_Edexcel-A_Paper-2_Jun2023.pdf", &[
         Card { number: 2, marks: 5, pictures: Some(1), has: &["UK unemployment rate (%)"], lacks: &["4.6 4.4", "Dec 20"] },
-        Card { number: 6, marks: 50, pictures: Some(1), has: &["\n5 │ the going rate."], lacks: &["Intra: within a region"] },
+        Card { number: 6, marks: 50, pictures: Some(1), has: &[" 5 │ the going rate."], lacks: &["Intra: within a region"] },
     ]);
 }
 
@@ -583,6 +583,7 @@ fn physics_gcse_edexcel_igcse_new_spec_paper_2_jun2020() {
 fn spanish_al_cie_june_2024_31_jun2024() {
     check("papers/used/Spanish_AL_CIE_june-2024-31_jun2024.pdf", &[
         Card { number: 1, marks: 16, pictures: Some(0), has: &["Escribe **en español** entre 100 y 150 palabras"], lacks: &["Escribe el número de la tarea"] },
+        Card { number: 2, marks: 24, pictures: Some(0), has: &["una redacción de 200 a 250 palabras"], lacks: &["\nO"] },
         Card { number: 3, marks: 24, pictures: Some(0), has: &["una redacción de 200 a 250 palabras"], lacks: &["Escribe el número de la tarea"] },
     ]);
 }
@@ -591,7 +592,7 @@ fn spanish_al_cie_june_2024_31_jun2024() {
 #[test]
 fn biology_al_wjec_england_as_component_1_oct2020() {
     check("papers/used/Biology_AL_WJEC-England_AS-Component-1_Oct2020.pdf", &[
-        Card { number: 5, marks: 13, pictures: Some(2), has: &["shown by:\n\n**[1 mark]**\nP\nQ\nR\n"], lacks: &[] },
+        Card { number: 5, marks: 13, pictures: Some(2), has: &["shown by:\n\n**[1 mark]**\n\nP\nQ\nR\n"], lacks: &[] },
     ]);
 }
 
@@ -628,7 +629,7 @@ fn furthermaths_al_cie_further_caie_further_paper_2_jun2025() {
 #[test]
 fn physics_al_wjec_wales_unit_5_jun2022() {
     check("papers/used/Physics_AL_WJEC-Wales_Unit-5_Jun2022.pdf", &[
-        Card { number: 2, marks: 20, pictures: None, has: &[r"= BIl \sin\theta$", "$y$-axis", "| Current, $I$ | Mass, $m$ / g ||| Force, $F$ |"], lacks: &["*BIl*"] },
+        Card { number: 2, marks: 20, pictures: None, has: &[r"= BIl \sin\theta$", "$y$-axis", r"| Current, $I$ $/ \pm 0.1$ A | Mass, $m$ / g ||| Force, $F$ / mN | Uncertainty in force / mN |", "|  | Reading 1 | Reading 2 | Mean |  |  |"], lacks: &["*BIl*"] },
     ]);
 }
 
@@ -637,7 +638,8 @@ fn physics_al_wjec_wales_unit_5_jun2022() {
 #[test]
 fn biology_al_caie_paper_5_jun2021() {
     check("papers/used/Biology_AL_CAIE_Paper-5_Jun2021.pdf", &[
-        Card { number: 1, marks: 21, pictures: Some(5), has: &["Fig. 1.1", "Fig. 1.3"], lacks: &["\npercentage concentration of ONPG", "ONP  +"] },
+        Card { number: 1, marks: 21, pictures: Some(5), has: &["Fig. 1.1", "Fig. 1.3", "should be used to treat acid reflux rather than"], lacks: &["\npercentage concentration of ONPG", "ONP  +"] },
+        Card { number: 2, marks: 9, pictures: None, has: &["| degrees of freedom | probability (p) ||||", "|  | 0.10 | 0.05 | 0.01 | 0.001 |"], lacks: &[] },
     ]);
 }
 
@@ -646,6 +648,168 @@ fn biology_al_caie_paper_5_jun2021() {
 fn englishlang_gcse_cie_paper_1_nov2021() {
     check("papers/used/EnglishLang_GCSE_CIE_Paper-1_Nov2021.pdf", &[
         Card { number: 1, marks: 30, pictures: Some(0), has: &["***Two lives***", "(‘As the rain … begin again.’)"], lacks: &["\u{FFFD}"] },
-        Card { number: 2, marks: 25, pictures: Some(0), has: &["***The long hot walk***"], lacks: &["\u{FFFD}"] },
+        Card { number: 2, marks: 25, pictures: Some(0), has: &["***The long hot walk***", r"\underline{\text{parched}}", "the thought of cucumber peel", "(i) parched"], lacks: &["\u{FFFD}", "overline"] },
+    ]);
+}
+
+/// What a section asks of every answer: the texts to write about, how many
+/// words, what the marks are for.
+#[test]
+fn englishlit_al_aqa_b_paper_1a_jun2021() {
+    check("papers/used/EnglishLit_AL_AQA-B_Paper-1A_Jun2021.pdf", &[
+        Card { number: 7, marks: 25, pictures: Some(0), has: &["In this section you must write about **two** texts.", "**One** text must be written pre-1900.", "*Tess of the D’Urbervilles* (pre-1900)"], lacks: &[] },
+        Card { number: 8, marks: 25, pictures: Some(0), has: &["**One** text must be a drama text.", "*Death of a Salesman* (drama)"], lacks: &[] },
+        Card { number: 2, marks: 25, pictures: Some(0), has: &["\u{2003}*Third trumpet*"], lacks: &[] },
+    ]);
+}
+
+#[test]
+fn englishlang_gcse_cie_p2_2022() {
+    check("papers/used/EnglishLang_GCSE_CIE_P2_2022.pdf", &[
+        Card { number: 2, marks: 40, pictures: Some(0), has: &["Write about 350 to 450 words on **one** of the following questions.", "Up to 16 marks are available for the content", "**Descriptive Writing**"], lacks: &[] },
+        Card { number: 5, marks: 40, pictures: Some(0), has: &["Write about 350 to 450 words", "**Narrative Writing**"], lacks: &["Descriptive"] },
+    ]);
+}
+
+#[test]
+fn economics_gcse_cie_9_1_paper_2_jun2025() {
+    check("papers/used/Economics_GCSE_CIE-9-1_Paper-2_Jun2025.pdf", &[
+        Card { number: 1, marks: 30, pictures: None, has: &["Refer to the source material in your answers."], lacks: &[] },
+    ]);
+}
+
+/// An enquiry's title over its question, and each source's heading in bold.
+#[test]
+fn history_gcse_cie_9_1_paper_2_nov2023() {
+    check("papers/used/History_GCSE_CIE-9-1_Paper-2_Nov2023.pdf", &[
+        Card { number: 3, marks: 8, pictures: None, has: &["DID THE SECOND MOROCCAN CRISIS COME CLOSE TO CAUSING A WAR", "\n**SOURCE A**\n"], lacks: &[] },
+    ]);
+}
+
+/// Energy levels are a drawing.
+#[test]
+fn physics_al_edexcel_p1_jun2024() {
+    check("papers/used/edexcel_24_edexcel.pdf", &[
+        Card { number: 18, marks: 15, pictures: Some(1), has: &["some energy levels of a hydrogen atom"], lacks: &["-0.54", "Not to scale"] },
+    ]);
+}
+
+/// A diagram of classes goes whole, its boxes' lines in it.
+#[test]
+fn computerscience_al_eduqas_c2_jun2018() {
+    check("papers/used/Computer-Science_A-level_Past-Papers_Eduqas__June_2018_QP_-_Component_2_Eduqas_Computer_Science_A-level.pdf", &[
+        Card { number: 1, marks: 14, pictures: None, has: &["The class diagram represents"], lacks: &["#accountNumber", "+setAmount(Integer)"] },
+    ]);
+}
+
+/// A note's star, and a speech that ends a line another began.
+#[test]
+fn englishlit_gcse_wjec_england_c1_jun2022() {
+    check("papers/used/EnglishLit_GCSE_WJEC-England_C1_Jun2022.pdf", &[
+        Card { number: 1, marks: 40, pictures: Some(0), has: &["\\**Romeo and Juliet* is a play about conflict.", "\n\\*5 of this question’s marks"], lacks: &[] },
+        Card { number: 3, marks: 40, pictures: Some(0), has: &["but yet\n\u{2003}\u{2003}", "confused:\n\u{2003}\u{2003}Knavery’s plain face"], lacks: &[] },
+    ]);
+}
+
+/// Labels of an answer's lines, each set off from its line, and the parts as
+/// the paper numbers them.
+#[test]
+fn biology_gcse_aqa_jun2019() {
+    check("papers/used/Biology_GCSE_Past-Papers_AQA__June_2019_QP.pdf", &[
+        Card { number: 6, marks: 13, pictures: None, has: &[], lacks: &["\nReason\n", "\nSubstance\n"] },
+        Card { number: 7, marks: 14, pictures: None, has: &["\n**07.1** ", "\n**07.5** ", "Use your answer from Question **07.4**."], lacks: &["(d)"] },
+    ]);
+}
+
+#[test]
+fn computerscience_gcse_ocr_p2_2023() {
+    check("papers/used/ComputerScience_GCSE_OCR_P2_2023.pdf", &[
+        Card { number: 2, marks: 6, pictures: None, has: &["scores.length – 1"], lacks: &["Error 1 line number"] },
+    ]);
+}
+
+/// What two questions are to be answered about is on the card of each, with a
+/// box to tick beside every product.
+#[test]
+fn designtechnology_gcse_ocr_p1_2023() {
+    check("papers/used/DesignTechnology_GCSE_OCR_P1_2023.pdf", &[
+        Card { number: 6, marks: 12, pictures: None, has: &["\n☐ **Product 4**: Cube seat – (polymers)\n☐ **Product 5**: Watering can", "You should use the **same** product you chose for Question 5"], lacks: &["NEA"] },
+    ]);
+}
+
+/// A program to complete keeps the lines that are all dots.
+#[test]
+fn computerscience_al_ocr_p1_2022() {
+    check("papers/used/ComputerScience_AL_OCR_P1_2022.pdf", &[
+        Card { number: 5, marks: 30, pictures: None, has: &["// if so, increment counter\n              ……", "if asc(c) >= 65 ……", "    next x\n    ……"], lacks: &["Difference 1"] },
+    ]);
+}
+
+/// "This experiment" stands with the experiment it is.
+#[test]
+fn psychology_al_aqa_p1_jun2023() {
+    check("papers/used/Psychology_A-level_Past-Papers_AQA__June_2023_QP_-_Paper_1_AQA_Psychology_A-level.pdf", &[
+        Card { number: 5, marks: 2, pictures: None, has: &["Two groups of participants took part in a memory experiment."], lacks: &[] },
+        Card { number: 6, marks: 4, pictures: None, has: &["Two groups of participants took part in a memory experiment."], lacks: &[] },
+    ]);
+}
+
+/// Which questions to choose is not asked by any of them; how long each answer
+/// should be is.
+#[test]
+fn german_al_edexcel_p2_2020() {
+    check("papers/used/German_AL_Edexcel_9GN002que20201013_2020.pdf", &[
+        Card { number: 12, marks: 50, pictures: Some(0), has: &["**Write between 300-350 words in German in response to each question**."], lacks: &["Respond to TWO", "section B"] },
+    ]);
+}
+
+/// The underlined words of a transcript, and the number of its note.
+#[test]
+fn englishlang_al_eduqas_c1_2022() {
+    check("papers/used/EnglishLang_AL_Eduqas_C1_2022.pdf", &[
+        Card { number: 1, marks: 60, pictures: None, has: &[r"\underline{\text{yeah I did as a matter of fact}}", r"\underline{\text{but one of the things about}}", r"${}^{1}\text{beguilingly}$"], lacks: &[] },
+    ]);
+}
+
+/// The arrow in a table's heading.
+#[test]
+fn science_gcse_cie_9_1_paper_3_nov2023() {
+    check("papers/used/Science_GCSE_CIE-9-1_Paper-3_Nov2023.pdf", &[
+        Card { number: 9, marks: 11, pictures: None, has: &[r"\leftarrow"], lacks: &[] },
+    ]);
+}
+
+/// Two classes joined by a line are one picture, and a sentence that ends in a
+/// name in code runs on to it.
+#[test]
+fn computerscience_al_cie_p4_nov2020() {
+    check("papers/used/ComputerScience_AL_CIE_P4_Nov2020.pdf", &[
+        Card { number: 3, marks: 16, pictures: Some(1), has: &["The function `Substring(Variable, StartingCharacter, NumberOfCharacters)` can be used", "in the first element in `QuizBank`."], lacks: &["QuizQs : ARRAY", "\nProgram code\n"] },
+    ]);
+}
+
+/// A choice of two tasks carries the marks of one.
+#[test]
+fn spanish_gcse_cie_june_2024_41() {
+    check("papers/used/Spanish_GCSE_CIE_june-2024-41_jun2024.pdf", &[
+        Card { number: 3, marks: 28, pictures: Some(0), has: &["(a) **Un año en el extranjero**", "\nO\n", "(b) **La salud**"], lacks: &[] },
+    ]);
+}
+
+/// The texts of a section stand with each of its questions, up to where they
+/// end, whatever is in brackets in them.
+#[test]
+fn englishlang_al_wjec_unit_4_jun2024() {
+    check("papers/used/EnglishLang_AL_WJEC_Unit-4_Jun2024.pdf", &[
+        Card { number: 2, marks: 40, pictures: None, has: &["KEY TO TRANSCRIPTIONS", "**Text A An extract from a television cookery programme**", "(.) **baklava** with an orange infused syrup", "mix it in like this?"], lacks: &[] },
+    ]);
+}
+
+/// The figures of a booklet stand beside the part that sends to them (the
+/// second page of this one whole: a photograph and a table).
+#[test]
+fn geography_al_edexcel_as_paper_1_jun2022() {
+    check("papers/used/Geography_A-level_Past-Papers_Edexcel__June_2022_QP_-_Paper_1_Edexcel_Geography_AS-level.pdf", &[
+        Card { number: 1, marks: 28, pictures: Some(2), has: &["(b) Study Figure 1a in the Resource Booklet.\n\n![", ")\n\n(i) Calculate the area of Box A"], lacks: &["Named example"] },
     ]);
 }

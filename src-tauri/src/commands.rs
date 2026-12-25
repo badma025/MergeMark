@@ -2045,7 +2045,7 @@ mod tests {
         .await
         .expect("the paper is read locally");
         let q1 = questions.iter().find(|q| q.question_number == Some(1)).expect("Q1 imported");
-        assert!(q1.content.contains("Tick (✓) **one** box.\n2\n6\n14\n20\n"), "{}", q1.content);
+        assert!(q1.content.contains("Tick (✓) **one** box.\n\n☐ 2\n☐ 6\n☐ 14\n☐ 20\n\n"), "{}", q1.content);
     }
 
     /// "box" after a possessive is the noun of its sentence, through the

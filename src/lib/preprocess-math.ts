@@ -73,7 +73,7 @@ function collapseBlankLinesInMathEnvs(text: string): string {
  */
 function isSubquestionMarker(trimmed: string): boolean {
   if (/^\([a-zA-Z0-9]+\)/.test(trimmed)) return true;
-  if (/^\d+[.)]/.test(trimmed)) return true;
+  if (/^(?:\*\*)?\d+[.)]/.test(trimmed)) return true;
   if (/^\*\*\[/.test(trimmed)) return true;
   if (/^\*\*.+\*\*$/.test(trimmed)) return true;
   if (/^(show that|prove that|find the|determine the|calculate the|evaluate the)\b/i.test(trimmed)) return true;
@@ -222,7 +222,7 @@ function isLikelyDisplayEquation(trimmed: string): boolean {
   if (sentenceStarters.test(trimmed)) return false;
 
   if (/^\([a-zA-Z0-9]+\)/.test(trimmed)) return false;
-  if (/^\d+[.)]/.test(trimmed)) return false;
+  if (/^(?:\*\*)?\d+[.)]/.test(trimmed)) return false;
   if (/^\*\*\[/.test(trimmed)) return false;
   if (/^\*\*.+\*\*$/.test(trimmed)) return false;
   if (/^(show that|prove that|find the|determine the|calculate the|evaluate the)\b/i.test(trimmed)) return false;

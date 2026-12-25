@@ -64,7 +64,7 @@ export function convertStandaloneImagesToMcq(text: string): string {
   if (text.includes('[MCQ:')) return text;
   // Pictures at the end of a question of several parts, or of one that asks for
   // nothing to be picked, are its figures
-  if (/^\([a-z]\)/m.test(text) || !/\b(?:which|what|select|choose|identify|tick|circle|one of)\b/i.test(text)) return text;
+  if (/^(?:\([a-z]\)|\*\*\d{1,2}\.\d{1,2}\*\*)/m.test(text) || !/\b(?:which|what|select|choose|identify|tick|circle|one of)\b/i.test(text)) return text;
 
   const lines = text.split('\n');
   const LETTERS = ['A', 'B', 'C', 'D', 'E'];
@@ -222,7 +222,8 @@ const TAGGED_OPTION_RE = /^[ \t]*-[ \t]+\[MCQ:([A-Z])\][ \t]*(.*)$/;
 const PRINTED_OPTION_RE = /^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|\[)?\s*([A-Z])(?:[\s.:)\]]+|\*\*[\s.:)\]]*|$)(.*)$/;
 const PICTURE_RE = /^!\[/;
 const OPTION_PICTURE_RE = /^!\[(?:Option|Choice)\s+[A-Z]\]/i;
-const PART_LABEL_RE = /^\((?:[a-z]|[ivx]+)\)(?:\s|$)/;
+/** "(b)", "*(b)", and AQA's "**07.2**". */
+const PART_LABEL_RE = /^(?:(?:\\?\*)?\((?:[a-z]|[ivx]+)\)|\*\*\d{1,2}\.\d{1,2}\*\*)(?:\s|$)/;
 const MARK_LINE_RE = /^(?:\*\*)?[[(]\s*(?:Total\b[^\])]*|\d+\s*marks?|\d+)\s*[\])](?:\*\*)?$/i;
 const TRAILING_MARK_RE = /\s*(\*\*\[\s*(\d+)\s*marks?\s*\]\*\*|\[\s*(\d+)\s*marks?\s*\])\s*$/i;
 /** Lines after an option before its list is taken to have ended without it. */

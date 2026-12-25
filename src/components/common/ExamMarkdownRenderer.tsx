@@ -7,7 +7,11 @@ import 'katex/dist/katex.min.css';
 import { cn } from '@/lib/utils';
 import { isEmptyTableHead } from '@/lib/preprocess-exam-markdown';
 import { preprocessExamMarkdown } from '@/lib/preprocess-math';
+import { rehypePlainMath } from '@/lib/rehype-plain-math';
 import { remarkKeepPunctuation } from '@/lib/remark-keep-punctuation';
+import { remarkLineNumbers } from '@/lib/remark-line-numbers';
+import { remarkOneType } from '@/lib/remark-one-type';
+import { remarkVerse } from '@/lib/remark-verse';
 import { remarkWordsInMath } from '@/lib/remark-words-in-math';
 import { remarkTableSpans } from '@/lib/remark-table-spans';
 import { remarkMathFix } from '@/lib/remark-math-fix';
@@ -94,7 +98,7 @@ function ParagraphWithFlushMarks({
       const leadingChildren = childrenArray.slice(0, -1);
 
       return (
-        <P className="my-1.5 leading-relaxed text-foreground relative clearfix after:content-[''] after:block after:clear-both" {...props}>
+        <P className="my-2.5 leading-relaxed text-foreground relative clearfix after:content-[''] after:block after:clear-both" {...props}>
           {leadingChildren}
           {cleanString}
           {/* Flush-right mark allocation badge */}
@@ -114,7 +118,7 @@ function ParagraphWithFlushMarks({
     }
   }
 
-  return <P className="my-1.5 leading-relaxed text-foreground" {...props}>{children}</P>;
+  return <P className="my-2.5 leading-relaxed text-foreground" {...props}>{children}</P>;
 }
 
 /**
@@ -315,7 +319,7 @@ export const ExamMarkdownRenderer = memo(function ExamMarkdownRenderer({
         ref={rootRef}
         className={cn(
           "prose prose-sm dark:prose-invert max-w-none",
-          "prose-p:my-1.5 prose-headings:font-bold prose-headings:tracking-tight",
+          "prose-p:my-2.5 prose-headings:font-bold prose-headings:tracking-tight",
           // The typography plugin prints backticks around inline code
           "prose-code:before:content-none prose-code:after:content-none",
           "break-words [overflow-wrap:anywhere] min-w-0",
@@ -323,11 +327,11 @@ export const ExamMarkdownRenderer = memo(function ExamMarkdownRenderer({
         )}
       >
         <ReactMarkdown
-          remarkPlugins={[remarkMath, remarkGfm, remarkTableSpans, remarkPreserveBreaks, remarkMathFix, remarkWordsInMath, remarkKeepPunctuation]}
+          remarkPlugins={[remarkMath, remarkGfm, remarkTableSpans, remarkPreserveBreaks, remarkMathFix, remarkWordsInMath, remarkOneType, remarkLineNumbers, remarkVerse, remarkKeepPunctuation]}
           // throwOnError:false + errorColor: a failed math block renders as a
           // short styled token instead of crashing the render pass or
           // swallowing the text / MCQ grid below it.
-          rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false, errorColor: '#dc2626' }]]}
+          rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false, errorColor: '#dc2626' }], rehypePlainMath]}
           urlTransform={(value) => value}
           components={{
             p: ParagraphWithFlushMarks,

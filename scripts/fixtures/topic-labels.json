@@ -1241,8 +1241,9 @@
       "module": "Physical geography",
       "cards": {
         "1": ["UK landscapes","Geographical skills"],
+        "2": ["Coastal landscapes"],
         "3": ["River landscapes"],
-        "4": ["Coastal landscapes","River landscapes","Glaciated landscapes"],
+        "4": ["Glaciated landscapes"],
         "5": ["Weather hazards and climate change"],
         "6": ["Weather hazards and climate change"],
         "7": ["Ecosystems and tropical rainforests"]

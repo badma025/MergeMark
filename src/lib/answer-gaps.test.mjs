@@ -51,3 +51,20 @@ test('a gap after maths keeps its space, and a grouped number keeps its line', (
   assert.equal(displayMarkdown('Mean $=$........................ lumps'), `Mean $=$ ${GAP} lumps`);
   assert.equal(displayMarkdown('| Sales | 900 000 |\n|---|---|\n| Costs | 325 000 |').split('\n')[0], '| Sales | 900\u00a0000 |');
 });
+
+test('a sentence keeps its stop before the dots for its answer', () => {
+  assert.equal(showAnswerGaps('(e) Tienen varios tamaños. ..................'), '(e) Tienen varios tamaños.');
+  assert.equal(showAnswerGaps('(iv) State the value for this $\\chi^{2}$ test. . ............... **[1 mark]**'), '(iv) State the value for this $\\chi^{2}$ test. **[1 mark]**');
+  assert.equal(showAnswerGaps('It is cold. ............ is the coat.'), `It is cold. ${GAP} is the coat.`);
+  assert.equal(showAnswerGaps('The capital is ..................'), `The capital is ${GAP}`);
+});
+
+test('the gap after the number of a list entry stays', () => {
+  const card = showAnswerGaps('Products: 1. .................... 2. ....................');
+  assert.equal((card.match(/\.{12}/g) ?? []).length, 2);
+});
+
+test('an answer line keeps the number AQA prints beside it', () => {
+  assert.equal(showAnswerGaps('**07.2** .................... **[1 mark]**'), '**07.2** **[1 mark]**');
+  assert.equal(showAnswerGaps('**07.2** The gas is .................... **[1 mark]**'), `**07.2** The gas is ${GAP} **[1 mark]**`);
+});
