@@ -438,7 +438,11 @@ pub async fn run_question_pipeline<P: Progress>(
             report.anomalies.extend(lmap.anomalies.iter().cloned());
             report.choice_groups = lmap.choice_groups.clone();
             let scanned = |f: fn(&crate::layout::LayoutPage) -> bool| ev.layout.iter().filter(|lp| f(lp)).map(|lp| lp.page + 1).collect::<Vec<_>>();
-            let (read, unread) = (scanned(|lp| lp.ocr), scanned(|lp| lp.scan_unread));
+            let (read, unread) = (scanned(|lp| lp.ocr && !lp.pictured), scanned(|lp| lp.scan_unread));
+            let pictured = scanned(|lp| lp.pictured);
+            if !pictured.is_empty() {
+                report.anomalies.push(format!("the file does not say what the letters of pages {pictured:?} are: their questions are kept as pictures, for review"));
+            }
             if !read.is_empty() {
                 report.anomalies.push(format!("scanned pages {read:?} read by local OCR: their questions are kept for review"));
             }
@@ -462,13 +466,16 @@ pub async fn run_question_pipeline<P: Progress>(
                 let mut question_figures = std::collections::HashMap::new();
                 let mut typed = std::collections::HashMap::new();
                 let mut spans = Vec::with_capacity(lmap.questions.len());
-                for q in &lmap.questions {
+                let drawn: Vec<Vec<(LayoutFigure, [f32; 4])>> = lmap.questions.iter().map(|q| layout_question_figures(&ev.layout, q, page_figures)).collect();
+                let shown: Vec<(usize, [f32; 4])> = drawn.iter().flatten().map(|(f, r)| (f.page, *r)).collect();
+                for (q, figures) in lmap.questions.iter().zip(drawn) {
                     // Figures are spliced where they are printed.
-                    let figures = layout_question_figures(&ev.layout, q, page_figures);
                     let rects: Vec<(usize, [f32; 4])> = figures.iter().map(|(f, r)| (f.page, *r)).collect();
-                    let body = crate::layout::question_body_with_figures(&ev.layout, q, &rects);
+                    let mut body = crate::layout::question_body_with_figures(&ev.layout, q, &rects);
+                    body.undetected_figures += unshown_labels(&ev.layout, q, &shown);
                     typed.insert(q.number, crate::emphasis::question_letters(&ev.layout, q));
-                    question_figures.insert(q.number, figures.into_iter().map(|(f, _)| f).collect::<Vec<_>>());
+                    let mut placed: Vec<Option<LayoutFigure>> = figures.into_iter().map(|(f, _)| Some(f)).collect();
+                    question_figures.insert(q.number, body.figure_order.iter().filter_map(|&i| placed.get_mut(i)?.take()).collect::<Vec<_>>());
                     let h0 = ev.layout[q.start_page].height.max(1.0);
                     let h1 = ev.layout[q.end_page].height.max(1.0);
                     spans.push(QuestionSpan {
@@ -1973,6 +1980,23 @@ const DRAWN_KIND: &str = "drawn";
 /// The kind recorded for graph paper or axes to draw on.
 const BLANK_GRID_KIND: &str = "blank grid";
 
+/// How many labels were taken out of a question's text for a drawing that no
+/// picture of the paper shows: something of it is on no card.
+fn unshown_labels(layout: &[crate::layout::LayoutPage], q: &crate::layout::LayoutQuestion, shown: &[(usize, [f32; 4])]) -> usize {
+    let mut count = 0;
+    for p in q.read_pages() {
+        let Some(lp) = layout.get(p).filter(|lp| !lp.ocr) else { continue };
+        let labels = lp.runs.iter().filter(|t| t.furniture == Some(crate::layout::FurnitureKind::Figure) && t.chars > 0);
+        for (x, y) in labels.map(|t| (0.5 * (t.rect[0] + t.rect[2]), 0.5 * (t.rect[1] + t.rect[3]))) {
+            let held = shown.iter().any(|(fp, r)| *fp == p && x > r[0] && x < r[2] && y > r[1] && y < r[3]);
+            if !held && crate::layout::question_figure_window(layout, q, p, y) {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
 /// A layout question's figures in reading order, as (page, figure, crop
 /// rectangle in points): the detector's figures in the question's area (a
 /// figure that is a transcribed table excluded), and every diagram region
@@ -2185,6 +2209,40 @@ fn layout_question_figures(
             drawn.push((LayoutFigure { page: p, figure, exact: true }, r));
         }
         let mut page_out: Vec<(LayoutFigure, [f32; 4])> = drawn.into_iter().chain(extra).collect();
+        // What was taken out of the text for a drawing's label is on no card
+        // unless its picture shows it: the letters down the side of four
+        // graphs, the name past the end of an axis.
+        let centre = |r: &[f32; 4]| [0.5 * (r[0] + r[2]), 0.5 * (r[1] + r[3])];
+        let shown = |r: &[f32; 4], by: &[f32; 4]| {
+            let [x, y] = centre(r);
+            x > by[0] && x < by[2] && y > by[1] && y < by[3]
+        };
+        let labels = lp.runs.iter().filter(|t| t.furniture == Some(crate::layout::FurnitureKind::Figure) && t.chars > 0 && !lp.ocr);
+        for t in labels.map(|t| t.rect).filter(|r| mine(r)) {
+            if page_out.iter().any(|(_, r)| shown(&t, r)) {
+                continue;
+            }
+            // (Further off where it stands level with it: "W" and "E" to the
+            // two sides of a body and its forces.)
+            let own = |(f, r): &(LayoutFigure, [f32; 4])| {
+                let level = t[1] >= r[1] && t[3] <= r[3];
+                f.exact && f.figure.kind.as_deref() != Some(INLINE_FIGURE_KIND) && crate::layout::box_gap(r, &t) <= if level { 130.0 } else { 60.0 }
+            };
+            let Some(i) = (0..page_out.len()).filter(|&i| own(&page_out[i])).min_by(|&a, &b| crate::layout::box_gap(&page_out[a].1, &t).total_cmp(&crate::layout::box_gap(&page_out[b].1, &t))) else {
+                continue;
+            };
+            let before = page_out[i].1;
+            // (With the little box a letter is printed in.)
+            let framed = lp.parts.iter().map(|x| x.rect).find(|r| r[2] - r[0] <= 40.0 && r[3] - r[1] <= 40.0 && r[0] <= t[0] && r[1] <= t[1] && r[2] >= t[2] && r[3] >= t[3]).unwrap_or(t);
+            let u = crate::layout::both_boxes(before, [framed[0] - 2.0, framed[1] - 2.0, framed[2] + 2.0, framed[3] + 2.0]);
+            let new = |r: &[f32; 4]| overlap(r, &u) > overlap(r, &before) + 1.0;
+            if lp.lines.iter().any(|l| new(&[l.x0, l.y0, l.x1, l.y1])) || (0..page_out.len()).any(|k| k != i && new(&page_out[k].1)) {
+                continue;
+            }
+            let (f, r) = &mut page_out[i];
+            *r = u;
+            f.figure.bbox = [u[0] / w, u[1] / h, (u[2] - u[0]) / w, (u[3] - u[1]) / h];
+        }
         // Option letters printed over a row of figures ("A    B" above two
         // diagrams) name them left to right, one letter per figure.
         // (Or each in its own figure, where they are part of the pictures.)
@@ -2831,6 +2889,19 @@ pub async fn run_markscheme_pipeline<P: Progress>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A label taken out of the text for a drawing that no picture shows is on
+    /// no card: the question is one to check.
+    #[test]
+    fn labels_that_no_picture_shows_are_counted() {
+        use crate::layout::{FurnitureKind, LayoutPage, LayoutQuestion, TextRun};
+        let run = |x: f32, furniture| TextRun { rect: [x, 100.0, x + 20.0, 110.0], chars: 4, furniture, line: None, prose: false, letter: None };
+        let page = LayoutPage { width: 595.0, height: 842.0, runs: vec![run(100.0, Some(FurnitureKind::Figure)), run(300.0, Some(FurnitureKind::Figure)), run(400.0, None)], ..Default::default() };
+        let q = LayoutQuestion { number: 1, lines: Vec::new(), start_page: 0, end_page: 0, start_y: 50.0, end_y: None, reference_from: None, ahead: None, attached: Vec::new(), opening: 0, worth: None, holds_missed: false };
+        let pages = [page];
+        assert_eq!(unshown_labels(&pages, &q, &[(0, [90.0, 90.0, 340.0, 200.0])]), 0);
+        assert_eq!(unshown_labels(&pages, &q, &[(0, [90.0, 90.0, 200.0, 200.0])]), 1);
+    }
 
     fn config() -> PipelineConfig {
         let mut c = PipelineConfig::new(

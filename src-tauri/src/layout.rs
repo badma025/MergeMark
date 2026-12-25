@@ -119,9 +119,12 @@ pub struct PageGlyphs {
     /// The paths (indices into `paths`) that only paint white: they hide what
     /// lies under them and draw nothing.
     pub masks: Vec<usize>,
+    /// The colour of each path (an index into `paths`) that is filled in one
+    /// other than white.
+    pub fills: std::collections::BTreeMap<usize, [u8; 3]>,
     /// The paths (indices into `paths`) drawn with curves, as the line they
     /// take: `paths` holds a curve's control points, which lie outside it.
-    pub curves: std::collections::HashMap<usize, Vec<(bool, [f32; 2])>>,
+    pub curves: std::collections::BTreeMap<usize, Vec<(bool, [f32; 2])>>,
     /// Raster image boxes `[x0, y0, x1, y1]`.
     pub images: Vec<[f32; 4]>,
     /// Images set inside a line of text (a formula printed as a picture),
@@ -396,6 +399,9 @@ fn walk_objects(objects: &[PdfPageObject], parent: PdfMatrix, frame: &Frame, see
                 }
                 if filled && !stroked && p.fill_color().is_ok_and(|c| c.red() >= 250 && c.green() >= 250 && c.blue() >= 250) {
                     out.masks.push(out.paths.len());
+                }
+                if let Some(c) = p.fill_color().ok().filter(|c| filled && c.red().min(c.green()).min(c.blue()) < 250) {
+                    out.fills.insert(out.paths.len(), [c.red(), c.green(), c.blue()]);
                 }
                 if drawn.len() > pts.len() {
                     out.curves.insert(out.paths.len(), drawn);
@@ -718,10 +724,15 @@ pub fn extract_page_with(page: &PdfPage, page_index: usize, fonts: Option<&PageF
     add_vector_dots(&mut out);
     add_power_boxes(&mut out);
     add_script_blanks(&mut out);
+    add_sentence_boxes(&mut out);
+    add_sample_lines(&mut out);
     raise_ring_degrees(&mut out.glyphs);
     add_outline_glyphs(&mut out);
     add_vector_suns(&mut out);
+    take_picture_signs(&mut out);
     add_inline_images(&mut out);
+    join_boxed_pairs(&mut out);
+    doubt_joined_font(&mut out);
     out
 }
 
@@ -968,6 +979,140 @@ fn add_script_blanks(out: &mut PageGlyphs) {
     }
 }
 
+/// An empty box drawn in a sentence is a word of it to fill in ("… alzó su
+/// voz por los venezolanos a ☐ de las redes sociales.", AQA Spanish A-level
+/// Jun 2023 Q8): it stands where a word would, and the sentence goes on after
+/// it, on its line or the next. (A box to tick follows an answer.)
+fn add_sentence_boxes(out: &mut PageGlyphs) {
+    let mut boxes: Vec<[f32; 4]> = Vec::new();
+    for b in out.paths.iter().filter(|p| p.stroked).flat_map(|p| axis_rectangles(&p.pts)) {
+        let (w, h) = (b[2] - b[0], b[3] - b[1]);
+        if (12.0..=70.0).contains(&w) && (9.0..=45.0).contains(&h) && w >= 0.8 * h && !boxes.iter().any(|o| (0..4).all(|k| (o[k] - b[k]).abs() <= 1.5)) {
+            boxes.push(b);
+        }
+    }
+    // (Or ruled as a word processor rules one, a thin bar for each side.)
+    let bars: Vec<&VPath> = out.paths.iter().filter(|p| (p.x1 - p.x0).min(p.y1 - p.y0) <= 1.5).collect();
+    // (By height: a map's page holds tens of thousands of short strokes.)
+    let mut sides: Vec<&VPath> = bars.iter().copied().filter(|p| (9.0..=45.0).contains(&(p.y1 - p.y0))).collect();
+    sides.sort_by(|a, b| a.y0.total_cmp(&b.y0));
+    let across = |l: &VPath| {
+        let from = sides.partition_point(|r| r.y0 < l.y0 - 1.0);
+        let to = sides.partition_point(|r| r.y0 <= l.y0 + 1.0);
+        from..to
+    };
+    let level = |x0: f32, x1: f32, y: f32| bars.iter().any(|p| p.x1 - p.x0 >= 9.0 && (p.x0 - x0).abs() <= 2.0 && (p.x1 - x1).abs() <= 2.0 && (p.y0 - y).abs() <= 1.5);
+    for (l, r) in sides.iter().flat_map(|l| across(l).map(move |r| (l, r))).map(|(l, r)| (l, sides[r])) {
+        let b = [l.x0, l.y0, r.x1, l.y1];
+        if (12.0..=70.0).contains(&(b[2] - b[0])) && b[2] - b[0] >= 0.8 * (b[3] - b[1]) && (r.y0 - l.y0).abs() <= 1.0 && (r.y1 - l.y1).abs() <= 1.0 && level(b[0], b[2], b[1]) && level(b[0], b[2], b[3]) && !boxes.iter().any(|o| (0..4).all(|k| (o[k] - b[k]).abs() <= 1.5)) {
+            boxes.push(b);
+        }
+    }
+    let ink: Vec<&Glyph> = out.glyphs.iter().filter(|g| !is_space_char(g.ch) && g.angle == 0.0).collect();
+    boxes.retain(|b| !ink.iter().any(|g| g.cx() > b[0] && g.cx() < b[2] && g.cy() > b[1] && g.cy() < b[3]));
+    if boxes.is_empty() {
+        return;
+    }
+    // The print on one baseline, from the left.
+    let row = |base: f32, s: f32| {
+        let mut on: Vec<&Glyph> = ink.iter().copied().filter(|g| (g.oy - base).abs() <= 0.15 * s && (g.size - s).abs() <= 1.0).collect();
+        on.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        on
+    };
+    let lower = |g: &&Glyph| g.ch.is_lowercase();
+    let mut next_idx = out.glyphs.iter().map(|g| g.idx + 1).max().unwrap_or(0);
+    // (Boxes drawn alike in a text of several are all its gaps, where a line
+    // starts with one or a name takes the sentence up.)
+    let mut found: Vec<([f32; 4], Glyph)> = Vec::new();
+    for (b, sure) in boxes.iter().map(|b| (b, true)).chain(boxes.iter().map(|b| (b, false))) {
+        // (Boxes to tick stand in a column, beside statements that can take
+        // two lines.)
+        if boxes.iter().filter(|o| (o[0] - b[0]).abs() <= 1.0).count() >= 3 {
+            continue;
+        }
+        let alike = |o: &[f32; 4]| ((o[2] - o[0]) - (b[2] - b[0])).abs() <= 1.0 && ((o[3] - o[1]) - (b[3] - b[1])).abs() <= 1.0;
+        if found.iter().any(|f| f.0 == *b) || !sure && found.iter().filter(|f| alike(&f.0)).count() < 3 {
+            continue;
+        }
+        // The word before it, or after it where it opens its line.
+        let level = |g: &&&Glyph| g.oy > b[1] + 0.3 * (b[3] - b[1]) && g.oy < b[3] + 0.1 * g.size;
+        let before = ink.iter().filter(level).filter(|g| (-1.0..=0.9 * g.size).contains(&(b[0] - g.x1))).max_by(|p, q| p.x1.total_cmp(&q.x1));
+        let after = ink.iter().filter(level).filter(|g| (-1.0..=0.9 * g.size).contains(&(g.x0 - b[2]))).min_by(|p, q| p.x0.total_cmp(&q.x0));
+        let Some(host) = before.or(after) else { continue };
+        let (s, base) = (host.size.max(4.0), host.oy);
+        let on = row(base, s);
+        let letters = on.iter().filter(|g| g.ch.is_alphabetic()).count();
+        // Where the sentence is taken up: past this box, or on the next line.
+        let next = ink.iter().filter(|g| (0.8 * s..=4.5 * s).contains(&(g.oy - base)) && (g.size - s).abs() <= 1.0).map(|g| g.oy).reduce(f32::min).map(|y| row(y, s));
+        let runs_on = || next.as_ref().and_then(|r| r.first()).is_some_and(|g| lower(g) && on.first().is_some_and(|o| g.x0 <= o.x0 + 2.0 * s));
+        let closed = on.last().is_some_and(|g| matches!(g.ch, '.' | '?' | '!'));
+        let word_before = before.is_some_and(|g| g.ch.is_alphabetic() || matches!(g.ch, ',' | ')'));
+        let word_after = after.is_some_and(|g| g.ch.is_lowercase() || matches!(g.ch, '.' | ','));
+        let ends_line = after.is_none() && on.last().is_some_and(|g| g.x1 <= b[0] + 1.0);
+        let within = word_before && word_after && (closed || runs_on());
+        if letters >= 12 && (!sure || within || word_before && ends_line && runs_on()) {
+            found.push((*b, box_to_fill(next_idx, [b[0], base - s, b[2], base], s)));
+            next_idx += 1;
+        }
+    }
+    out.glyphs.extend(found.into_iter().map(|f| f.1));
+}
+
+/// A sample of the line to draw, in the sentence that asks for it ("Use a
+/// dashed line — — — to show where the net would be folded.", Edexcel Design
+/// and Technology 2019 Q2; "the single flux loop ——— started inside the
+/// rotor", OCR B Physics Nov 2021 Q39): it runs from word to word, at the
+/// height of a dash.
+fn add_sample_lines(out: &mut PageGlyphs) {
+    let mut next_idx = out.glyphs.iter().map(|g| g.idx + 1).max().unwrap_or(0);
+    let mut found: Vec<Glyph> = Vec::new();
+    let mut drawn: Vec<[f32; 3]> = Vec::new();
+    for p in out.paths.iter().filter(|p| p.stroked && p.y1 - p.y0 <= 1.0 && (20.0..=110.0).contains(&(p.x1 - p.x0))) {
+        let y = 0.5 * (p.y0 + p.y1);
+        let on_line = |g: &&Glyph| g.angle == 0.0 && g.ch.is_alphabetic() && (0.1 * g.size..=0.55 * g.size).contains(&(g.oy - y));
+        let before = out.glyphs.iter().filter(on_line).filter(|g| (0.0..=1.2 * g.size).contains(&(p.x0 - g.x1))).max_by(|a, b| a.x1.total_cmp(&b.x1));
+        let after = out.glyphs.iter().filter(on_line).filter(|g| (0.0..=1.2 * g.size).contains(&(g.x0 - p.x1))).min_by(|a, b| a.x0.total_cmp(&b.x0));
+        let (Some(a), Some(b)) = (before, after) else { continue };
+        // (A fraction's bar has print close over it and under it.)
+        let beside = |from: f32, to: f32| out.glyphs.iter().any(|g| !is_space_char(g.ch) && g.cx() > p.x0 && g.cx() < p.x1 && g.cy() - y >= from * a.size && g.cy() - y <= to * a.size);
+        if (a.oy - b.oy).abs() > 1.0 || beside(-1.0, 0.0) && beside(0.0, 1.0) || found.iter().any(|g| (g.oy - a.oy).abs() <= 1.0 && g.x0 < p.x1 && g.x1 > p.x0) {
+            continue;
+        }
+        drawn.push([p.x0, p.x1, y]);
+        // ("Oldest ⟶ Newest", OCR A Science Jun 2024 P5 Q10.)
+        let head = |right: bool| {
+            let x = if right { p.x1 } else { p.x0 };
+            out.paths.iter().any(|h| h.filled && h.x1 - h.x0 <= a.size && h.y1 - h.y0 <= a.size && h.y1 - h.y0 >= 2.0 && has_oblique_edge(h) && h.x0 <= x + 1.0 && h.x1 >= x - 1.0 && (0.5 * (h.y0 + h.y1) - y).abs() <= 1.0)
+        };
+        let arrow = match (head(false), head(true)) {
+            (false, true) => Some('→'),
+            (true, false) => Some('←'),
+            (true, true) => Some('↔'),
+            (false, false) => None,
+        };
+        if let Some(ch) = arrow {
+            found.push(Glyph { idx: next_idx, ch, raw: ch as u32, x0: p.x0, x1: p.x1, y0: y - 2.0, y1: y + 2.0, ox: p.x0, lx0: p.x0, lx1: p.x1, italic: false, bold: false, ..a.clone() });
+            next_idx += 1;
+            continue;
+        }
+        // (How it is broken is not in its path: the sentence says it.)
+        let mut row: Vec<&Glyph> = out.glyphs.iter().filter(|g| (g.oy - a.oy).abs() <= 1.0 && g.x1 <= p.x0 && !is_space_char(g.ch)).collect();
+        row.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        let said: String = row.iter().map(|g| g.ch).collect::<String>().to_lowercase();
+        let broken = ["dashed", "dotted", "broken"].iter().any(|w| said.contains(w));
+        let each = (p.x1 - p.x0) / 3.0;
+        for k in 0..3 {
+            let x0 = p.x0 + k as f32 * each;
+            let x1 = x0 + if broken { 0.6 } else { 1.0 } * each;
+            found.push(Glyph { idx: next_idx, ch: '—', raw: 0x2014, x0, x1, y0: y - 1.0, y1: y + 1.0, ox: x0, lx0: x0, lx1: x1, italic: false, bold: false, ..a.clone() });
+            next_idx += 1;
+        }
+    }
+    out.glyphs.extend(found);
+    // (It is read: no fraction's bar, nor a line to write on.)
+    out.rules.retain(|r| !drawn.iter().any(|d| (r.x0 - d[0]).abs() <= 1.0 && (r.x1 - d[1]).abs() <= 1.0 && (r.cy() - d[2]).abs() <= 1.0));
+}
+
 /// The ring TeX prints for a degree is its composition sign, raised and
 /// small ("30◦", CIE Mechanics Jun 2012).
 fn raise_ring_degrees(glyphs: &mut [Glyph]) {
@@ -1040,6 +1185,23 @@ fn apply_negations(glyphs: &mut Vec<Glyph>) {
 /// The character standing for an image set inside a line of text.
 pub const INLINE_IMAGE: char = '\u{FFFC}';
 
+/// A picture out of a font of signs (the aeroplane of "Transport", Edexcel
+/// IGCSE Physics Jun 2020 P2 Q5), standing by itself and larger than the
+/// text, is drawn, not written. (One too small to be a figure stays a sign
+/// that cannot be read, and is flagged.)
+fn take_picture_signs(out: &mut PageGlyphs) {
+    let body = median(out.glyphs.iter().filter(|g| !is_space_char(g.ch)).map(|g| g.size).collect());
+    let alone = |g: &Glyph| !out.glyphs.iter().any(|o| !std::ptr::eq(o, g) && !is_space_char(o.ch) && o.angle.abs() < 1.0 && (o.oy - g.oy).abs() < 0.5 * g.size && (o.x0 - g.x1).max(g.x0 - o.x1) < 1.5 * g.size);
+    let signs: Vec<[f32; 4]> = out
+        .glyphs
+        .iter()
+        .filter(|g| g.ch == UNKNOWN_GLYPH && (0xF020..=0xF0FF).contains(&g.raw) && g.size >= 1.5 * body && g.x1 - g.x0 >= 20.0 && g.y1 - g.y0 >= 20.0 && alone(g))
+        .map(|g| [g.x0, g.y0, g.x1, g.y1])
+        .collect();
+    out.glyphs.retain(|g| g.ch != UNKNOWN_GLYPH || !signs.contains(&[g.x0, g.y0, g.x1, g.y1]));
+    out.images.extend(signs);
+}
+
 /// A picture inside a line of text (Naiker Maths prints dy/dx and other
 /// formulas as embedded images): it keeps its place in the sentence as an
 /// [`INLINE_IMAGE`] glyph, sized and based like the text beside it. Page
@@ -1104,9 +1266,11 @@ fn add_outline_glyphs(out: &mut PageGlyphs) {
     let mut next_idx = out.glyphs.iter().map(|g| g.idx + 1).max().unwrap_or(0);
     let mut outlined: Vec<Glyph> = Vec::new();
     let mut spent: Vec<usize> = Vec::new();
-    for (k, p) in out.paths.iter().enumerate().filter(|(_, p)| p.filled && p.pts.len() >= 20) {
+    // (A root sign is the only one with fewer turns: Edexcel C4 Jan 2011 Q7.)
+    let root = |k: usize, p: &VPath| (8..20).contains(&p.pts.len()) && crate::outlines::read(out.curves.get(&k).unwrap_or(&p.pts)).is_some_and(|r| r.ch == '√');
+    for (k, p) in out.paths.iter().enumerate().filter(|(_, p)| p.filled) {
         let (w, h) = (p.x1 - p.x0, p.y1 - p.y0);
-        if !(3.0..=15.0).contains(&w) || !(3.0..=15.0).contains(&h) {
+        if !(3.0..=15.0).contains(&w) || !(3.0..=15.0).contains(&h) || p.pts.len() < 20 && !root(k, p) {
             continue;
         }
         let cy = (p.y0 + p.y1) * 0.5;
@@ -1453,7 +1617,8 @@ fn add_vector_arrows(out: &mut PageGlyphs) {
     // two level edges on its middle, and everything off it at one end.
     for (k, p) in out.paths.iter().enumerate().filter(|(_, p)| p.filled && (17..=48).contains(&p.pts.len())) {
         let (w, h, mid) = (p.x1 - p.x0, p.y1 - p.y0, 0.5 * (p.y0 + p.y1));
-        if w > 5.0 * body || h > 1.1 * body || h < 2.5 || w < 1.3 * h || sub_paths(&p.pts).count() != 1 {
+        // (Its head can stand a little over the letters about it.)
+        if w > 5.0 * body || h > 1.25 * body || h < 2.5 || w < 1.3 * h || sub_paths(&p.pts).count() != 1 {
             continue;
         }
         let edges: Vec<f32> = p.pts.windows(2).filter(|e| (e[0].1[1] - e[1].1[1]).abs() <= 0.3 && (e[0].1[0] - e[1].1[0]).abs() >= 0.5 * w && (e[0].1[1] - mid).abs() <= 0.8).map(|e| e[0].1[1]).collect();
@@ -1550,6 +1715,8 @@ fn add_vector_arrows(out: &mut PageGlyphs) {
     let mut spent: Vec<usize> = Vec::new();
     // The lengths of the arrows inside lines.
     let mut inside: Vec<f32> = Vec::new();
+    // Where those between two terms close by stand.
+    let mut between: Vec<[f32; 2]> = Vec::new();
     let mut queue: std::collections::VecDeque<_> = arrows.into_iter().map(|a| (a, false)).collect();
     while let Some(((ch, b, paths, ys), again)) = queue.pop_front() {
         let y = 0.5 * (b[1] + b[3]);
@@ -1586,8 +1753,20 @@ fn add_vector_arrows(out: &mut PageGlyphs) {
         let level_with = |g: &&Glyph| !is_space_char(g.ch) && y > g.oy - 0.62 * body && y < g.oy + 0.35 * body && g.angle == 0.0;
         let before = out.glyphs.iter().filter(level_with).filter(|g| g.x1 <= b[0] + 1.5).max_by(|p, q| p.x1.total_cmp(&q.x1));
         let after = out.glyphs.iter().filter(level_with).filter(|g| g.x0 >= b[2] - 1.5).min_by(|p, q| p.x0.total_cmp(&q.x0));
-        let before = before.filter(|g| b[0] - g.x1 <= 1.6 * body);
-        let after = after.filter(|g| g.x0 - b[2] <= 1.6 * body);
+        // (Equations one under another have their arrows in one column, further
+        // from the shorter ones: Biology Edexcel IGCSE Nov 2020 P1 Q6.)
+        let column = between.iter().any(|a| (a[0] - b[0]).abs() <= 1.0 && (a[1] - b[2]).abs() <= 1.0) && ch == '→' && before.is_some_and(|g| b[0] - g.x1 <= 10.0 * body) && after.is_some_and(|g| g.x0 - b[2] <= 10.0 * body);
+        let reach = if column { 10.0 } else { 1.6 } * body;
+        let waits = !again && ch == '→' && before.is_some_and(|g| b[0] - g.x1 > reach) != after.is_some_and(|g| g.x0 - b[2] > reach);
+        if waits {
+            queue.push_back(((ch, b, paths, ys), true));
+            continue;
+        }
+        let before = before.filter(|g| b[0] - g.x1 <= reach);
+        let after = after.filter(|g| g.x0 - b[2] <= reach);
+        if before.is_some() && after.is_some() {
+            between.push([b[0], b[2]]);
+        }
         let Some(beside) = before.or(after) else { continue };
         if before.is_none() || after.is_none() {
             // The line it goes on to, or comes from.
@@ -1614,7 +1793,9 @@ fn add_vector_arrows(out: &mut PageGlyphs) {
         }
         // (A script beside it is not the line it stands on.)
         let host = out.glyphs.iter().filter(level_with).filter(|g| g.ch.is_alphanumeric() && g.x1 >= b[0] - 4.0 * body && g.x0 <= b[2] + 4.0 * body && y < g.oy).max_by(|p, q| p.size.total_cmp(&q.size));
-        let Some(host) = host else { continue };
+        // (Between two gaps to fill in: "……… → ……… + ………".)
+        let gaps = || before.filter(|g| matches!(g.ch, '.' | '…' | '_')).filter(|_| after.is_some_and(|g| matches!(g.ch, '.' | '…' | '_')));
+        let Some(host) = host.or_else(gaps) else { continue };
         if before.is_some() && after.is_some() {
             inside.push(b[2] - b[0]);
         }
@@ -1660,6 +1841,7 @@ fn drop_paths(out: &mut PageGlyphs, spent: impl Fn(usize) -> bool) {
     });
     out.masks = out.masks.iter().filter_map(|&i| place[i]).collect();
     out.curves = std::mem::take(&mut out.curves).into_iter().filter_map(|(i, pts)| Some((place[i]?, pts))).collect();
+    out.fills = std::mem::take(&mut out.fills).into_iter().filter_map(|(i, fill)| Some((place[i]?, fill))).collect();
 }
 
 /// A double bond or an equals sign drawn as two level strokes, one over the
@@ -2156,6 +2338,63 @@ fn digit_group_spaces(glyphs: &[Glyph]) -> Vec<[f32; 3]> {
     out
 }
 
+/// A question's number inside a sentence, each of its two digits in a box of
+/// its own ("Answer 1 1 and either 1 2 or 1 3 .", WJEC English Literature),
+/// is one number: its digits are set side by side where the boxes meet.
+/// (At the start of a line such a pair is a heading: `head_token` reads it.)
+fn join_boxed_pairs(pg: &mut PageGlyphs) {
+    // The upright sides of small boxes, as `[x, y0, y1]`.
+    let mut sides: Vec<[f32; 3]> = Vec::new();
+    for p in &pg.paths {
+        if p.x1 - p.x0 <= 1.5 && (8.0..=26.0).contains(&(p.y1 - p.y0)) {
+            sides.push([0.5 * (p.x0 + p.x1), p.y0, p.y1]);
+        }
+        for r in axis_rectangles(&p.pts).into_iter().filter(|r| p.stroked && (8.0..=60.0).contains(&(r[2] - r[0])) && (8.0..=26.0).contains(&(r[3] - r[1]))) {
+            sides.extend([[r[0], r[1], r[3]], [r[2], r[1], r[3]]]);
+        }
+    }
+    if sides.len() < 3 {
+        return;
+    }
+    let digits: Vec<usize> = (0..pg.glyphs.len()).filter(|&i| pg.glyphs[i].ch.is_ascii_digit()).collect();
+    let mut joined: Vec<(usize, usize, f32)> = Vec::new();
+    for &a in &digits {
+        let g = &pg.glyphs[a];
+        let s = g.size.max(4.0);
+        let level = |o: &Glyph| (o.oy - g.oy).abs() < 0.5 && (o.size - g.size).abs() < 0.5;
+        let near = |o: &Glyph| !is_space_char(o.ch) && level(o);
+        let Some(b) = (0..pg.glyphs.len()).filter(|&i| i != a && near(&pg.glyphs[i]) && pg.glyphs[i].x0 >= g.x1).min_by(|&i, &j| pg.glyphs[i].x0.total_cmp(&pg.glyphs[j].x0)) else { continue };
+        let h = &pg.glyphs[b];
+        if !h.ch.is_ascii_digit() || !(0.5 * s..=3.0 * s).contains(&(h.x0 - g.x1)) || !pg.glyphs.iter().any(|o| near(o) && o.x1 <= g.x0) {
+            continue;
+        }
+        let round = |from: f32, to: f32| sides.iter().find(|v| v[0] > from && v[0] < to && v[1] <= g.y0 + 1.0 && v[2] >= g.y1 - 1.0 && v[2] - v[1] <= 2.4 * s).copied();
+        let (Some(l), Some(m), Some(r)) = (round(g.x0 - 1.6 * s, g.x0), round(g.x1, h.x0), round(h.x1, h.x1 + 1.6 * s)) else { continue };
+        // (A table has more cells beside these, or over and under them.)
+        let same = |v: &[f32; 3]| (v[1] - m[1]).abs() <= 1.5 && (v[2] - m[2]).abs() <= 1.5;
+        let more = sides.iter().any(|v| same(v) && (v[0] < l[0] - 1.5 && v[0] > l[0] - 2.2 * (m[0] - l[0]) || v[0] > r[0] + 1.5 && v[0] < r[0] + 2.2 * (r[0] - m[0])) || (v[0] - m[0]).abs() <= 1.5 && !same(v) && ((v[1] - m[2]).abs() <= 2.5 || (v[2] - m[1]).abs() <= 2.5));
+        if same(&l) && same(&r) && !more {
+            joined.push((a, b, m[0]));
+        }
+    }
+    for (a, b, x) in joined {
+        let (oy, from, to) = (pg.glyphs[a].oy, pg.glyphs[a].x1, pg.glyphs[b].x0);
+        for (i, dx) in [(a, x - pg.glyphs[a].lx1), (b, x - pg.glyphs[b].lx0)] {
+            let g = &mut pg.glyphs[i];
+            (g.x0, g.x1, g.lx0, g.lx1, g.ox) = (g.x0 + dx, g.x1 + dx, g.lx0 + dx, g.lx1 + dx, g.ox + dx);
+        }
+        let between = |g: &Glyph| is_space_char(g.ch) && (g.oy - oy).abs() < 0.5 && g.cx() > from && g.cx() < to;
+        for g in pg.glyphs.iter_mut().filter(|g| between(g)) {
+            // (No glyph is taken away: other glyphs are known by their place.)
+            (g.x0, g.x1, g.lx0, g.lx1, g.ox) = (x, x, x, x, x);
+            g.ch = '\u{200b}';
+        }
+        let apart = |v: &[f32; 3]| (v[0] - oy).abs() >= 0.5 || v[2] <= from + 0.5 || v[1] >= to - 0.5;
+        pg.spaces.retain(apart);
+        pg.generated_spaces.retain(apart);
+    }
+}
+
 /// Collect real space glyphs as word-break evidence (sorted by baseline).
 pub fn finalize_spaces(pg: &mut PageGlyphs) {
     // Word spaces only: a hair, thin or zero-width space is a kern ("f′").
@@ -2486,8 +2725,8 @@ fn cid_font(doc: &pdf_extract::Document, font: &pdf_extract::Dictionary) -> Opti
     // A known font converted to CFF keeps its glyph ids as its CIDs when
     // every width stated for them is that glyph's (Euclid Symbol's "<" and
     // ">", Edexcel C4 Jan 2011). Another one's ids say nothing, and are no
-    // characters either: the root sign in Batang's 754 on that paper's last
-    // page read as "˲".
+    // characters either: 754 of a Batang on that paper's last page read as
+    // "˲".
     if compact && (cf.widths.is_empty() || !cf.widths.iter().all(|(cid, w)| original_glyph(&base, *cid, *w).is_some())) {
         let system = desc.get(b"CIDSystemInfo").ok().and_then(|s| doc.dereference(s).ok()).and_then(|(_, s)| s.as_dict().ok());
         if system.and_then(|s| s.get(b"Ordering").ok()).and_then(|o| o.as_str().ok()) != Some(b"Identity".as_slice()) {
@@ -2749,10 +2988,17 @@ fn resolve_control_codes(glyphs: &mut [Glyph], cat: &PageFontCatalog) {
         // One name for every occurrence: unambiguous regardless of order.
         // Otherwise the occurrence counts must agree for positional pairing.
         let uniform = list.iter().all(|(n, _)| *n == list[0].0);
+        // (Or one of the names has the glyph's own advance: two subsets of a
+        // face give the code to "ﬁ" and to a minus, Edexcel Chemistry Jun 2025.)
+        let advance = (g.lx1 - g.lx0) / g.size.max(0.1) * 1000.0;
+        let mut fits = list.iter().filter(|(_, w)| *w > 0.0 && (*w - advance).abs() <= 12.0);
+        let fit = fits.next().filter(|f| fits.all(|o| o.0 == f.0));
         let (name, w) = if uniform {
             &list[0]
         } else if list.len() == totals.get(&key).copied().unwrap_or(0) {
             &list[k]
+        } else if let Some(fit) = fit {
+            fit
         } else {
             continue;
         };
@@ -2880,6 +3126,12 @@ fn original_entry(font: &str, gid: u32) -> Option<(char, f32)> {
         let (_, _, advance) = SYMBOL_AFM.iter().find(|(c, _, _)| *c as u32 == code)?;
         return Some((adobe_symbol(u8::try_from(code).ok()?)?, *advance));
     }
+    if lower.contains("batang-ksc") {
+        // Batang, a Korean face: its outline 754 is a root sign, a short tick
+        // and a long stroke up ("4 + √(x – 1)", Edexcel C4 Jan 2011 Q7), and
+        // 71 is empty, with the advances that paper declares.
+        return [(71, ' ', 333.0), (754, '√', 549.0)].iter().find(|e| e.0 == gid).map(|e| (e.1, e.2));
+    }
     if lower.contains("euclidsymbol") {
         // MathType's Euclid Symbol: established from the rendered glyphs of
         // Edexcel physics 2018, with the advances that paper declares.
@@ -2893,6 +3145,10 @@ fn original_entry(font: &str, gid: u32) -> Option<(char, f32)> {
     if lower.contains("mt-symbol") {
         // (The prime of "f ′(x)", Edexcel M2 Jan 2014.)
         return (gid == 132).then_some(('′', 247.0));
+    }
+    if lower.ends_with("casymbol") {
+        // (Cambridge's own Symbol: "χ² = Σ (O – E)²/E", Biology Jun 2021.)
+        return [(93, 'χ', 549.0), (129, '∑', 713.0)].iter().find(|e| e.0 == gid).map(|e| (e.1, e.2));
     }
     if lower.contains("symboltiger") {
         // (Edexcel Chemistry Jun 2017.)
@@ -2966,6 +3222,8 @@ fn glyph_name_to_char(name: &str, font: &str, width: f32) -> Option<char> {
         // (MathType's Euclid Math Two, Edexcel FP2 Jun 2014.)
         "lessthanorequalangled" => Some('⩽'),
         "degrees" | "degree" => Some('°'),
+        // (As CIE's English papers of 2021 and 2022 spell it.)
+        "elipsis" => Some('…'),
         "minus" => Some('−'),
         "equal" => Some('='),
         _ => None,
@@ -3562,8 +3820,9 @@ fn mathtype_private(raw: u32, lower: &str) -> Option<char> {
 /// outlines in the font programs: at "$" a caret 556 units wide, the font's
 /// advance, set over the B of "cos AB̂C" (WJEC Maths Unit 1 Jun 2023); at
 /// "X" a less-than over a slanted bar, ⩽, and at "~" a less-than ("0 ⩽ x <
-/// 1", "1 ⩽ x ⩽ 2": WJEC Further Unit 2 Jun 2019 and Jun 2024). Its other
-/// codes stay unknown.
+/// 1", "1 ⩽ x ⩽ 2": WJEC Further Unit 2 Jun 2019 and Jun 2024); at "!" a
+/// less-than too ("200 < h ⩽ 250", WJEC GCSE Jun 2022). Its other codes stay
+/// unknown.
 fn math_technical(raw: u32, lower: &str) -> Option<char> {
     if !lower.contains("mathtechnicalp01") {
         return None;
@@ -3571,7 +3830,7 @@ fn math_technical(raw: u32, lower: &str) -> Option<char> {
     Some(match raw {
         0x24 => 'ˆ',
         0x58 => '⩽',
-        0x7E => '<',
+        0x21 | 0x7E => '<',
         _ => UNKNOWN_GLYPH,
     })
 }
@@ -4125,6 +4384,11 @@ pub struct LayoutPage {
     /// Characters printed sideways: the centre of each, and the quarter turns
     /// (clockwise) that set it upright.
     pub sideways: Vec<([f32; 2], u32)>,
+    /// The centre of each figure (0–9) printed upright.
+    pub upright_digits: Vec<[f32; 2]>,
+    /// The differences the page prints with a true minus sign, "4−9": a dash
+    /// between two numbers can be a range's, a minus cannot.
+    pub differences: Vec<String>,
     /// The numbers a source text counts its lines with, set in its margin
     /// (index into `lines`).
     pub line_numbers: std::collections::BTreeMap<usize, u32>,
@@ -4167,6 +4431,9 @@ pub struct LayoutPage {
     pub ocr: bool,
     /// The page is a scan and no local OCR could read it.
     pub scan_unread: bool,
+    /// The file does not say what the page's letters are: its questions are
+    /// shown as pictures (see `picture_unread_text`).
+    pub pictured: bool,
 }
 
 impl LayoutPage {
@@ -4409,13 +4676,24 @@ static NAVIGATION_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::n
         // (Matched in their printed capitals: the tail of a sentence
         // wrapped onto a line of its own, "… for / your answer", stays.)
         r"|(?-i:Your answer|Start your answer here)\.?|extra space is available on the next page if needed\.?",
+        // (What a space in the answer booklet is for.)
+        r"|(?:you may |please )?use this space to plan your (?:answer|work|essay|response|investigation)\.?|the space below can be used to plan your (?:answer|work)\b.*",
+        r"|space for (?:calculations?|rough work|working)[.:]?|(?-i:\[PAUSE\])|you should continue your answer on the next page if you need more space\.?",
+        r"|there is space for you to write notes on page \d+ of this answer book\.?",
         r"|save your work for question \d+ (?:as|in) (?:a|the) word[- ]processed document named \S+",
         r"|(?-i:QUESTION \d+ IS THE|LAST QUESTION IN SECTION [A-Z])",
         // (A notice on a page before the question it names.)
-        r"|question \d+ begins on (?:the next page|page \d+)\.?",
+        r"|question \d+ (?:begins|starts) on (?:the next page|page \d+)\.?",
+        // (The form at the top of an essay's answer pages, Economics Edexcel
+        // IAL Unit 3.)
+        r"|put a cross in the box\s*\S?\s*indicating the question from section [a-z] that you have chosen",
+        r"|for your (?:first|second|third) essay\. if you change your mind, put a line through the box",
+        r"|and then indicate your new question with a cross\b.*|please start your (?:first|second|third) essay response on page \d+\.?",
+        r"|you must answer (?:two|three) essays in this section\.?|essay choice \d\s*:.*|(?:question \d+\s*☐\s*){2,}",
         // (Edexcel's answer-form box for the alternative answered.)
         r"|chosen question number:.*",
         r"|(?:please )?write (?:your|the) chosen question number (?:here|in the box)\b.*",
+        r"|escribe el n[úu]mero de la (?:tarea|pregunta) (?:que has )?elegid[oa] aqu[íi]\b.*",
         r"|(?:if you answer|indicate (?:which|the (?:first|second|third))) question (?:\d+ |you are answering )(?:put|by marking) a cross in the box\b.*",
         r"|(?:your )?mind, put a line through the box and then indicate your new (?:question|answer) with a cross\b.*",
         // The board's copyright line, which OCR and WJEC also print above
@@ -4493,10 +4771,12 @@ fn is_answer_line_text(t: &str) -> bool {
 /// ("the ……… .").
 fn ends_gapped_sentence(t: &str) -> bool {
     static GAPPED_END_RE: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r"^([a-z]{2,})(?: [a-z]+)* (?:[.…]{5,} |_{3,} ?)\.(?:\s*[\[(]\d{1,2}(?: marks?)?[\])])?$").unwrap());
-    static UNIT_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(&format!(r"^(?:{ANSWER_UNITS})$")).unwrap());
-    GAPPED_END_RE.captures(t).is_some_and(|c| !UNIT_RE.is_match(&c[1]))
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^(?:([a-z]{2,})(?: [a-z]+)* )?(?:[.…]{5,} |_{3,} ?)\.(?:\s*[\[(]\d{1,2}(?: marks?)?[\])])?$").unwrap());
+    GAPPED_END_RE.captures(t).is_some_and(|c| c.get(1).is_none_or(|w| !UNIT_ONLY_RE.is_match(w.as_str())))
 }
+
+/// A unit and nothing else.
+static UNIT_ONLY_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(&format!(r"^(?:{ANSWER_UNITS})$")).unwrap());
 
 /// Words that open an instruction, never an answer label ("Name the gas
 /// ………", "Explain why …").
@@ -4752,6 +5032,9 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
     let n = pg.glyphs.len();
     let mut furniture: Vec<Option<FurnitureKind>> = vec![None; n];
     let mut is_space = vec![false; n];
+    for i in font_barcodes(pg) {
+        furniture[i] = Some(FurnitureKind::Barcode);
+    }
     for (i, g) in pg.glyphs.iter().enumerate() {
         // The text layer reports a sheared (simulated-italic) glyph's slant
         // as an angle (a Symbol α at 18.9°); rotated margin text is at 90°.
@@ -4853,7 +5136,7 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
             r[2] - r[0] >= 14.0 && r[3] - r[1] >= 8.0 && r[2] - r[0] >= 1.5 * (r[3] - r[1]) && inside(r) && !pg.glyphs.iter().any(held)
         };
         let cells: std::collections::BTreeSet<(usize, usize)> = regions.iter().filter(|r| inside(r)).chain(pg.images.iter().filter(alone)).map(cell).collect();
-        let print = pg.glyphs.iter().filter(|g| !is_space_char(g.ch) && g.cx() > x0 && g.cx() < x1 && g.cy() > y0 && g.cy() < y1).count();
+        let print = pg.glyphs.iter().filter(|g| !is_space_char(g.ch) && !matches!(g.ch, '.' | '_' | '…') && g.cx() > x0 && g.cx() < x1 && g.cy() > y0 && g.cy() < y1).count();
         if cells.len() >= 2 && print <= 260 && x1 - x0 <= 0.95 * pg.width {
             regions.retain(|r| !inside(r));
             regions.push([x0, y0, x1, y1]);
@@ -4996,6 +5279,8 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
     // single Markdown table block; rows of a table never interleave with
     // text beside it.
     let mut table_lines: Vec<LayoutLine> = Vec::new();
+    // (The grid of each.)
+    let mut titled: Vec<TableGrid> = Vec::new();
     // Blank axes to sketch on are answer space, like graph paper.
     let mut answer_grids: Vec<[f32; 4]> = blank_answer_axes(pg, &regions);
     answer_grids.extend(blank_corner_axes(pg, &regions));
@@ -5031,7 +5316,7 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
     for (grid, drawn_as_cells) in grids.iter().map(|g| (g, false)).chain(cell_grids.iter().map(|g| (g, true))).filter(|(g, _)| !pictured(g) && !of_drawing(g)) {
         // Row labels set just left of the grid, one per row ("R1", "15",
         // "R0" beside three rows of bit cells), are the table's first column.
-        let labelled = with_row_labels(grid, &items);
+        let labelled = with_row_labels(pg, grid, &items);
         let grid = labelled.as_ref().unwrap_or(grid);
         let (inside, rest): (Vec<Item>, Vec<Item>) = items.into_iter().partition(|it| grid.contains(it.cx(), it.cy()));
         items = rest;
@@ -5043,6 +5328,7 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
                 }
                 lp.tables.push([line.x0, line.y0, line.x1, line.y1]);
                 table_lines.push(line);
+                titled.push(grid.clone());
             }
             Err(back) if drawn_as_cells => items.extend(back),
             Err(back) => {
@@ -5061,7 +5347,7 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
                     let alone = |g: &&Glyph| within.iter().filter(|o| (o.oy - g.oy).abs() < 1.0 && (o.x0 - g.x1).max(g.x0 - o.x1) < g.size).count() <= 3;
                     grid.xs.len() >= 7 && grid.ys.len() >= 7 && within.len() * 8 <= cells && within.iter().all(alone)
                 };
-                if ruled && !drawn_on && (!printed || lettered()) && plotted(pg, rect, &grid.xs, &grid.ys) {
+                if !drawn_on && (ruled && (!printed || lettered()) && plotted(pg, rect, &grid.xs, &grid.ys) || holds_bars(pg, rect)) {
                     charts.push(rect);
                 } else if grid.xs.len() >= 7 && grid.ys.len() >= 7 && !drawn_on && (empty || only_scales(grid, &back)) {
                     answer_grids.push(rect);
@@ -5109,7 +5395,7 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
     // ── Lines ────────────────────────────────────────────────────────────
     let lines = group_lines(pg, items);
     let mut built: Vec<LayoutLine> = Vec::new();
-    for line_items in lines {
+    for line_items in lines.into_iter().flat_map(|l| part_program_tag(pg, l)) {
         let glyphs: Vec<usize> = line_items.iter().flat_map(|it| it.glyphs.iter().copied()).collect();
         let (x0, x1, y0, y1) = union_box(&line_items);
         let first_glyph = line_items
@@ -5140,8 +5426,17 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
         built.push(LayoutLine { x0, x1, y0, y1, baseline: base, size, text, glyphs, furniture: None, bold_lead, unplaced, code: false, char_width: 0.0 });
     }
     attach_option_letters(pg, &mut built);
+    letters_before_entries(pg, &mut built);
+    raise_centred_numbers(pg, &mut built);
     join_wrapped_cells(pg, &mut built);
     join_two_line_sides(&mut built);
+    seat_loose_stops(&mut built);
+    label_arrows(pg, &mut built);
+    title_tables(pg, &mut built, &mut table_lines, &titled);
+    head_tables(&mut built, &lp.tables);
+    seat_low_labels(pg, &mut built);
+    table_of_signs(pg, &mut built);
+    show_choice_boxes(pg, &mut built, &lp.tick_boxes);
     regions.extend(charts.iter().copied());
     // A drawing with a scale along it is a chart, whatever it is drawn with
     // (the lines of a spectrum are all upright: Chemistry OCR-B Jun 2022).
@@ -5213,15 +5508,20 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
             k - 1 == i || !(o[0] >= r[0] - 1.0 && o[1] >= r[1] - 1.0 && o[2] <= r[2] + 1.0 && o[3] <= r[3] + 1.0)
         });
     }
+    let points: Vec<[f32; 4]> = built.iter().filter_map(|l| labelled_points(pg, l)).filter(|r| !regions.iter().chain(&answer_grids).chain(&lp.tables).any(|o| meets(o, r))).collect();
+    regions.extend(points);
     // A matching task ("Draw one line from each …") is one picture: its
     // boxes, their words and its column headings. So is a sum or a drawing
     // to complete.
     let mut tasks = matching_tasks(pg, &built);
-    tasks.extend(completion_tasks(pg, &built, &regions, &lp.tables, &grids));
+    tasks.extend(completion_tasks(pg, &built, &regions, &lp.tables, &grids, &lp.parts));
+    tasks.extend(captioned_schemes(pg, &built, &regions, &lp.parts));
     for m in &tasks {
         regions.retain(|r| !(r[0] < m[2] && r[2] > m[0] && r[1] < m[3] && r[3] > m[1]));
     }
     regions.extend(tasks.iter().copied());
+    let taken: Vec<[f32; 4]> = lp.tables.iter().chain(&lp.text_grids).chain(&answer_grids).chain(&tasks).chain(&lp.inline_images).copied().collect();
+    whole_drawings(pg, &built, &mut regions, &lp.parts, &taken, &shapes);
     // Labels in a row under drawings side by side, one to each ("ethene" and
     // "ethane", "A B C D"), are printed with their drawings: in the text
     // after the picture nothing says which is whose.
@@ -5250,9 +5550,19 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
         if other && (up.is_empty() || down.is_empty()) && (if below { over <= 1 } else { under <= 1 }) {
             continue;
         }
-        for (k, b) in if below { down } else { up } {
+        for (k, b) in set {
             regions[*k] = both_boxes(regions[*k], b);
             captions.push(*i);
+        }
+        // (A label of two lines goes whole: "Solution of compound" over
+        // "dissolved in dilute hydrochloric acid", OCR A Chemistry Jun 2024
+        // P2 Q21.)
+        let next = (*i + 1..built.len()).find(|&n| built[n].x0 < l.x1 && built[n].x1 > l.x0).filter(|n| !below && !captions.contains(n));
+        if let Some((n, rest)) = next.and_then(|n| Some((n, second_lines(pg, &built[n], up)?))) {
+            for (k, b) in rest {
+                regions[k] = both_boxes(regions[k], &b);
+            }
+            captions.push(n);
         }
     }
     for (r, letters) in lettered_drawings(&built, &regions, &lp.parts) {
@@ -5267,7 +5577,12 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
         print.clone().count() == 0 || print.filter(|g| g.angle.abs() > 1.0).count() == 0
     };
     lp.blank_grids = answer_grids.iter().copied().filter(blank).collect();
+    // ("© OCR 2018" at the foot of the page, level with its last answer line.)
+    static CREDIT_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^\$\{\}_\{\\text\{©\}[^$]*\$\s*").unwrap());
     for l in built.iter_mut().filter(|l| !l.code) {
+        if let Some(m) = CREDIT_RE.find(&l.text).filter(|m| m.end() < l.text.len()) {
+            l.text = l.text[m.end()..].to_string();
+        }
         if let Some(text) = even_dots(&l.text) {
             l.text = text;
         }
@@ -5313,14 +5628,28 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
             // on the molecule of OCR A Chemistry Jun 2017 Q6.)
             let s = l.size.max(4.0);
             let atom = printed <= 2 && plain_line(&l.text).bytes().all(|c| c.is_ascii_digit()) && lettering.iter().any(|b| l.x0 <= b[2] && l.x1 >= b[0] && (b[1] - l.y1).max(l.y0 - b[3]) <= 0.4 * s);
-            if kinds[i].is_some() || l.code || printed > 24 || l.bold_lead && !atom || kept_beside_figure(pg.width, l) || reads_as_sentence(pg, &built, l) {
+            if kinds[i].is_some() || l.code || printed > 24 || l.bold_lead && !atom && !points_into(pg, &furniture, l, &regions) || kept_beside_figure(pg.width, l) || reads_as_sentence(pg, &built, l) {
                 continue;
             }
             let near = labels.iter().any(|b| l.x0 <= b[2] + 1.5 * s && l.x1 >= b[0] - 1.5 * s && l.y0 <= b[3] + 1.5 * s && l.y1 >= b[1] - 1.5 * s);
-            if near || atom {
+            if near || atom || printed == 1 && points_into(pg, &furniture, l, &regions) {
                 kinds[i] = Some(FurnitureKind::Figure);
             }
         }
+    }
+    for i in asked_letters(&built, &kinds) {
+        let letter = built[i].glyphs[0];
+        // (With the marks printed at the end of its line.)
+        let tag = plain_line(&built[i].text).trim_end().rfind('[').map(|at| plain_line(&built[i].text).trim_end()[at..].to_string()).filter(|t| t.ends_with(']'));
+        built[i].text = match &tag {
+            Some(tag) => format!("{} {tag}", pg.glyphs[letter].ch),
+            None => pg.glyphs[letter].ch.to_string(),
+        };
+        let from = built[i].glyphs.iter().rposition(|&g| pg.glyphs[g].ch == '[').filter(|_| tag.is_some()).unwrap_or(built[i].glyphs.len());
+        let kept: Vec<usize> = std::iter::once(letter).chain(built[i].glyphs[from..].iter().copied()).collect();
+        built[i].x1 = kept.iter().map(|&g| pg.glyphs[g].x1).fold(f32::MIN, f32::max);
+        built[i].glyphs = kept;
+        kinds[i] = None;
     }
     let ruled: Vec<Option<String>> = (0..built.len()).map(|i| kinds[i].is_none().then(|| ruled_gaps(pg, &built, i, &rule_used)).flatten()).collect();
     // A sentence whose gap has the next line to itself, but for its full stop.
@@ -5411,6 +5740,8 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
     lp.typed = crate::emphasis::typed_letters(pg, &lp.lines);
     lp.runs = text_runs(pg, &lp);
     lp.turned_lines = turned_lines(pg);
+    lp.differences = lp.lines.iter().flat_map(|l| printed_differences(pg, l)).collect();
+    lp.upright_digits = pg.glyphs.iter().filter(|g| g.ch.is_ascii_digit() && g.angle.abs() < 5.0).map(|g| [g.cx(), g.cy()]).collect();
     lp.sideways = pg.glyphs.iter().filter(|g| !is_space_char(g.ch)).filter_map(|g| Some(([g.cx(), g.cy()], quarter_turns(g.angle)?))).collect();
     let ladders = level_ladders(&lp);
     lp.parts.extend(ladders);
@@ -5418,7 +5749,119 @@ pub fn layout_page(pg: &PageGlyphs) -> LayoutPage {
     lp.blank_strays = blank;
     lp.strays = strays;
     lp.small_strays = small;
+    if names_unsure(pg) {
+        let bar_code = pg.glyphs.iter().zip(&furniture).filter(|(g, f)| **f == Some(FurnitureKind::Barcode) && g.y1 < 0.5 * pg.height).map(|(g, _)| g.y1).fold(0.0, f32::max);
+        picture_unread_text(&mut lp, bar_code);
+    }
     lp
+}
+
+/// The bars of a bar code set as letters of a font of their own (no name for
+/// any of them), and the number printed with it ("* 0000800000002 *", CIE
+/// from 2025).
+fn font_barcodes(pg: &PageGlyphs) -> Vec<usize> {
+    let mut rows: Vec<Vec<usize>> = Vec::new();
+    for (i, g) in pg.glyphs.iter().enumerate().filter(|(_, g)| !is_space_char(g.ch) && g.angle.abs() < 1.0) {
+        match rows.iter_mut().find(|r| (pg.glyphs[r[0]].oy - g.oy).abs() < 0.5 && pg.glyphs[r[0]].font == g.font) {
+            Some(r) => r.push(i),
+            None => rows.push(vec![i]),
+        }
+    }
+    let edge = |g: &Glyph| g.y1 < 0.09 * pg.height || g.y0 > 0.91 * pg.height;
+    let mut out = Vec::new();
+    for row in rows.iter().filter(|r| r.len() >= 10 && edge(&pg.glyphs[r[0]])) {
+        let bars = row.iter().all(|&i| pg.glyphs[i].ch == UNKNOWN_GLYPH);
+        let numbers: String = row.iter().map(|&i| pg.glyphs[i].ch).collect();
+        let inner = numbers.trim_matches('*');
+        let number = numbers.starts_with('*') && numbers.ends_with('*') && inner.len() >= 8 && inner.chars().all(|c| c.is_ascii_digit());
+        if bars || number {
+            out.extend(row);
+        }
+    }
+    out
+}
+
+/// Most of the page is set in a font that the program joining the paper's
+/// pages made of all its fonts ("AllAndNone", CIE from 2025), whose names
+/// for its signs were guessed from their looks: "r > 0" reads "r 2 0", and
+/// "−π ≤ θ" reads "-r G i". (Its digits and capitals read right.)
+fn names_unsure(pg: &PageGlyphs) -> bool {
+    let (mut unsure, mut all) = (0, 0);
+    for g in pg.glyphs.iter().filter(|g| !is_space_char(g.ch)) {
+        all += 1;
+        unsure += usize::from(joined_font(g));
+    }
+    unsure >= 20 && 2 * unsure >= all
+}
+
+fn joined_font(g: &Glyph) -> bool {
+    g.font.starts_with("AllAndNone")
+}
+
+/// What little of a page is set in that font, where the rest is not, cannot
+/// be read either: its signs and small letters are unknown.
+fn doubt_joined_font(out: &mut PageGlyphs) {
+    if names_unsure(out) {
+        return;
+    }
+    for g in out.glyphs.iter_mut().filter(|g| joined_font(g) && !is_space_char(g.ch) && !g.ch.is_ascii_digit() && !g.ch.is_uppercase()) {
+        g.ch = UNKNOWN_GLYPH;
+    }
+}
+
+/// Turns the text of a page that cannot be read reliably into pictures of
+/// it, one for each question or part, with the question's number and the
+/// marks as text: the map of the paper needs them, and they are digits. (A
+/// part's label is in its picture.)
+/// `top`: where the page's bar code ends.
+fn picture_unread_text(lp: &mut LayoutPage, top: f32) {
+    static LABEL_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(\d{1,2}\b)?\s*(\((?:[a-h]|[ivx]{1,4})\))?\s*(\((?:[ivx]{1,4})\))?").unwrap());
+    static MARKS_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\[\d{1,2}\]$").unwrap());
+    let mut blocks: Vec<(Vec<String>, Vec<String>, [f32; 4], f32)> = Vec::new();
+    let lines = std::mem::take(&mut lp.lines);
+    let column = lines.iter().map(|l| l.x0).fold(f32::MAX, f32::min);
+    for l in &lines {
+        let t = plain_line(&l.text);
+        let c = LABEL_RE.captures(&t);
+        let label = |i: usize| c.as_ref().and_then(|c| c.get(i)).map(|m| m.as_str().to_string());
+        let number = label(1).filter(|_| l.x0 <= column + 12.0);
+        let labels: Vec<String> = if number.is_some() || label(1).is_none() { number.into_iter().chain(label(2)).chain(label(3)).collect() } else { Vec::new() };
+        let marks = MARKS_RE.find(t.trim_end()).map(|m| m.as_str().to_string());
+        let b = [l.x0, l.y0, l.x1, l.y1];
+        // (Tall brackets and integrals reach over the lines about them.)
+        match blocks.last_mut() {
+            Some(o) if labels.is_empty() && o.1.is_empty() && l.y0 - o.2[3] <= 3.0 * l.size.min(12.0) => {
+                o.2 = both_boxes(o.2, b);
+                o.1.extend(marks);
+            }
+            _ => blocks.push((labels, marks.into_iter().collect(), b, l.size)),
+        }
+    }
+    // A drawing goes with the text over it.
+    for f in std::mem::take(&mut lp.figures) {
+        match blocks.iter_mut().filter(|o| o.2[1] <= f[1]).next_back() {
+            Some(o) => o.2 = both_boxes(o.2, f),
+            None => lp.figures.push(f),
+        }
+    }
+    let line = |text: String, x0: f32, y: f32, size: f32| LayoutLine { x0, x1: x0 + 1.0, y0: y - 0.2, y1: y, baseline: y, size, text, glyphs: Vec::new(), furniture: None, bold_lead: true, unplaced: 0, code: false, char_width: 0.0 };
+    for (labels, marks, b, size) in blocks {
+        let r = [b[0] - 3.0, (b[1] - 3.0).max(top + 0.5), b[2] + 3.0, b[3] + 3.0];
+        if let Some(number) = labels.into_iter().next().filter(|n| n.starts_with(|c: char| c.is_ascii_digit())) {
+            lp.lines.push(line(number, b[0], r[1] - 0.3, size));
+        }
+        lp.figures.push(r);
+        lp.lines.extend(marks.into_iter().map(|m| line(m, b[2] - 20.0, r[3] + 0.5, size)));
+    }
+    lp.runs.clear();
+    lp.parts.clear();
+    lp.strays.clear();
+    lp.blank_strays.clear();
+    lp.small_strays.clear();
+    lp.turned_lines.clear();
+    lp.flow.clear();
+    lp.typed.clear();
+    (lp.ocr, lp.pictured) = (true, true);
 }
 
 /// A bullet of a smaller size, set a little above the line it opens, stands
@@ -5854,10 +6297,15 @@ fn quarter_turns(angle: f32) -> Option<u32> {
 /// The quarter turns, clockwise, that set a picture of `r` upright: a chart
 /// printed sideways on its page has nearly all its print turned one way, its
 /// caption included (Figure 5a of Edexcel A Geography Jun 2022's booklet).
-/// One with a turned axis title alone is upright.
+/// One with a turned axis title alone is upright, and so is one with the
+/// values of its scale upright, whatever names stand up under its bars
+/// (Edexcel A Biology Jun 2018 P1 Q8).
 pub fn turned_print(lp: &LayoutPage, r: &[f32; 4]) -> u32 {
     let inside = |x: f32, y: f32| x > r[0] && x < r[2] && y > r[1] && y < r[3];
     let upright: usize = lp.runs.iter().filter(|t| t.furniture != Some(FurnitureKind::Rotated) && inside((t.rect[0] + t.rect[2]) * 0.5, (t.rect[1] + t.rect[3]) * 0.5)).map(|t| t.chars).sum();
+    if lp.upright_digits.iter().filter(|c| inside(c[0], c[1])).count() >= 4 {
+        return 0;
+    }
     let turned = |n: u32| lp.sideways.iter().filter(move |(c, t)| *t == n && inside(c[0], c[1])).map(|(c, _)| c[0]);
     // (Values, an axis title and a caption: three lines or more. A credit up
     // the side of a photograph is one.)
@@ -6057,6 +6505,44 @@ fn reads_as_sentence(pg: &PageGlyphs, all: &[LayoutLine], line: &LayoutLine) -> 
 /// "Answer(b)(ii)  [1]", with the allocation it may close with.
 static ANSWER_LABEL_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^Answer\s*(?:\([a-z]{1,4}\)\s*)+(?:[A-Za-z]{1,2}\s*=\s*)?(\[\d{1,2}\])?$").unwrap());
 
+/// What labels a space for rough work ("Workings:", "Space for working"),
+/// standing alone at its head.
+static WORKING_LABEL_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(?i:(?:space for )?(?:your )?workings?(?: space)?\s*:?)$").unwrap());
+
+/// A unit printed alone after a ruled space ("______ cm³"), or the sign set
+/// over a dotted one ("± ………"): the rest of an answer line.
+/// (Not what stands at the end of a drawing's line: the "V" of an axis.)
+fn beside_answer_space(pg: &PageGlyphs, all: &[LayoutLine], idx: usize, rule_used: &[bool], regions: &[[f32; 4]]) -> bool {
+    let line = &all[idx];
+    let s = line.size.max(6.0);
+    let t: String = line.text.replace("\\mathrm{", "").replace("\\text{", "").replace("\\%", "%").chars().filter(|c| !matches!(c, '$' | '{' | '}' | '^' | ' ')).collect();
+    if matches!(t.as_str(), "\\pm" | "±") {
+        return all.iter().enumerate().any(|(i, o)| i != idx && ANSWER_RUN_RE.is_match(&o.text) && o.x0 < line.x0 && o.x1 > line.x1 && o.baseline >= line.baseline && o.baseline - line.baseline <= 0.8 * s);
+    }
+    UNIT_ONLY_RE.is_match(&t)
+        && pg.rules.iter().enumerate().any(|(ri, r)| {
+            let drawn = || regions.iter().any(|g| r.x0 < g[2] + 1.0 && r.x1 > g[0] - 1.0 && r.cy() > g[1] - 3.0 && r.cy() < g[3] + 3.0);
+            !rule_used[ri] && r.w() >= 4.0 * s && r.x1 <= line.x0 + 1.0 && r.x1 >= line.x0 - 1.5 * s && r.cy() >= line.baseline - 0.5 * s && r.cy() <= line.baseline + 0.6 * s && !drawn()
+        })
+}
+
+/// The letter of an answer line, "A ………".
+static LETTERED_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^[A-Z]\s*[.…_\s]{3,}(?:\[\d{1,2}\])?$").unwrap());
+
+/// A name over what somebody says, printed beside their picture: "Gérard"
+/// over "J’aimerais voir beaucoup de destinations différentes …" (CIE French
+/// Jun 2024 P2 Q5).
+fn names_paragraph(pg: &PageGlyphs, all: &[LayoutLine], idx: usize, regions: &[[f32; 4]]) -> bool {
+    let line = &all[idx];
+    let s = line.size.max(4.0);
+    let outside = |l: &LayoutLine| !regions.iter().any(|r| l.x0 < r[2] && l.x1 > r[0] && l.y0 < r[3] && l.y1 > r[1]);
+    let printed = |l: &LayoutLine| l.glyphs.iter().filter(|&&g| !is_space_char(pg.glyphs[g].ch)).count();
+    line.bold_lead
+        && outside(line)
+        && line.text.trim_start_matches(|c: char| !c.is_alphanumeric()).starts_with(char::is_uppercase)
+        && all.iter().any(|o| (o.x0 - line.x0).abs() <= 1.5 && (0.8 * s..=1.6 * s).contains(&(o.baseline - line.baseline)) && !o.bold_lead && !o.code && printed(o) >= 25 && plain_line(&o.text).split_whitespace().count() >= 5 && outside(o))
+}
+
 fn classify_line_furniture(pg: &PageGlyphs, all: &[LayoutLine], idx: usize, rule_used: &[bool], regions: &[[f32; 4]], answer_grids: &[[f32; 4]], charts: &[[f32; 4]]) -> Option<FurnitureKind> {
     let line = &all[idx];
     let t = line.text.trim();
@@ -6094,7 +6580,6 @@ fn classify_line_furniture(pg: &PageGlyphs, all: &[LayoutLine], idx: usize, rule
             .is_some_and(|o| o.text.trim_end().ends_with(|c: char| c.is_alphabetic() || c == ','));
     // (So is what its question asks to complete: the bounds of an interval,
     // or the start of an answer, "1s² ………"; not the letter of one, "A ………".)
-    static LETTERED_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^[A-Z]\s*[.…_\s]{3,}(?:\[\d{1,2}\])?$").unwrap());
     let begun = || t.trim_start_matches('$').starts_with(char::is_alphanumeric) && !t.contains('\t') && is_answer_line_text(t) && !LETTERED_RE.is_match(plain_line(t).trim());
     if ends_sentence || (BOUNDS_RE.is_match(&t.replace('$', "")) || begun()) && to_complete(all, idx) {
         return None;
@@ -6104,7 +6589,7 @@ fn classify_line_furniture(pg: &PageGlyphs, all: &[LayoutLine], idx: usize, rule
         return Some(FurnitureKind::AnswerLine);
     }
     // (The label of a space that prints no line of its own: "Answer(b)(ii)".)
-    if ANSWER_LABEL_RE.is_match(plain_line(t).replace('$', "").trim()) {
+    if ANSWER_LABEL_RE.is_match(plain_line(t).replace('$', "").trim()) || WORKING_LABEL_RE.is_match(plain_line(t).trim()) || beside_answer_space(pg, all, idx, rule_used, regions) {
         return Some(FurnitureKind::AnswerPrompt);
     }
     let heading = line.bold_lead && t.chars().next().is_some_and(|c| c.is_ascii_digit());
@@ -6118,6 +6603,13 @@ fn classify_line_furniture(pg: &PageGlyphs, all: &[LayoutLine], idx: usize, rule
     if NAVIGATION_RE.is_match(&plain_text) || PRINTED_ON_RE.is_match(&plain_text) {
         return Some(FurnitureKind::Navigation);
     }
+    // What is to be written in the space under it ("PLAN:", "ARTICLE:"), with
+    // no text there of its own.
+    static WRITTEN_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(?:PLAN|ARTICLE|LETTER|REPORT|REVIEW|SPEECH|LEAFLET|ESSAY):$").unwrap());
+    let to_be_written = || !all.iter().any(|o| (1.0..=5.0 * s).contains(&(o.baseline - line.baseline)) && !is_answer_line_text(o.text.trim()));
+    if WRITTEN_RE.is_match(plain_text.trim()) && to_be_written() {
+        return Some(FurnitureKind::Navigation);
+    }
     // The rest of a blank page's notice ("BLANK PAGE / PLEASE DO NOT WRITE /
     // ON THIS PAGE"), on the page that carries it.
     if BLANK_NOTICE_RE.is_match(plain_line(t).trim()) && all.iter().any(|o| plain_line(&o.text).trim().eq_ignore_ascii_case("blank page")) {
@@ -6126,6 +6618,14 @@ fn classify_line_furniture(pg: &PageGlyphs, all: &[LayoutLine], idx: usize, rule
     // (The box for the number of the alternative answered.)
     if QUESTION_NO_RE.is_match(plain_line(t).trim()) {
         return Some(FurnitureKind::AnswerPrompt);
+    }
+    // The list of whose pictures and texts a booklet prints, under its own
+    // heading ("Acknowledgments", Edexcel Geography Jun 2022 P1).
+    static THANKS_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^acknowledge?ments?\s*:?$").unwrap());
+    static THANKED_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:acknowledges?\b.*\bsources?|permission\b.*\breproduce|reproduce\b.*\bpermission|copyright\s+(?:holders?|material))\b").unwrap());
+    let thanks = |l: &LayoutLine| THANKS_RE.is_match(plain_line(&l.text).trim());
+    if all.iter().any(|o| thanks(o) && o.y0 <= line.y0 + 1.0 && all.iter().any(|n| n.y0 > o.y0 && n.y0 - o.y0 <= 5.0 * s && THANKED_RE.is_match(&plain_line(&n.text)))) {
+        return Some(FurnitureKind::Footer);
     }
     // The publisher's small-print notices at the foot of a page (copyright
     // acknowledgements): a block of small lines one of which names it.
@@ -6148,9 +6648,13 @@ fn classify_line_furniture(pg: &PageGlyphs, all: &[LayoutLine], idx: usize, rule
     let printed = line.glyphs.iter().filter(|&&g| !is_space_char(pg.glyphs[g].ch)).count();
     let plain_len = if printed > 0 { printed } else { t.replace('$', "").chars().count() };
     // (A caption, a mark allocation or a part label is never a label.)
-    let keep = wrapped || kept_beside_figure(pg.width, line);
+    static BESIDE_RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^•\s*\S+\s+\S|^(?:Extract|Source|Item|Text|Resource|Passage|Document) (?:[A-Z]|\d{1,2})$").unwrap());
+    let (cx, cy) = ((line.x0 + line.x1) * 0.5, (line.y0 + line.y1) * 0.5);
+    // (Nor is an entry of a list or the heading of a source, outside it.)
+    let beside = || BESIDE_RE.is_match(plain_line(t).trim()) && !regions.iter().any(|r| cx >= r[0] && cx <= r[2] && cy >= r[1] && cy <= r[3]);
+    let keep = wrapped || kept_beside_figure(pg.width, line) || beside() || names_paragraph(pg, all, idx, regions);
     if !heading && !keep && plain_len <= 24 {
-        let (cx, cy) = ((line.x0 + line.x1) * 0.5, (line.y0 + line.y1) * 0.5);
         let _ = rule_used;
         if regions.iter().any(|r| cx >= r[0] - 18.0 && cx <= r[2] + 18.0 && cy >= r[1] - 18.0 && cy <= r[3] + 18.0) {
             return Some(FurnitureKind::Figure);
@@ -6210,10 +6714,15 @@ fn classify_line_furniture(pg: &PageGlyphs, all: &[LayoutLine], idx: usize, rule
     // touches a neighbouring body line (an exponent, a stacked limit) is not
     // page furniture.
     // (Answer space is no body line: "© OCR 2024" under the last dotted line.)
+    // (Nor is another line of the page's furniture: "Turn over" over a number.)
+    let furnishes = |o: &LayoutLine| {
+        let t = plain_line(&o.text);
+        o.y0 > 0.915 * pg.height && !t.chars().all(|c| c.is_ascii_digit()) && HEADER_FOOTER_RE.is_match(t.trim())
+    };
     // Clear of every body line above or below it by `ems` of its size.
     let clear_by = |ems: f32| {
         !all.iter().enumerate().any(|(j, o)| {
-            j != idx && !is_answer_line_text(&o.text) && {
+            j != idx && !is_answer_line_text(&o.text) && !furnishes(o) && {
                 let s = line.size.max(o.size).max(4.0);
                 let hov = o.x1 >= line.x0 - 2.0 * s && o.x0 <= line.x1 + 2.0 * s;
                 let vgap = (o.y0.max(line.y0) - o.y1.min(line.y1)).max(0.0);
@@ -6279,6 +6788,49 @@ fn to_complete(all: &[LayoutLine], idx: usize) -> bool {
     false
 }
 
+/// The letters a question lists as what it asks about, each at the start of
+/// its own answer line: "Identify the stages of the cell cycle shown by:",
+/// then "P ………", "Q ………" and "R ………" (Biology WJEC England AS Oct 2020 Q5).
+/// The sentence says nothing without them. Two or more, under a line that
+/// stops at a colon or in mid-sentence.
+fn asked_letters(all: &[LayoutLine], kinds: &[Option<FurnitureKind>]) -> Vec<usize> {
+    static TAG_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\s*[\[(]\d{1,2}(?: marks?)?[\])]\s*$").unwrap());
+    let lettered = |i: usize| kinds[i] == Some(FurnitureKind::AnswerLine) && LETTERED_RE.is_match(plain_line(&all[i].text).trim());
+    let mut order: Vec<usize> = (0..all.len()).filter(|&i| kinds[i].is_none() || kinds[i] == Some(FurnitureKind::AnswerLine)).collect();
+    order.sort_by(|&a, &b| all[a].baseline.total_cmp(&all[b].baseline));
+    let mut out = Vec::new();
+    let mut k = 1;
+    while k < order.len() {
+        let run = order[k..].iter().take_while(|&&i| lettered(i)).count();
+        let above = &all[order[k - 1]];
+        let asks = plain_line(&above.text);
+        let asks = TAG_RE.replace(asks.trim(), "");
+        let close = all[order[k]].baseline - above.baseline <= 3.0 * above.size.max(4.0);
+        if run >= 2 && close && kinds[order[k - 1]].is_none() && asks.chars().count() > 12 && asks.ends_with(|c: char| c == ':' || c.is_lowercase()) {
+            out.extend(&order[k..k + run]);
+        }
+        k += run.max(1);
+    }
+    out
+}
+
+/// A lone capital just off the edge of a figure that holds others like it:
+/// the label at the end of a pointer that leads out of the picture ("P" beside
+/// the photograph with Q and R on it). (A to E may be the letter of an option
+/// whose picture it stands beside.)
+fn points_into(pg: &PageGlyphs, furniture: &[Option<FurnitureKind>], line: &LayoutLine, regions: &[[f32; 4]]) -> bool {
+    let mut ink = line.glyphs.iter().map(|&i| &pg.glyphs[i]).filter(|g| !is_space_char(g.ch));
+    let (Some(own), None) = (ink.next(), ink.next()) else { return false };
+    let capital = |g: &Glyph| g.ch.is_ascii_uppercase() && !('A'..='E').contains(&g.ch) && (g.size - own.size).abs() <= 0.5;
+    let alone = |g: &Glyph| !pg.glyphs.iter().any(|o| o.idx != g.idx && !is_space_char(o.ch) && (o.oy - g.oy).abs() <= 1.0 && (o.x0 - g.x1).max(g.x0 - o.x1) <= 0.6 * g.size);
+    let s = own.size.max(4.0);
+    capital(own)
+        && regions.iter().any(|r| {
+            let level = own.cy() > r[1] && own.cy() < r[3] || own.cx() > r[0] && own.cx() < r[2];
+            level && box_gap(&[own.x0, own.y0, own.x1, own.y1], r) <= 1.5 * s && pg.glyphs.iter().zip(furniture).any(|(g, f)| *f == Some(FurnitureKind::Figure) && g.idx != own.idx && capital(g) && g.cx() > r[0] && g.cx() < r[2] && g.cy() > r[1] && g.cy() < r[3] && alone(g))
+        })
+}
+
 /// A short prompt line ("Answer", "x =", "dy/dx =", "a = … b = …") whose
 /// answer is written on a rule directly to its right.
 fn is_answer_prompt(pg: &PageGlyphs, line: &LayoutLine, rule_used: &[bool]) -> bool {
@@ -6301,8 +6853,10 @@ fn is_answer_prompt(pg: &PageGlyphs, line: &LayoutLine, rule_used: &[bool]) -> b
     let s = line.size.max(6.0);
     // A short label followed on its own baseline by a long fill-in rule
     // ("Function 1 ______", "Working ______", "Advantage ______").
+    // (A numbered one may close with a colon: "Reason 1: ______".)
+    static NUMBERED_LABEL_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^\p{Lu}\p{Ll}+ \d:$").unwrap());
     let labelled_space = words <= 4
-        && !plain.ends_with(['.', '?', '!', ':', ';'])
+        && (!plain.ends_with(['.', '?', '!', ':', ';']) || NUMBERED_LABEL_RE.is_match(plain))
         && pg.rules.iter().enumerate().any(|(ri, r)| {
             !rule_used[ri]
                 && r.w() >= 8.0 * s
@@ -6481,6 +7035,17 @@ fn is_axis(pg: &PageGlyphs, b: [f32; 4]) -> bool {
     })
 }
 
+/// The colour a box is filled in; white where it is not.
+fn fill_of(pg: &PageGlyphs, b: &[f32; 4]) -> [u8; 3] {
+    let same = |k: usize| pg.paths.get(k).is_some_and(|p| [p.x0, p.y0, p.x1, p.y1].iter().zip(b).all(|(a, b)| (a - b).abs() <= 1.5) && axis_rectangles(&p.pts).len() == 1);
+    pg.fills.iter().filter(|(k, _)| same(**k)).max_by_key(|(k, _)| **k).map_or([255; 3], |(_, c)| *c)
+}
+
+/// Whether two colours are told apart in print.
+fn unlike(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter().zip(&b).any(|(a, b)| a.abs_diff(*b) >= 24)
+}
+
 /// The empty boxes to tick beside the statements of a page: near-square,
 /// nothing in them, and standing clear of every other stroke.
 fn tick_boxes(pg: &PageGlyphs) -> Vec<[f32; 4]> {
@@ -6499,8 +7064,39 @@ fn tick_boxes(pg: &PageGlyphs) -> Vec<[f32; 4]> {
     let alone = |b: &[f32; 4]| {
         pg.paths.iter().map(|p| [p.x0, p.y0, p.x1, p.y1]).filter(|p| (p[2] - p[0]) * (p[3] - p[1]) < 0.5 * pg.width * pg.height).all(|p| box_gap(&p, b) >= 3.0 || (0..4).all(|k| (p[k] - b[k]).abs() <= 1.5))
     };
+    // (The boxes to tick are alike: those of a chart's key are each filled in
+    // their own colour.)
+    let sample = |b: &[f32; 4]| {
+        let level = |o: &[f32; 4]| (o[1] - b[1]).abs() <= 2.0 && (o[3] - b[3]).abs() <= 2.0 || (o[0] - b[0]).abs() <= 2.0 && (o[2] - b[2]).abs() <= 2.0;
+        boxes.iter().any(|o| level(o) && unlike(fill_of(pg, o), fill_of(pg, b)))
+    };
     let beside_text = |b: &[f32; 4]| pg.glyphs.iter().any(|g| !is_space_char(g.ch) && g.cy() > b[1] - 4.0 && g.cy() < b[3] + 4.0 && (g.x0 >= b[2] || g.x1 <= b[0]));
-    boxes.iter().filter(|b| empty(b) && alone(b) && beside_text(b)).copied().collect()
+    boxes.iter().filter(|b| empty(b) && alone(b) && beside_text(b) && !sample(b)).copied().collect()
+}
+
+/// Answers side by side, each with an empty box to tick, "Germany ☐  USA ☐"
+/// (WJEC GCSE Maths Jun 2022 Q1): without the boxes nothing says that they are
+/// a choice.
+fn show_choice_boxes(pg: &PageGlyphs, lines: &mut [LayoutLine], boxes: &[[f32; 4]]) {
+    for line in lines.iter_mut().filter(|l| !l.code && l.text.contains('\t') && !l.text.contains('$')) {
+        let mid = 0.5 * (line.y0 + line.y1);
+        let mut own: Vec<&[f32; 4]> = boxes.iter().filter(|b| b[1] < mid && b[3] > mid && b[2] > line.x0 - 60.0 && b[0] < line.x1 + 60.0).collect();
+        own.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let labels: Vec<&str> = line.text.split('\t').collect();
+        if own.len() < 2 || own.len() != labels.len() {
+            continue;
+        }
+        let ink: Vec<f32> = line.glyphs.iter().map(|&g| &pg.glyphs[g]).filter(|g| !is_space_char(g.ch)).map(Glyph::cx).collect();
+        let printed = |from: f32, to: f32| ink.iter().any(|x| *x > from && *x < to);
+        // One label before each box and nothing after the last, or the other
+        // way round.
+        let after = (0..own.len()).all(|i| printed(if i == 0 { f32::MIN } else { own[i - 1][2] }, own[i][0])) && !printed(own[own.len() - 1][2], f32::MAX);
+        let before = !printed(f32::MIN, own[0][0]) && (0..own.len()).all(|i| printed(own[i][2], own.get(i + 1).map_or(f32::MAX, |b| b[0])));
+        if after || before {
+            let shown: Vec<String> = labels.iter().map(|l| if after { format!("{} ☐", l.trim()) } else { format!("☐ {}", l.trim()) }).collect();
+            line.text = shown.join("\t");
+        }
+    }
 }
 
 /// The answers a paper fills in for its examples: a cross in one option's box
@@ -6584,7 +7180,7 @@ static LINE_TASK_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::ne
 /// of boxes to put in order (WJEC Chemistry U1 Jun 2022 Q5), or a diagram
 /// that is so far one line between its labels ("air" over the surface,
 /// "water" under it; Edexcel A Biology Jun 2021 Q6).
-fn completion_tasks(pg: &PageGlyphs, lines: &[LayoutLine], regions: &[[f32; 4]], tables: &[[f32; 4]], grids: &[TableGrid]) -> Vec<[f32; 4]> {
+fn completion_tasks(pg: &PageGlyphs, lines: &[LayoutLine], regions: &[[f32; 4]], tables: &[[f32; 4]], grids: &[TableGrid], parts: &[DrawnPart]) -> Vec<[f32; 4]> {
     static TASK_RE: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\bcomplete\s+(?:the|this|these|each)\s+(?:[\w-]+\s+){0,2}?(expression|calculation|sum|formula|sequence|order|box(?:es)?|diagram|drawing)\b").unwrap());
     // (The numbers of a sum to complete are no question's.)
@@ -6605,7 +7201,7 @@ fn completion_tasks(pg: &PageGlyphs, lines: &[LayoutLine], regions: &[[f32; 4]],
         let drawn = match kind.as_str() {
             "diagram" | "drawing" => line_between_labels(pg, lines, s, task.baseline..end),
             "order" | "sequence" => row_of_boxes(pg, lines, grids, s, task.baseline..end),
-            _ => sum_in_boxes(pg, s, task.baseline..end),
+            _ => sum_in_boxes(pg, parts, s, task.baseline..end),
         };
         let Some(b) = drawn else { continue };
         let b = [b[0] - 4.0, b[1] - 3.0, b[2] + 4.0, b[3] + 3.0];
@@ -6638,11 +7234,15 @@ fn line_between_labels(pg: &PageGlyphs, lines: &[LayoutLine], s: f32, stretch: s
 
 /// The boxes of a sum drawn in a stretch of the page, two of them at least
 /// still to fill in, with its signs between them: boxes alone are an answer's.
-fn sum_in_boxes(pg: &PageGlyphs, s: f32, stretch: std::ops::Range<f32>) -> Option<[f32; 4]> {
+fn sum_in_boxes(pg: &PageGlyphs, parts: &[DrawnPart], s: f32, stretch: std::ops::Range<f32>) -> Option<[f32; 4]> {
     let fits = |b: &[f32; 4]| b[1] > stretch.start && b[3] < stretch.end && (1.2 * s..=0.4 * pg.width).contains(&(b[2] - b[0])) && (1.2 * s..=6.0 * s).contains(&(b[3] - b[1]));
     let mut boxes: Vec<[f32; 4]> = Vec::new();
-    for b in pg.paths.iter().flat_map(|p| axis_rectangles(&p.pts)).filter(fits) {
-        if !boxes.iter().any(|o| (0..4).all(|k| (o[k] - b[k]).abs() <= 1.5)) {
+    // (Its four sides may be drawn one by one.)
+    let framed = parts.iter().filter(|p| p.kind == PartKind::Frame).map(|p| p.rect);
+    for b in pg.paths.iter().flat_map(|p| axis_rectangles(&p.pts)).chain(framed).filter(fits) {
+        // (The same box twice, as a path and as its four sides: they lie a
+        // stroke's width apart.)
+        if !boxes.iter().any(|o| (0..4).all(|k| (o[k] - b[k]).abs() <= 3.0)) {
             boxes.push(b);
         }
     }
@@ -6693,7 +7293,7 @@ fn matching_tasks(pg: &PageGlyphs, lines: &[LayoutLine]) -> Vec<[f32; 4]> {
             .paths
             .iter()
             .flat_map(|p| axis_rectangles(&p.pts))
-            .filter(|b| below(b) && b[3] - b[1] >= 10.0 && b[3] - b[1] <= 90.0 && b[2] - b[0] >= 30.0 && b[2] - b[0] <= 0.62 * pg.width)
+            .filter(|b| below(b) && b[2] > left && b[3] - b[1] >= 10.0 && b[3] - b[1] <= 90.0 && b[2] - b[0] >= 30.0 && b[2] - b[0] <= 0.62 * pg.width)
             .collect();
         // (Boxes drawn side by side as rules, or drawings: strokes that meet.)
         let mut drawn: Vec<[f32; 4]> = Vec::new();
@@ -6708,8 +7308,9 @@ fn matching_tasks(pg: &PageGlyphs, lines: &[LayoutLine]) -> Vec<[f32; 4]> {
             }
             drawn.push(b);
         }
-        // (The examiner's box in the margin is none of them.)
-        drawn.retain(|b| b[2] - b[0] >= 12.0 && b[3] - b[1] >= 10.0 && b[0] < 0.88 * pg.width);
+        // (The examiner's box in the margin is none of them, nor the boxes the
+        // next question's number is printed in.)
+        drawn.retain(|b| b[2] > left && b[2] - b[0] >= 12.0 && b[3] - b[1] >= 10.0 && b[0] < 0.88 * pg.width);
         for shapes in [&boxes, &drawn] {
             let lettered = shapes.iter().filter(|b| pg.glyphs.iter().any(|g| !is_space_char(g.ch) && within(g.cx(), g.cy(), b))).count();
             let boxed = 2 * lettered >= shapes.len();
@@ -6832,8 +7433,8 @@ fn drawn_parts(pg: &PageGlyphs, set_as_text: &[[f32; 4]], tick_boxes: &[[f32; 4]
         groups.push(([x0 as f32 * cell, y0 as f32 * cell, (x1 + 1) as f32 * cell, (y1 + 1) as f32 * cell], cells));
     }
     // (Words drawn as outlines stand in rows, close together: they are text,
-    // not drawings.)
-    let word = |r: &[f32; 4]| (5.0..=16.5).contains(&(r[3] - r[1])) && r[2] - r[0] <= 90.0;
+    // not drawings. Two set close are one piece: "with displacement".)
+    let word = |r: &[f32; 4]| (5.0..=16.5).contains(&(r[3] - r[1])) && r[2] - r[0] <= 130.0;
     let mut words: Vec<[f32; 4]> = groups.iter().map(|g| g.0).filter(word).collect();
     words.sort_by(|a, b| a[3].total_cmp(&b[3]));
     let outlined = |r: &[f32; 4]| {
@@ -7125,6 +7726,57 @@ fn spaced_entries(pg: &PageGlyphs, line: &LayoutLine) -> Vec<(String, f32, f32)>
     out
 }
 
+/// Points to construct from, a dot drawn over or under the letter of each
+/// ("the same distance from points A and B", AQA GCSE Maths Nov 2017 Q10):
+/// the box of the dots and the letters.
+fn labelled_points(pg: &PageGlyphs, line: &LayoutLine) -> Option<[f32; 4]> {
+    let s = line.size.max(4.0);
+    let names = spaced_entries(pg, line);
+    let letters = names.len() >= 2 && names.iter().all(|(t, ..)| t.len() == 1 && t.as_bytes()[0].is_ascii_uppercase()) && names.windows(2).all(|w| w[1].1 - w[0].2 >= 3.0 * s);
+    if !letters {
+        return None;
+    }
+    let mut out = [line.x0, line.y0, line.x1, line.y1];
+    for (_, x0, x1) in &names {
+        let by = |p: &&VPath| {
+            let (pw, ph) = (p.x1 - p.x0, p.y1 - p.y0);
+            (0.8..=6.0).contains(&pw) && (0.8..=6.0).contains(&ph) && (0.5 * (p.x0 + p.x1 - x0 - x1)).abs() <= 1.2 * s && (p.y0 - line.y1).max(line.y0 - p.y1) <= 1.5 * s
+        };
+        let dot = pg.paths.iter().find(by)?;
+        out = both_boxes(out, [dot.x0, dot.y0, dot.x1, dot.y1]);
+    }
+    Some(out)
+}
+
+/// A question's number in two boxes, printed a little under the first line
+/// beside it, opens that line (WJEC English Literature: "Romeo and Juliet is
+/// a play about conflict. Write …" with "1 2" half a line lower).
+/// (A star before the line, "* Romeo and Juliet is …", stands further out
+/// than the boxes; it is the text's, after the number.)
+fn seat_low_labels(pg: &PageGlyphs, lines: &mut Vec<LayoutLine>) {
+    static PAIR_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^\d[ \t]\d$").unwrap());
+    let mut i = 1;
+    while i < lines.len() {
+        let (first, label) = (&lines[i - 1], &lines[i]);
+        let low = label.baseline - first.baseline;
+        let starred = first.text.trim_start().strip_prefix('*').filter(|t| t.starts_with(['\t', ' ']) && !t.trim().is_empty());
+        let words_from = first.glyphs.iter().map(|&g| &pg.glyphs[g]).filter(|g| !is_space_char(g.ch) && (starred.is_none() || g.ch != '*')).map(|g| g.x0).fold(f32::MAX, f32::min);
+        if label.bold_lead && PAIR_RE.is_match(plain_line(&label.text).trim()) && words_from > label.x1 && !first.code && (0.0..=0.6 * label.size.max(first.size)).contains(&low) {
+            let text = match starred {
+                Some(rest) => format!("{} *{}", label.text.trim(), rest.trim_start()),
+                None => format!("{} {}", label.text.trim(), first.text.trim_start()),
+            };
+            let label = lines.remove(i);
+            let first = &mut lines[i - 1];
+            first.text = text;
+            first.glyphs.splice(0..0, label.glyphs);
+            (first.x0, first.bold_lead) = (label.x0, true);
+        } else {
+            i += 1;
+        }
+    }
+}
+
 /// The value a scale's entry names: "0.25", "1 000", "−20", "2006–07".
 fn scale_value(entry: &str) -> Option<f32> {
     static GROUPS_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^\D?[1-9]\d{0,2}(?: \d{3})+$").unwrap());
@@ -7140,6 +7792,24 @@ fn scale_value(entry: &str) -> Option<f32> {
     span.then_some(if negative { -v } else { v })
 }
 
+/// A drawing with the axes drawn round it: one L-shaped stroke that stands
+/// up its side and lies along its foot, no further out than a label's size.
+/// Or two strokes that meet at its corner, and its curve may stay clear of the
+/// level one (Eduqas Economics Jun 2022 C2 Figure 6).
+fn with_axes(pg: &PageGlyphs, r: [f32; 4]) -> [f32; 4] {
+    let upright = pg.paths.iter().filter(|p| p.stroked && p.x1 - p.x0 <= 2.0 && p.y0 <= r[1] + 6.0 && p.y1 >= r[3] - 6.0 && p.y1 - r[3] <= 120.0 && r[1] - p.y0 <= 120.0 && (-6.0..=20.0).contains(&(r[0] - p.x0)));
+    let meets = |v: &VPath, h: &VPath| h.stroked && h.y1 - h.y0 <= 2.0 && h.x1 - h.x0 >= 60.0_f32.max(0.5 * (r[2] - r[0])) && (h.x0 - v.x0).abs() <= 3.0 && (h.y1 - v.y1).abs() <= 4.0;
+    let crossed = upright.flat_map(|v| pg.paths.iter().filter(move |h| meets(v, h)).map(move |h| [v.x0, v.y0, h.x1, h.y1.max(v.y1)])).next();
+    let r = crossed.map_or(r, |b| both_boxes(r, b));
+    pg.paths
+        .iter()
+        .filter(|p| {
+            let holds = p.x0 <= r[0] + 6.0 && p.y0 <= r[1] + 6.0 && p.x1 >= r[2] - 6.0 && p.y1 >= r[3] - 6.0;
+            holds && r[0] - p.x0 <= 20.0 && r[1] - p.y0 <= 20.0 && p.x1 - r[2] <= 20.0 && p.y1 - r[3] <= 20.0
+        })
+        .fold(r, |r, p| [r[0].min(p.x0), r[1].min(p.y0), r[2].max(p.x1), r[3].max(p.y1)])
+}
+
 /// The lines that name a figure's axes, however long they are: the row of
 /// values along one ("2007 2008 … 2018" under Economics Eduqas Jun 2022's
 /// chart, "0 1 2 3 4 5" twice under two charts side by side), the row of
@@ -7152,14 +7822,19 @@ fn axis_labels(pg: &PageGlyphs, all: &[LayoutLine], regions: &[[f32; 4]]) -> Vec
         let sample = |a: f32, b: f32, y: f32| (8.0..=40.0).contains(&(b - a)) && b <= x0 + 1.0 && x0 - b <= 10.0 && y > l.y0 - 1.0 && y < l.y1 + 1.0;
         pg.rules.iter().any(|r| sample(r.x0, r.x1, r.cy())) || pg.paths.iter().any(|p| p.y1 - p.y0 <= 8.0 && sample(p.x0, p.x1, 0.5 * (p.y0 + p.y1)))
     };
+    // A chart's axes can be one stroke around its curve: its labels stand by
+    // the axes.
+    let regions: Vec<[f32; 4]> = regions.iter().map(|r| with_axes(pg, *r)).collect();
+    let regions = regions.as_slice();
     let mut out = vec![false; all.len()];
     let monotone = |v: &[f32]| v.len() >= 3 && (v.windows(2).all(|w| w[1] > w[0]) || v.windows(2).all(|w| w[1] < w[0]));
     let entries: Vec<Vec<(String, f32, f32)>> = all.iter().map(|l| spaced_entries(pg, l)).collect();
-    // The entries of a line that stand under (or over) each region.
-    let split = |i: usize, reach: f32| -> Option<Vec<(usize, Vec<usize>)>> {
+    // The entries of a line that stand under (or over) each region, or under
+    // the values `feet` found for it.
+    let split = |i: usize, reach: f32, feet: &[Option<f32>]| -> Option<Vec<(usize, Vec<usize>)>> {
         let l = &all[i];
         let s = l.size.max(4.0);
-        let near: Vec<usize> = (0..regions.len()).filter(|&r| l.y0 <= regions[r][3] + reach && l.y1 >= regions[r][1] - reach && regions[r][2] - regions[r][0] >= 40.0).collect();
+        let near: Vec<usize> = (0..regions.len()).filter(|&r| l.y0 <= feet.get(r).copied().flatten().map_or(regions[r][3], |f| f.max(regions[r][3])) + reach && l.y1 >= regions[r][1] - reach && regions[r][2] - regions[r][0] >= 40.0).collect();
         let mut held: Vec<(usize, Vec<usize>)> = Vec::new();
         for (e, (_, x0, x1)) in entries[i].iter().enumerate() {
             let cx = (x0 + x1) * 0.5;
@@ -7197,7 +7872,33 @@ fn axis_labels(pg: &PageGlyphs, all: &[LayoutLine], regions: &[[f32; 4]]) -> Vec
             ys.len() >= 3 && monotone(&ys.iter().map(|y| y.1).collect::<Vec<_>>()) || rows.len() >= 3
         })
         .collect();
+    // (Or the bars stand on squared paper, its upright scale left to fill in:
+    // Edexcel Psychology Jun 2024 P2 Q4.)
+    let squared = |r: &[f32; 4]| {
+        let lines = |level: bool| {
+            let (a, b) = if level { (0, 1) } else { (1, 0) };
+            let long = 0.8 * (r[a + 2] - r[a]);
+            let mut at: Vec<f32> = pg.paths.iter().flat_map(|p| sub_paths(&p.pts)).flat_map(|s| s.windows(2)).map(|w| (w[0].1, w[1].1)).filter(|(p, q)| (p[b] - q[b]).abs() <= 0.5 && (p[a] - q[a]).abs() >= long && p[b] >= r[b] - 2.0 && p[b] <= r[b + 2] + 2.0 && p[a].min(q[a]) >= r[a] - 3.0 && p[a].max(q[a]) <= r[a + 2] + 3.0).map(|(p, _)| p[b]).collect();
+            at.sort_by(f32::total_cmp);
+            at.dedup_by(|a, b| (*a - *b).abs() < 1.0);
+            at.len()
+        };
+        lines(true) >= 8 && lines(false) >= 8
+    };
+    let evenly = |es: &[(String, f32, f32)]| {
+        let steps: Vec<f32> = es.windows(2).map(|w| 0.5 * (w[1].1 + w[1].2 - w[0].1 - w[0].2)).collect();
+        let (lo, hi) = steps.iter().fold((f32::MAX, f32::MIN), |a, &d| (a.0.min(d), a.1.max(d)));
+        lo > 0.0 && hi <= 1.15 * lo
+    };
+    // (Or only the ends of an axis are named: "2006–07" and "2017–18", Eduqas
+    // Economics Jun 2022 C2 Figure 6.)
+    let ends_axis = |l: &LayoutLine, es: &[(String, f32, f32)]| {
+        let s = l.size.max(4.0);
+        let (a, b) = (0.5 * (es[0].1 + es[0].2), 0.5 * (es[1].1 + es[1].2));
+        b - a >= 60.0 && es.iter().all(|e| e.0.chars().count() <= 16) && pg.paths.iter().any(|p| (p.x0 - a).abs() <= 1.5 * s && (p.x1 - b).abs() <= 1.5 * s && l.y0 >= p.y1 - 2.0 && l.y0 - p.y1 <= 1.8 * s)
+    };
     // Where each region's row of values ends: its titles stand beyond.
+    let mut unnamed: Vec<bool> = Vec::new();
     let mut foot: Vec<Option<f32>> = regions
         .iter()
         .map(|r| {
@@ -7210,7 +7911,28 @@ fn axis_labels(pg: &PageGlyphs, all: &[LayoutLine], regions: &[[f32; 4]]) -> Vec
                     None => rows.push((g.oy, g.x0, g.x1, g.y1)),
                 }
             }
-            rows.iter().filter(|o| o.2 - o.1 >= 0.5 * (r[2] - r[0])).map(|o| o.3).reduce(f32::max)
+            // (Or of names set up the page, one under each bar: "no mutation",
+            // "F508del" over "CFTR mutation", Edexcel A Biology Jun 2018 P1 Q8.)
+            let mut turned: Vec<&Glyph> = pg.glyphs.iter().filter(|g| !is_space_char(g.ch) && (g.angle.rem_euclid(180.0) - 90.0).abs() <= 5.0 && g.cx() >= r[0] - 6.0 && g.cx() <= r[2] + 6.0 && g.cy() >= r[3] - 0.35 * (r[3] - r[1]) && g.cy() <= r[3] + 80.0).collect();
+            turned.sort_by(|a, b| a.cx().total_cmp(&b.cx()));
+            let columns: Vec<&[&Glyph]> = turned.chunk_by(|a, b| b.cx() - a.cx() < 4.0).collect();
+            let reach = columns.first().zip(columns.last()).map_or(0.0, |(a, b)| b[0].cx() - a[0].cx());
+            let names = (columns.len() >= 3 && reach >= 0.4 * (r[2] - r[0])).then(|| turned.iter().map(|g| g.y1).fold(f32::MIN, f32::max));
+            // (Or an axis with nothing along it but its title: a sketch of
+            // a curve, CIE Biology Jun 2021 P5 Fig. 1.2.)
+            let bare = || {
+                // (Both axes can be one stroke round the corner.)
+                let strokes = || pg.paths.iter().flat_map(|p| sub_paths(&p.pts)).flat_map(|s| s.windows(2)).map(|q| (q[0].1, q[1].1));
+                let level = |(a, b): &([f32; 2], [f32; 2])| (a[1] - b[1]).abs() <= 1.0 && (a[0] - b[0]).abs() >= 0.6 * (r[2] - r[0]) && (a[1] - r[3]).abs() <= 8.0;
+                let upright = |(a, b): &([f32; 2], [f32; 2])| (a[0] - b[0]).abs() <= 1.0 && (a[1] - b[1]).abs() >= 0.6 * (r[3] - r[1]);
+                let meet = |h: ([f32; 2], [f32; 2]), v: ([f32; 2], [f32; 2])| (v.0[0] - h.0[0].min(h.1[0])).abs() <= 4.0 && (v.0[1].max(v.1[1]) - h.0[1]).abs() <= 4.0;
+                // (With a side along the top it is a frame.)
+                let framed = strokes().any(|(a, b)| (a[1] - b[1]).abs() <= 1.0 && (a[0] - b[0]).abs() >= 0.6 * (r[2] - r[0]) && (a[1] - r[1]).abs() <= 8.0);
+                (!framed && strokes().filter(level).any(|h| strokes().filter(upright).any(|v| meet(h, v)))).then_some(r[3])
+            };
+            let named = rows.iter().filter(|o| o.2 - o.1 >= 0.5 * (r[2] - r[0])).map(|o| o.3).chain(names).reduce(f32::max);
+            unnamed.push(named.is_none());
+            named.or_else(bare)
         })
         .collect();
     for i in 0..all.len() {
@@ -7218,15 +7940,16 @@ fn axis_labels(pg: &PageGlyphs, all: &[LayoutLine], regions: &[[f32; 4]]) -> Vec
             continue;
         }
         let l = &all[i];
-        let Some(held) = split(i, 18.0) else { continue };
+        let Some(held) = split(i, 18.0, &[]) else { continue };
         let row = held.iter().all(|(r, es)| {
             let b = &regions[*r];
             let values: Vec<f32> = es.iter().filter_map(|&e| scale_value(&entries[i][e].0)).collect();
             let span = es.iter().map(|&e| entries[i][e].2).fold(f32::MIN, f32::max) - es.iter().map(|&e| entries[i][e].1).fold(f32::MAX, f32::min);
             let wide = span >= 0.4 * (b[2] - b[0]);
             let scale = values.len() + 1 >= es.len() && monotone(&values);
-            let names = upright[*r] && es.len() >= 3 && l.y0 >= b[3] - 0.1 * (b[3] - b[1]) && es.iter().all(|&e| entries[i][e].0.chars().count() <= 16) && !l.text.trim_end().ends_with(['.', '?', ':']);
-            wide && (scale || names)
+            let under = || l.y0 >= b[3] - 2.0 && l.y0 - b[3] <= 1.6 * l.size.max(4.0) && es.len() == entries[i].len() && evenly(&entries[i]) && squared(b);
+            let names = es.len() >= 3 && (upright[*r] || under()) && l.y0 >= b[3] - 0.1 * (b[3] - b[1]) && es.iter().all(|&e| entries[i][e].0.chars().count() <= 16) && !l.text.trim_end().ends_with(['.', '?', ':']);
+            wide && (scale || names) || es.len() == 2 && entries[i].len() == 2 && upright[*r] && ends_axis(l, &entries[i])
         });
         if row {
             out[i] = true;
@@ -7247,11 +7970,11 @@ fn axis_labels(pg: &PageGlyphs, all: &[LayoutLine], regions: &[[f32; 4]]) -> Vec
         // (Where a chart is from is no title of its axis.)
         let lower = t.to_lowercase();
         let credit = lower.trim_start_matches(['(', '[', '*']).starts_with("source") || ["source:", "http", "www.", "©"].iter().any(|w| lower.contains(w));
-        if out[i] || l.code || credit || kept_beside_figure(pg.width, l) || t.ends_with(['.', '?', ':', ';']) || reads_as_sentence(pg, all, l) {
+        if out[i] || l.code || credit || t.contains('=') || kept_beside_figure(pg.width, l) || t.ends_with(['.', '?', ':', ';']) || reads_as_sentence(pg, all, l) {
             continue;
         }
         let s = l.size.max(4.0);
-        let Some(held) = split(i, 60.0) else { continue };
+        let Some(held) = split(i, 60.0, &foot) else { continue };
         let title = held.iter().all(|(r, es)| {
             let b = &regions[*r];
             let (x0, x1) = (es.iter().map(|&e| entries[i][e].1).fold(f32::MAX, f32::min), es.iter().map(|&e| entries[i][e].2).fold(f32::MIN, f32::max));
@@ -7259,7 +7982,9 @@ fn axis_labels(pg: &PageGlyphs, all: &[LayoutLine], regions: &[[f32; 4]]) -> Vec
             // (One wider than its chart is centred on it: "time to complete one
             // orbit in minutes", Edexcel GCSE Physics Jun 2024.)
             let centred = off <= 0.3 * (b[2] - b[0]) && x0 >= b[0] - 2.0 && x1 <= b[2] + 2.0 * s || off <= 2.0 * s && x1 - x0 <= 2.0 * (b[2] - b[0]);
-            foot[*r].is_some_and(|f| l.y0 >= f - 0.5 * s && l.y0 <= f + 1.8 * s) && centred
+            // (With no values between, it is a few words hard under the axis.)
+            let near = if unnamed[*r] { 1.2 } else { 1.8 } * s;
+            foot[*r].is_some_and(|f| l.y0 >= f - 0.5 * s && l.y0 <= f + near) && centred && !(unnamed[*r] && (t.chars().count() > 45 || x1 - x0 > b[2] - b[0]))
         });
         let legend = entries[i].iter().all(|(_, x0, _)| sampled(l, *x0)) && held.iter().all(|(r, _)| l.y0 >= regions[*r][3] - 2.0);
         if title || legend {
@@ -7595,7 +8320,12 @@ fn figure_regions(pg: &PageGlyphs, shapes: &[RadicalShape], tables: &[[f32; 4]])
         });
         (gap >= 0.0 && gap <= 100.0 && band >= 0.5 * (s[3] - s[1]) && clear).then_some(gap)
     };
-    for s in small {
+    // (The crossed box of "Kreuzen Sie ⊠ die vier richtigen Sätze an" and
+    // those before its statements are print: German Edexcel 2020 P1 Q6.)
+    let crossed_box = |s: &[f32; 4]| {
+        s[2] - s[0] <= 14.0 && s[3] - s[1] <= 14.0 && pg.paths.iter().filter(|p| p.x1 - p.x0 <= 16.0 && p.y1 - p.y0 <= 16.0).flat_map(|p| axis_rectangles(&p.pts)).any(|b| (0..4).all(|i| (b[i] - s[i]).abs() <= 2.5))
+    };
+    for s in small.into_iter().filter(|s| !crossed_box(s)) {
         let under = large.iter().position(|l| near(l, &s, 24.0) && s[0] < l[2] && s[2] > l[0]);
         let nearest_beside = || (0..large.len()).filter_map(|i| beside(&large[i], &s).map(|gap| (i, gap))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i);
         if let Some(i) = under.or_else(|| if holds(&s) { nearest_beside() } else { None }) {
@@ -7654,7 +8384,10 @@ fn figure_regions(pg: &PageGlyphs, shapes: &[RadicalShape], tables: &[[f32; 4]])
         let strip = r[2] - r[0] < 0.06 * w && r[3] - r[1] > 0.5 * h && (r[2] < 0.08 * w || r[0] > 0.92 * w);
         // (Graph paper with a drawing on it may cover most of a page.)
         let holds_sheet = sheets.iter().any(|s| s.x0 >= r[0] - 0.5 && s.y0 >= r[1] - 0.5 && s.x1 <= r[2] + 0.5 && s.y1 <= r[3] + 0.5);
-        let page_sized = area >= 0.55 * w * h && !holds_sheet;
+        // (So may a grid of slanted lines to draw on: many of them, where a
+        // page crossed through has one or two.)
+        let slanted_grid = || pg.paths.iter().filter(|p| within(p, r) && p.x1 - p.x0 >= 0.1 * w && p.y1 - p.y0 >= 0.05 * h && has_oblique(p)).count() >= 12;
+        let page_sized = area >= 0.55 * w * h && !holds_sheet && !slanted_grid();
         on_page >= 0.5 * area && !strip && !page_sized
     });
     out
@@ -7714,9 +8447,12 @@ fn drawing_labels(pg: &PageGlyphs, all: &[LayoutLine], idx: usize, regions: &[[f
     let near: Vec<(usize, Vec<(f32, f32)>)> = (0..regions.len()).filter(|&k| over(k)).map(|k| (k, pieces(&regions[k]))).collect();
     let mut out: Vec<(usize, [f32; 4])> = Vec::new();
     let mut taken: Vec<(usize, usize)> = Vec::new();
-    for (b, _) in &labels {
+    for (b, t) in &labels {
         let cx = 0.5 * (b[0] + b[2]);
-        let hit = near.iter().flat_map(|(k, p)| p.iter().enumerate().map(move |(n, x)| (*k, n, *x))).find(|(_, _, x)| cx >= x.0 - 2.0 && cx <= x.1 + 2.0);
+        let all = || near.iter().flat_map(|(k, p)| p.iter().enumerate().map(move |(n, x)| (*k, n, *x)));
+        // (A letter may stand over the drawing's left corner.)
+        let corner = || all().find(|(_, _, x)| t.len() == 1 && cx < x.0 && x.0 - cx <= 2.5 * s);
+        let hit = all().find(|(_, _, x)| cx >= x.0 - 2.0 && cx <= x.1 + 2.0).or_else(corner);
         match hit {
             Some((k, n, _)) if !taken.contains(&(k, n)) => {
                 taken.push((k, n));
@@ -7726,6 +8462,28 @@ fn drawing_labels(pg: &PageGlyphs, all: &[LayoutLine], idx: usize, regions: &[[f
         }
     }
     out
+}
+
+/// The second line of a row of `labels` under drawings (each with its figure
+/// and its box), one piece centred under each label it continues; `None` when
+/// the line is anything else.
+fn second_lines(pg: &PageGlyphs, l: &LayoutLine, labels: &[(usize, [f32; 4])]) -> Option<Vec<(usize, [f32; 4])>> {
+    let s = l.size.max(4.0);
+    let mut glyphs: Vec<&Glyph> = l.glyphs.iter().map(|&g| &pg.glyphs[g]).filter(|g| !is_space_char(g.ch)).collect();
+    glyphs.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+    let mut pieces: Vec<[f32; 4]> = Vec::new();
+    for g in glyphs {
+        let b = [g.x0, g.y0, g.x1, g.y1];
+        match pieces.last_mut() {
+            Some(p) if g.x0 - p[2] <= 1.5 * s => *p = both_boxes(*p, b),
+            _ => pieces.push(b),
+        }
+    }
+    if l.code || pieces.is_empty() || pieces.len() > labels.len() || l.text.trim_end().ends_with(['.', '?', ':']) {
+        return None;
+    }
+    let under = |p: &[f32; 4]| labels.iter().find(|(_, b)| ((p[0] + p[2]) - (b[0] + b[2])).abs() <= 1.2 * s && (-0.3 * s..=0.9 * s).contains(&(p[1] - b[3]))).map(|(k, _)| (*k, *p));
+    pieces.iter().map(under).collect()
 }
 
 /// The key of a chart printed over or under it: names one under another, each
@@ -7740,19 +8498,28 @@ fn chart_keys(pg: &PageGlyphs, all: &[LayoutLine], regions: &[[f32; 4]], parts: 
     let regions: Vec<[f32; 4]> = regions.iter().map(whole_of).collect();
     // (Its line, its box with the sample, and where its name starts.)
     let mut entries: Vec<(usize, [f32; 4], f32)> = Vec::new();
+    // (Names that are years, "■ 2018  ■ 2019": Business Edexcel GCSE P2 2023.
+    // Numbers name samples only where each has a colour of its own.)
+    let year = |t: &str| t.trim().len() >= 4 && t.trim().chars().all(|c| c.is_ascii_digit() || matches!(c, '/' | '-' | '–'));
     let mut whole: Vec<usize> = Vec::new();
+    let mut years: Vec<usize> = Vec::new();
     for (i, l) in all.iter().enumerate().filter(|(_, l)| !l.code) {
         let s = l.size.max(4.0);
         let named: Vec<(String, f32, f32)> = spaced_entries(pg, l);
         let sampled: Vec<Option<[f32; 4]>> = named
             .iter()
             .map(|(t, x0, x1)| {
-                let sample = pg.paths.iter().filter(|p| p.x1 <= x0 + 0.5 && x0 - p.x1 <= 1.2 * s && p.x1 - p.x0 <= 1.6 * s && (3.0..=1.4 * s).contains(&(p.y1 - p.y0)) && (p.y0 + p.y1) * 0.5 > l.y0 - 1.0 && (p.y0 + p.y1) * 0.5 < l.y1 + 1.0).map(|p| p.x0).fold(f32::MAX, f32::min);
-                (sample < f32::MAX && t.chars().filter(|c| c.is_alphabetic()).count() >= 3).then(|| [sample, l.y0, *x1, l.y1])
+                // (A sample can be a square as high as its line: Edexcel A
+                // Economics Jun 2023 P2 Q6.)
+                let sample = pg.paths.iter().filter(|p| p.x1 <= x0 + 0.5 && x0 - p.x1 <= 1.2 * s && p.x1 - p.x0 <= 1.6 * s && (3.0..=1.5 * s).contains(&(p.y1 - p.y0)) && (p.y0 + p.y1) * 0.5 > l.y0 - 1.0 && (p.y0 + p.y1) * 0.5 < l.y1 + 1.0).map(|p| p.x0).fold(f32::MAX, f32::min);
+                (sample < f32::MAX && (t.chars().filter(|c| c.is_alphabetic()).count() >= 3 || year(t))).then(|| [sample, l.y0, *x1, l.y1])
             })
             .collect();
         if !sampled.is_empty() && sampled.iter().all(Option::is_some) {
             whole.push(i);
+            if named.iter().any(|n| year(&n.0)) {
+                years.push(i);
+            }
             entries.extend(sampled.into_iter().flatten().zip(&named).map(|(b, n)| (i, b, n.1)));
         }
     }
@@ -7762,20 +8529,52 @@ fn chart_keys(pg: &PageGlyphs, all: &[LayoutLine], regions: &[[f32; 4]], parts: 
         if spent[k] {
             continue;
         }
-        let mut column = vec![k];
-        for n in k + 1..entries.len() {
+        // (Or beside each other on one line, each sample in its own colour:
+        // "■ Intra: within a region  ▨ Extra: outside a region", Economics
+        // Edexcel A Jun 2023 P2.)
+        let row: Vec<usize> = (0..entries.len()).filter(|&n| entries[n].0 == entries[k].0).collect();
+        let colour = |n: usize| {
+            let b = &entries[n].1;
+            pg.fills.iter().filter_map(|(&i, c)| pg.paths.get(i).map(|p| (p, c))).find(|(p, _)| (p.x0 - b[0]).abs() <= 1.0 && p.x1 < entries[n].2 && (p.y0 + p.y1) * 0.5 > b[1] - 1.0 && (p.y0 + p.y1) * 0.5 < b[3] + 1.0).map_or([255; 3], |(_, c)| *c)
+        };
+        let coloured = row.len() >= 2 && whole.contains(&entries[k].0) && row.iter().enumerate().all(|(i, &a)| row[..i].iter().all(|&b| unlike(colour(a), colour(b))));
+        let mut column = if coloured { row } else { vec![k] };
+        for n in (k + 1..entries.len()).filter(|_| !coloured) {
             let last = &entries[column[column.len() - 1]];
-            if (entries[n].2 - last.2).abs() <= 2.0 && entries[n].1[1] - last.1[3] <= 1.2 * (last.1[3] - last.1[1]) {
+            // (Samples in their own colours are one key, set wide as they are.)
+            let apart = if unlike(colour(n), colour(column[column.len() - 1])) { 2.2 } else { 1.2 };
+            if (entries[n].2 - last.2).abs() <= 2.0 && entries[n].1[1] - last.1[3] <= apart * (last.1[3] - last.1[1]) {
                 column.push(n);
             }
         }
         column.iter().for_each(|&n| spent[n] = true);
-        if column.len() < 3 {
+        let own_colours = || column.iter().enumerate().all(|(i, &m)| column[..i].iter().all(|&n| unlike(colour(m), colour(n))));
+        if column.len() < 3 && !coloured || years.contains(&entries[k].0) && !own_colours() {
             continue;
         }
         let b = column.iter().map(|&n| entries[n].1).reduce(|a, b| both_boxes(a, b)).unwrap_or_default();
+        // (Such a row stands under the chart's scale and its unit, and is as
+        // wide as the chart with the names of its bars.)
+        let labelled = |r: [f32; 4]| {
+            let beside = |l: &&LayoutLine| {
+                let s = l.size.max(4.0);
+                let level = l.x1 <= r[0] + 2.0 && r[0] - l.x1 <= 1.5 * s && l.y0 >= r[1] - s && l.y1 <= r[3] + s;
+                let under = (l.x0 + l.x1) * 0.5 > r[0] && (l.x0 + l.x1) * 0.5 < r[2] && l.y0 >= r[3] - 2.0 && l.y0 - r[3] <= 3.5 * s;
+                !l.code && l.x1 - l.x0 <= 1.1 * (r[2] - r[0]) && l.text.chars().count() <= 40 && !l.text.trim_end().ends_with(['.', '?', ':']) && (level || under)
+            };
+            all.iter().filter(beside).map(|l| [l.x0, l.y0, l.x1, l.y1]).filter(|l| l[1] < b[1] - 1.0).fold(r, |a, l| both_boxes(a, l))
+        };
+        let boxes: Vec<[f32; 4]> = regions.iter().map(|r| if coloured { labelled(*r) } else { *r }).collect();
         // (Boxes to tick stand before statements: a chart is as wide, and close.)
-        let chart = (0..regions.len()).filter(|&r| b[0] >= regions[r][0] - 40.0 && b[2] <= regions[r][2] + 40.0 && regions[r][3] - regions[r][1] >= 40.0).map(|r| (r, (regions[r][1] - b[3]).max(b[1] - regions[r][3]))).filter(|(_, gap)| (-2.0..=30.0).contains(gap)).min_by(|a, b| a.1.total_cmp(&b.1));
+        let chart = (0..regions.len()).filter(|&r| b[0] >= boxes[r][0] - 40.0 && b[2] <= boxes[r][2] + 40.0 && regions[r][3] - regions[r][1] >= 40.0).map(|r| (r, (boxes[r][1] - b[3]).max(b[1] - boxes[r][3]))).filter(|(_, gap)| (-2.0..=30.0).contains(gap)).min_by(|a, b| a.1.total_cmp(&b.1));
+        // (Or in a column beside it, each sample in its own colour: a pie
+        // chart's "Firm 1" to "Firm 5", Edexcel IGCSE Economics Jan 2023.)
+        let beside = |r: usize| {
+            let c = &regions[r];
+            let gap = (b[0] - c[2]).max(c[0] - b[2]);
+            (c[3] - c[1] >= 40.0 && b[1] >= c[1] - 15.0 && b[3] <= c[3] + 15.0 && (0.0..=90.0).contains(&gap)).then_some((r, gap))
+        };
+        let chart = chart.or_else(|| if own_colours() { (0..regions.len()).filter_map(beside).min_by(|a, b| a.1.total_cmp(&b.1)) } else { None });
         if let Some((r, _)) = chart {
             out.extend(column.iter().map(|&n| (r, entries[n].1, entries[n].0)));
         }
@@ -7785,6 +8584,183 @@ fn chart_keys(pg: &PageGlyphs, all: &[LayoutLine], regions: &[[f32; 4]], parts: 
     let kept: Vec<usize> = whole.into_iter().filter(|&i| held(i)).collect();
     out.retain(|o| kept.contains(&o.2));
     out
+}
+
+/// A drawing in pieces is one picture. What is drawn between two lines of the
+/// text, outside every table and answer space, goes with the nearest picture
+/// there: the arrow of a "terminal velocity" beside its sphere, the screen past
+/// a lens, the samples of a chart's key. With no picture there it makes one
+/// where the text speaks of it (two slits and a detector, a Punnett square), and
+/// so does a line numbered at its ends (a probability scale).
+fn whole_drawings(pg: &PageGlyphs, lines: &[LayoutLine], regions: &mut Vec<[f32; 4]>, parts: &[DrawnPart], taken: &[[f32; 4]], roots: &[RadicalShape]) {
+    static PART_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(?:\d ?\d ?\. ?\d|\(?[a-z]{1,4}\)|[A-H]\s+\S)").unwrap());
+    static WORKING_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:workings?|(?:plan )?your answer|use this space)\b").unwrap());
+    static SPOKEN_RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:shown?|shows|diagrams?|arrangement|apparatus|fig(?:ure|\.)|square|scale|pictures?|drawings?|set-?up|symbols?)\b").unwrap());
+    let (w, h) = (pg.width, pg.height);
+    let bx = |l: &LayoutLine| [l.x0, l.y0, l.x1, l.y1];
+    let within = |b: &[f32; 4], r: &[f32; 4]| {
+        let (cx, cy) = (0.5 * (b[0] + b[2]), 0.5 * (b[1] + b[3]));
+        cx > r[0] && cx < r[2] && cy > r[1] && cy < r[3]
+    };
+    let text = |l: &LayoutLine| {
+        let t = plain_line(&l.text);
+        l.code
+            || l.text.starts_with('|')
+            || PART_RE.is_match(t.trim())
+            || kept_beside_figure(w, l)
+            || l.bold_lead && t.trim().starts_with(|c: char| c.is_ascii_digit()) && word_count(l) >= 2
+            || reads_as_sentence(pg, lines, l)
+            || word_count(l) >= 4 && spaced_entries(pg, l).iter().any(|e| e.0.chars().count() >= 32)
+    };
+    let walls: Vec<[f32; 4]> = lines.iter().filter(|l| text(l)).map(bx).collect();
+    // Two pieces are of one drawing with no line of the text between them.
+    let open = |a: &[f32; 4], b: &[f32; 4]| {
+        let u = both_boxes(*a, *b);
+        let crossed = |r: &[f32; 4]| box_gap(r, &u) <= 0.0 && r[1].max(u[1]) < r[3].min(u[3]) - 1.0 && !within(r, a) && !within(r, b);
+        !walls.iter().any(crossed) && !taken.iter().any(|t| box_gap(t, &u) <= 0.0 && box_gap(t, a) > 0.0)
+    };
+    let printed = |r: &[f32; 4]| pg.glyphs.iter().any(|g| !is_space_char(g.ch) && within(&[g.x0, g.y0, g.x1, g.y1], r));
+    // (A root sign drawn in strokes is of its formula; "Space for working:"
+    // names an answer space.)
+    let root = |r: &[f32; 4]| roots.iter().any(|s| r[0] >= s.x0 - 3.0 && r[1] >= s.y0 - 3.0 && r[2] <= s.x1 + 3.0 && r[3] <= s.y1 + 3.0);
+    let to_write_in = |r: &[f32; 4]| lines.iter().any(|l| within(&bx(l), r) && WORKING_RE.is_match(&plain_line(&l.text)));
+    let mut loose: Vec<&DrawnPart> = parts
+        .iter()
+        .filter(|p| {
+            let r = &p.rect;
+            let (rw, rh) = (r[2] - r[0], r[3] - r[1]);
+            let drawn = !root(r) && !(p.kind == PartKind::Frame && to_write_in(r)) && match p.kind {
+                PartKind::Drawing => rw.min(rh) >= 5.0 && rw.max(rh) >= 14.0,
+                PartKind::Frame => rw.max(rh) >= 14.0,
+                PartKind::Rule => rh >= 40.0 && rw <= 6.5,
+            };
+            drawn
+                && rh < 0.5 * h
+                && r[0] >= 0.07 * w
+                && r[2] <= 0.93 * w
+                && r[0] <= 0.85 * w
+                && r[1] >= 0.05 * h
+                && r[3] <= 0.945 * h
+                && !regions.iter().chain(taken).any(|t| box_gap(t, r) <= 0.0)
+                && !walls.iter().any(|l| within(l, r))
+                // (The outlines a line was read from are its words.)
+                && !lines.iter().any(|l| l.glyphs.is_empty() && within(r, &bx(l)))
+        })
+        .collect();
+    // (On a page whose letters are outlines the pieces are its words.)
+    if loose.iter().filter(|p| p.kind == PartKind::Drawing && (8.0..=16.5).contains(&(p.rect[3] - p.rect[1])) && !printed(&p.rect)).count() >= 8 {
+        return;
+    }
+    // (Three or more small ones alike are places to answer: boxes to tick,
+    // lozenges to shade.)
+    let size = |p: &DrawnPart| [p.rect[2] - p.rect[0], p.rect[3] - p.rect[1]];
+    let small = |p: &DrawnPart| size(p)[0] <= 50.0 && size(p)[1] <= 45.0;
+    let counted: Vec<[f32; 2]> = parts.iter().filter(|p| small(p)).map(size).collect();
+    loose.retain(|p| !small(p) || counted.iter().filter(|o| (o[0] - size(p)[0]).abs() <= 2.0 && (o[1] - size(p)[1]).abs() <= 2.0).count() < 3);
+    // Drawings to choose from in rows, their letters over them ("A  B", then
+    // "C  D"): with one of them in no picture, the set is one picture.
+    let heads: Vec<(usize, [f32; 4], usize)> = lines
+        .iter()
+        .filter_map(|l| {
+            let e = spaced_entries(pg, l);
+            let letters: Vec<u8> = e.iter().filter_map(|e| matches!(e.0.as_bytes(), [b'A'..=b'H']).then(|| e.0.as_bytes()[0])).collect();
+            (e.len() >= 2 && letters.len() == e.len() && letters.windows(2).all(|p| p[1] == p[0] + 1)).then(|| (letters[0] as usize, bx(l), letters.len()))
+        })
+        .collect();
+    for (_, head, _) in heads.iter().filter(|h| h.0 == b'A' as usize) {
+        let wall = |b: &&[f32; 4]| !heads.iter().any(|o| o.1 == **b);
+        let foot = walls.iter().filter(wall).filter(|b| b[1] > head[3]).map(|b| b[1]).fold(0.945 * h, f32::min);
+        let rows: Vec<&(usize, [f32; 4], usize)> = heads.iter().filter(|o| o.1[1] >= head[1] - 2.0 && o.1[3] <= foot + 2.0).collect();
+        let last = rows.iter().map(|o| o.1).max_by(|a, b| a[1].total_cmp(&b[1])).unwrap_or(*head);
+        // (Or the letters stand under them: then nothing is drawn below the
+        // last row.)
+        let over = regions.iter().chain(loose.iter().map(|p| &p.rect)).any(|r| 0.5 * (r[1] + r[3]) > last[3] && r[3] <= foot + 2.0 && r[0] < last[2] && r[2] > last[0]);
+        let roof = walls.iter().filter(wall).filter(|b| b[3] < head[1]).map(|b| b[3]).fold(0.05 * h, f32::max);
+        let (top, base) = if over { (head[1], foot) } else { (roof, last[3]) };
+        // (One can reach a little above the letter at its corner.)
+        let mine = |r: &[f32; 4]| r[1] >= top - 12.0 && 0.5 * (r[1] + r[3]) > top && r[3] <= base + 2.0;
+        let missed: Vec<[f32; 4]> = loose.iter().map(|p| p.rect).filter(|r| mine(r)).collect();
+        // (Or with two of them in one: nothing says which half is whose; or with
+        // the letters too far over them to be printed with each, AQA Physics
+        // Jun 2020 P2 Q16.)
+        let drawn = regions.iter().filter(|r| mine(r)).count();
+        let far = regions.iter().filter(|r| mine(r)).any(|r| {
+            let near = rows.iter().map(|o| (r[1] - o.1[3]).max(o.1[1] - r[3])).min_by(f32::total_cmp);
+            near.is_some_and(|gap| (45.0..=80.0).contains(&gap))
+        });
+        let letters: usize = rows.iter().map(|o| o.2).sum();
+        if missed.is_empty() && letters <= drawn && !far || missed.len() + drawn < 2 {
+            continue;
+        }
+        let whole = missed.iter().copied().chain(regions.iter().copied().filter(|r| mine(r))).chain(rows.iter().map(|o| o.1)).reduce(|a, b| both_boxes(a, b)).unwrap_or(*head);
+        if taken.iter().any(|t| box_gap(t, &whole) <= 0.0) {
+            continue;
+        }
+        regions.retain(|r| !mine(r));
+        regions.push(whole);
+        loose.retain(|p| !mine(&p.rect));
+    }
+    // (The letters of drawings to choose from: each is a picture of its own.)
+    let choice = |u: &[f32; 4]| {
+        let letter = |l: &&LayoutLine| matches!(plain_line(&l.text).trim().as_bytes(), [b'A'..=b'H']) && box_gap(&bx(l), u) <= 20.0;
+        lines.iter().filter(letter).count() >= 2
+    };
+    let near = |r: &[f32; 4], p: &DrawnPart| {
+        let q = &p.rect;
+        let level = r[3].min(q[3]) - r[1].max(q[1]) >= 0.5 * (r[3] - r[1]).min(q[3] - q[1]);
+        let gap = box_gap(r, q);
+        // (An empty box under a picture is to write in, unless it hugs it.)
+        let blank = p.kind == PartKind::Frame && !printed(q) && q[2] - q[0] >= 40.0;
+        // (So are the boxes of a line of text over it, an answer in its own.)
+        // ("Not to scale" in a box, with nothing beside it, is the drawing's.)
+        let boxed = p.kind == PartKind::Frame && q[3] - q[1] <= 24.0 && q[3] <= r[1] && lines.iter().any(|l| l.y0 < q[3] - 2.0 && l.y1 > q[1] + 2.0 && (l.x0 < q[0] - 2.0 || l.x1 > q[2] + 2.0));
+        (gap <= if level { 160.0 } else if blank { 14.0 } else { 80.0 }) && !boxed && open(r, q)
+    };
+    while let Some((k, i)) = (0..loose.len())
+        .flat_map(|k| (0..regions.len()).map(move |i| (k, i)))
+        .filter(|&(k, i)| near(&regions[i], loose[k]) && !taken.contains(&regions[i]) && !choice(&both_boxes(regions[i], loose[k].rect)))
+        .min_by(|a, b| box_gap(&regions[a.1], &loose[a.0].rect).total_cmp(&box_gap(&regions[b.1], &loose[b.0].rect)))
+    {
+        regions[i] = both_boxes(regions[i], loose[k].rect);
+        let r = regions[i];
+        loose.retain(|p| box_gap(&p.rect, &r) > 0.0);
+        let mut n = 0;
+        regions.retain(|o| {
+            n += 1;
+            n - 1 == i || !(o[0] >= r[0] - 1.0 && o[1] >= r[1] - 1.0 && o[2] <= r[2] + 1.0 && o[3] <= r[3] + 1.0)
+        });
+    }
+    // (A page of hundreds is a map or a pattern, no drawing in a few pieces.)
+    if loose.len() > 300 {
+        return;
+    }
+    let mut sets: Vec<([f32; 4], Vec<&DrawnPart>)> = loose.iter().map(|p| (p.rect, vec![*p])).collect();
+    while let Some((a, b)) = (0..sets.len()).flat_map(|a| (a + 1..sets.len()).map(move |b| (a, b))).find(|&(a, b)| sets[b].1.iter().any(|p| near(&sets[a].0, p)) || sets[a].1.iter().any(|p| near(&sets[b].0, p))) {
+        let (r, ps) = sets.remove(b);
+        sets[a].0 = both_boxes(sets[a].0, r);
+        sets[a].1.extend(ps);
+    }
+    for (r, ps) in sets {
+        let labels: Vec<&LayoutLine> = lines.iter().filter(|l| !walls.contains(&bx(l)) && box_gap(&bx(l), &r) <= 1.5 * l.size.max(4.0)).collect();
+        // A line numbered at its ends, or a strip of narrow cells.
+        let ends = || {
+            let values: Vec<f32> = labels.iter().filter(|l| l.y0 >= r[1] - 2.0 || l.y1 <= r[3] + 2.0).flat_map(|l| spaced_entries(pg, l)).filter(|e| scale_value(&e.0).is_some()).map(|e| 0.5 * (e.1 + e.2)).collect();
+            [r[0], r[2]].iter().all(|x| values.iter().any(|v| (v - x).abs() <= 9.0))
+        };
+        let scale = r[2] - r[0] >= 120.0 && r[3] - r[1] <= 18.0 && ends();
+        let spoken = || {
+            let mut above: Vec<&LayoutLine> = lines.iter().filter(|l| l.y1 <= r[1] + 2.0 && walls.contains(&bx(l))).collect();
+            above.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
+            above.iter().take(4).any(|l| SPOKEN_RE.is_match(&plain_line(&l.text)))
+        };
+        let worded = labels.iter().filter(|l| l.text.chars().any(char::is_alphabetic)).count();
+        let drawn = ps.iter().any(|p| p.kind != PartKind::Frame);
+        let several = ps.len() >= 2 && drawn && worded >= 1 || drawn && worded >= 2 && r[2] - r[0] >= 60.0 && r[3] - r[1] >= 40.0;
+        if scale || several && !choice(&r) && spoken() {
+            regions.push(labels.iter().map(|l| bx(l)).fold(r, both_boxes));
+        }
+    }
 }
 
 /// Drawings to choose from, one under another with their letters down the
@@ -7839,16 +8815,22 @@ fn drawn_structures(pg: &PageGlyphs) -> Vec<[f32; 4]> {
     let bonds: Vec<(P2, P2)> = pg
         .paths
         .iter()
-        .filter_map(|p| {
+        .flat_map(|p| {
+            // (All the bonds of a molecule may be one path: a stroke each,
+            // Edexcel Chemistry Jun 2025 P3 Q2.)
+            if p.stroked && (3..=80).contains(&p.pts.len()) && sub_paths(&p.pts).all(|s| s.len() == 2) {
+                let long = |(a, b): &(P2, P2)| (5.0..=60.0).contains(&(a[0] - b[0]).hypot(a[1] - b[1]));
+                return sub_paths(&p.pts).map(|s| (s[0].1, s[1].1)).filter(long).collect::<Vec<_>>();
+            }
             let (pw, ph) = (p.x1 - p.x0, p.y1 - p.y0);
             let ends = if p.stroked && p.pts.len() == 2 {
                 (p.pts[0].1, p.pts[1].1)
             } else if pw.min(ph) <= 1.5 && p.pts.len() <= 5 {
                 if pw >= ph { ([p.x0, 0.5 * (p.y0 + p.y1)], [p.x1, 0.5 * (p.y0 + p.y1)]) } else { ([0.5 * (p.x0 + p.x1), p.y0], [0.5 * (p.x0 + p.x1), p.y1]) }
             } else {
-                return None;
+                return Vec::new();
             };
-            (5.0..=60.0).contains(&pw.hypot(ph)).then_some(ends)
+            (5.0..=60.0).contains(&pw.hypot(ph)).then_some(ends).into_iter().collect()
         })
         .collect();
     let atoms: Vec<usize> = (0..pg.glyphs.len()).filter(|&i| pg.glyphs[i].angle == 0.0 && matches!(pg.glyphs[i].ch, 'C' | 'H' | 'O' | 'N' | 'S' | 'P' | 'F' | 'B' | 'I' | 'R' | 'l' | 'r')).collect();
@@ -7910,7 +8892,7 @@ fn has_oblique_edge(p: &VPath) -> bool {
 }
 
 /// The gap between two boxes `[x0, y0, x1, y1]`, 0 where they meet.
-fn box_gap(a: &[f32; 4], b: &[f32; 4]) -> f32 {
+pub(crate) fn box_gap(a: &[f32; 4], b: &[f32; 4]) -> f32 {
     (a[0] - b[2]).max(b[0] - a[2]).max(a[1] - b[3]).max(b[1] - a[3]).max(0.0)
 }
 
@@ -8035,6 +9017,31 @@ fn plotted(pg: &PageGlyphs, b: [f32; 4], xs: &[f32], ys: &[f32]) -> bool {
         }
     }
     marks >= 2
+}
+
+/// Whether the bars of a chart stand on the foot of `b`, four or more of one
+/// width and not all of one height (or lie along its left edge): a chart
+/// whatever is printed on it, such as the value over each bar (Economics
+/// Edexcel A Jun 2023 P2 Q2, whose values were taken for a table's).
+fn holds_bars(pg: &PageGlyphs, b: [f32; 4]) -> bool {
+    let bars: Vec<[f32; 4]> = pg
+        .paths
+        .iter()
+        .filter(|p| p.filled && !has_oblique(p))
+        .map(|p| [p.x0, p.y0, p.x1, p.y1])
+        .filter(|r| r[2] - r[0] > 3.0 && r[3] - r[1] > 3.0 && r[0] >= b[0] - 1.5 && r[1] >= b[1] - 1.5 && r[2] <= b[2] + 1.5 && r[3] <= b[3] + 1.5)
+        .collect();
+    // (`base`: the edge they stand on, `far`: the edge that tells their size.)
+    let stand = |base: usize, far: usize, side: usize| {
+        let across = |r: &[f32; 4]| r[side + 2] - r[side];
+        let row: Vec<&[f32; 4]> = bars.iter().filter(|r| (r[base] - b[base]).abs() <= 1.5 && across(r) <= 0.2 * (b[side + 2] - b[side]) && (across(r) - across(bars.iter().find(|r| (r[base] - b[base]).abs() <= 1.5).unwrap_or(r))).abs() <= 1.0).collect();
+        let mut sides: Vec<f32> = row.iter().map(|r| r[side]).collect();
+        sides.sort_by(f32::total_cmp);
+        sides.dedup_by(|a, b| (*a - *b).abs() <= 1.0);
+        let (low, high) = row.iter().fold((f32::MAX, f32::MIN), |a, r| (a.0.min(r[far]), a.1.max(r[far])));
+        sides.len() >= 4 && high - low > 2.0
+    };
+    stand(3, 1, 0) || stand(0, 2, 1)
 }
 
 /// A chart printed blank but for its scales (a GANTT chart: activities down
@@ -8895,7 +9902,7 @@ fn build_accents(pg: &PageGlyphs, mut items: Vec<Item>, rule_used: &mut [bool]) 
                 '˙' | '\u{0307}' => AccentKind::Dot,
                 // A recurring-decimal dot set as a tiny bullet over a digit
                 // (checked below: raised over its base, never on a line).
-                '•' | '∙' if a.y1 - a.y0 <= 0.3 * a.size.max(4.0) || a.y1 - a.y0 <= 2.5 => AccentKind::Dot,
+                '•' | '∙' | '●' if a.y1 - a.y0 <= 0.3 * a.size.max(4.0) || a.y1 - a.y0 <= 2.5 => AccentKind::Dot,
                 '¨' | '\u{0308}' => AccentKind::DDot,
                 '→' | '⃗' => AccentKind::Vec,
                 '^' | '~' => {
@@ -8912,7 +9919,7 @@ fn build_accents(pg: &PageGlyphs, mut items: Vec<Item>, rule_used: &mut [bool]) 
             // An arrow (or a list bullet) on its own baseline is an
             // operator (or punctuation), not an accent.
             let on_line = items.iter().enumerate().any(|(bi, b)| bi != ai && (b.base - a.base).abs() < 0.2 * b.size && hgap(a, b) < 0.8 * b.size && b.size >= a.size * 0.9);
-            let bullet = matches!(pg.glyphs[g].ch, '•' | '∙');
+            let bullet = matches!(pg.glyphs[g].ch, '•' | '∙' | '●');
             if has_base && !((kind == AccentKind::Vec || bullet) && on_line) {
                 hit = Some((ai, kind));
                 break;
@@ -9614,24 +10621,50 @@ fn join_wrapped_cells(pg: &PageGlyphs, lines: &mut Vec<LayoutLine>) {
         (out.len() == cells).then_some(out)
     };
     let terms = |l: &LayoutLine| !l.code && l.text.split('\t').all(|c| c.chars().count() <= 28 && !c.trim_end().ends_with(['.', ':', '?', ';'])) && l.text.chars().any(char::is_alphabetic);
+    // (The captions of two pictures side by side, each on two lines: "Map 2.1a:
+    // Population density in Great / Britain", Geography WJEC-England A Jun 2025.)
+    static CAPTIONS_RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^\**(?:Map|Fig(?:ure)?\.?|Graph|Photo(?:graph)?|Source|Image|Chart|Diagram|Resource)\s*\w+(?:\.\w+)?\s*[:\u{2013}-]").unwrap());
+    let captions = |l: &LayoutLine| !l.code && l.text.contains('\t') && l.text.split('\t').all(|c| CAPTIONS_RE.is_match(c.trim()));
     let mut order: Vec<usize> = (0..lines.len()).collect();
     order.sort_by(|&a, &b| lines[a].baseline.total_cmp(&lines[b].baseline));
     let mut joined: Vec<usize> = Vec::new();
-    for w in 0..order.len().saturating_sub(1) {
-        let (row, rest) = (&lines[order[w]], &lines[order[w + 1]]);
-        let step = rest.baseline - row.baseline;
-        let next = order.get(w + 2).map_or(f32::MAX, |&k| lines[k].baseline - rest.baseline);
-        if joined.contains(&order[w]) || step < 0.6 * row.size || step > 1.35 * row.size || next < 1.3 * step || !terms(row) || !terms(rest) {
+    // (Or two headings side by side, each a sentence over two lines or three:
+    // "QE effects: those on lower incomes / saw a bigger …" beside "... but
+    // wealthier households saw / much larger cash gains", Economics Eduqas Jun
+    // 2022 C2.)
+    let words_of = |l: &LayoutLine| l.text.split('\t').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect::<Vec<_>>();
+    let headings = |l: &LayoutLine| {
+        let c = words_of(l);
+        // (The rows of a list in small letters, "il y a du vent", are no headings.)
+        !l.code && l.furniture.is_none() && c.len() == 2 && !c.iter().any(|c| c.starts_with(char::is_lowercase)) && c.iter().all(|c| (12..=48).contains(&c.chars().count()) && c.split_whitespace().count() >= 3 && !c.contains(['$', '|', '_']) && !c.ends_with(['.', '?', ':', ';']))
+    };
+    let goes_on = |l: &LayoutLine| !l.code && l.furniture.is_none() && words_of(l).iter().all(|c| c.chars().count() <= 48 && c.starts_with(|x: char| x.is_lowercase()));
+    // (The row of headings being joined, and the last line it took.)
+    let mut open: Option<(usize, usize)> = None;
+    for (w, v) in (0..order.len()).flat_map(|w| (w + 1..(w + 4).min(order.len())).map(move |v| (w, v))) {
+        let (row, rest) = (&lines[order[w]], &lines[order[v]]);
+        let step = rest.baseline - lines[order[v - 1]].baseline;
+        let next = order.get(v + 1).map_or(f32::MAX, |&k| lines[k].baseline - rest.baseline);
+        let named = captions(row) && !rest.code && !captions(rest) && rest.text.split('\t').all(|c| c.chars().count() <= 60);
+        // (Every line of them, the last further from what follows.)
+        let beside = (v == w + 1 && (headings(row) || captions(row)) || v > w + 1 && open == Some((w, v - 1))) && goes_on(rest) && {
+            let more = order.get(v + 1).is_some_and(|&k| goes_on(&lines[k]) && next <= 1.1 * step);
+            more || next >= 1.1 * step
+        };
+        if joined.contains(&order[w]) || step < 0.6 * row.size || step > 1.35 * row.size || !(beside || v == w + 1 && next >= 1.3 * step && (named || terms(row) && terms(rest))) {
             continue;
         }
         let (Some(cols), Some(ends)) = (spans(row), spans(rest)) else { continue };
-        if cols.len() < 3 || ends.len() >= cols.len() {
+        if !named && !beside && (cols.len() < 3 || ends.len() >= cols.len()) || ends.len() > cols.len() {
             continue;
         }
         // Each run-on stands under one column: they start together, or one
-        // is centred on the other.
+        // is centred on the other, or it hangs under a caption's words
+        // ("Figure 1: Annual average yields … / bonds, Greece and …", AQA
+        // Economics Jun 2021).
         let under = |e: &(f32, f32)| {
-            let mut c = (0..cols.len()).filter(|&k| (e.0 - cols[k].0).abs() <= 3.0 || ((e.0 + e.1) - (cols[k].0 + cols[k].1)).abs() <= 6.0);
+            let mut c = (0..cols.len()).filter(|&k| (e.0 - cols[k].0).abs() <= 3.0 || ((e.0 + e.1) - (cols[k].0 + cols[k].1)).abs() <= 6.0 || captions(row) && e.0 >= cols[k].0 - 3.0 && e.1 <= cols[k].1 + 2.0 * row.size);
             c.next().filter(|_| c.next().is_none())
         };
         let Some(at) = ends.iter().map(under).collect::<Option<Vec<usize>>>() else { continue };
@@ -9640,19 +10673,123 @@ fn join_wrapped_cells(pg: &PageGlyphs, lines: &mut Vec<LayoutLine>) {
             let space = if breaks_at_hyphen(&cells[k], more.trim()) { "" } else { " " };
             cells[k] = format!("{}{space}{}", cells[k], more.trim());
         }
-        let (a, b) = (order[w], order[w + 1]);
+        let (a, b) = (order[w], order[v]);
         let rest = lines[b].clone();
+        // (Its letters cell by cell, as it reads.)
+        let within = |g: usize, s: &(f32, f32)| pg.glyphs[g].cx() >= s.0 - 0.5 && pg.glyphs[g].cx() <= s.1 + 0.5;
+        let mut glyphs: Vec<usize> = Vec::new();
+        for (k, col) in cols.iter().enumerate() {
+            let mut own = |l: &LayoutLine, s: &(f32, f32)| {
+                let from = glyphs.len();
+                glyphs.extend(l.glyphs.iter().copied().filter(|&g| within(g, s)));
+                glyphs[from..].sort_by(|&a, &b| pg.glyphs[a].x0.total_cmp(&pg.glyphs[b].x0));
+            };
+            own(&lines[a], col);
+            if let Some(e) = at.iter().position(|&c| c == k) {
+                own(&rest, &ends[e]);
+            }
+        }
         let row = &mut lines[a];
+        let seen: std::collections::HashSet<usize> = glyphs.iter().copied().collect();
+        glyphs.extend(row.glyphs.iter().chain(&rest.glyphs).copied().filter(|g| !seen.contains(g)));
         row.text = cells.join("\t");
         row.x0 = row.x0.min(rest.x0);
         row.x1 = row.x1.max(rest.x1);
         row.y1 = row.y1.max(rest.y1);
-        row.glyphs.extend(rest.glyphs);
+        row.glyphs = glyphs;
         joined.push(b);
+        open = (beside || named).then_some((w, v));
     }
     joined.sort_unstable();
     for k in joined.into_iter().rev() {
         lines.remove(k);
+    }
+}
+
+/// The full stop of a formula set a little higher than it stands on a line of
+/// its own, with the allocation ("μ = 190√3/533 .   [6]", Maths WJEC A2 Unit 4
+/// Jun 2023 Q9): it ends the formula, and the allocation follows.
+fn seat_loose_stops(lines: &mut Vec<LayoutLine>) {
+    static STOP_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^([.,;])(?:\s+([\[(]\d{1,2}(?: marks?)?[\])]))?$").unwrap());
+    let mut i = 0;
+    while i < lines.len() {
+        let found = STOP_RE.captures(plain_line(&lines[i].text).trim()).map(|c| (c[1].to_string(), c.get(2).map(|m| m.as_str().to_string())));
+        let l = &lines[i];
+        let s = l.size.max(4.0);
+        let formula = |o: &LayoutLine| !o.code && o.x1 <= l.x0 + 1.0 && l.x0 - o.x1 <= 1.2 * s && o.y0 < l.y1 && o.y1 > l.y0 && o.text.trim_end().ends_with('$');
+        let Some(((stop, tag), k)) = found.and_then(|f| (0..lines.len()).find(|&k| k != i && formula(&lines[k])).map(|k| (f, k))) else {
+            i += 1;
+            continue;
+        };
+        lines[k].text = format!("{}{stop}{}", lines[k].text.trim_end(), tag.map(|t| format!("\t{t}")).unwrap_or_default());
+        let loose = lines.remove(i);
+        let k = if k > i { k - 1 } else { k };
+        lines[k].x1 = lines[k].x1.max(loose.x1);
+        lines[k].glyphs.extend(loose.glyphs);
+    }
+}
+
+/// What an equation's arrow carries over or under it, a catalyst or a
+/// condition ("H⁺", "PPO", "heat"), goes on the arrow: on a line of its own
+/// nothing says what it belongs to.
+fn label_arrows(pg: &PageGlyphs, lines: &mut Vec<LayoutLine>) {
+    static TAG_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(?:[\[(].*[\])]|\d+[.)]?|[A-H]|.*[.:?;=])$").unwrap());
+    let mut i = 0;
+    while i < lines.len() {
+        let l = &lines[i];
+        let mut arrows = l.glyphs.iter().map(|&g| &pg.glyphs[g]).filter(|g| g.ch == '→');
+        let (Some(arrow), None) = (arrows.next(), arrows.next()) else {
+            i += 1;
+            continue;
+        };
+        let printed = l.text.matches("\\rightarrow").count() + l.text.matches('→').count();
+        let sides = |before: bool| l.glyphs.iter().map(|&g| &pg.glyphs[g]).any(|g| !is_space_char(g.ch) && if before { g.x1 <= arrow.x0 + 1.0 } else { g.x0 >= arrow.x1 - 1.0 });
+        if l.code || printed != 1 || l.text.contains(['|', '\n']) || arrow.size < 0.7 * l.size || !sides(true) || !sides(false) {
+            i += 1;
+            continue;
+        }
+        let s = l.size.max(4.0);
+        let (ax, ay) = (arrow.cx(), arrow.cy());
+        let label = |over: bool| {
+            let mut found = (0..lines.len()).filter(|&k| {
+                let o = &lines[k];
+                let t = plain_line(&o.text);
+                let gap = if over { ay - o.baseline } else { o.y0 - ay };
+                k != i && !o.code && !o.glyphs.is_empty() && o.glyphs.len() <= 24 && o.text.split_whitespace().count() <= 4 && !o.text.contains(['\t', '|', '\n']) && !TAG_RE.is_match(t.trim())
+                    && (0.0..=1.2 * s).contains(&gap) && o.size <= 1.1 * s
+                    && ((o.x0 + o.x1) * 0.5 - ax).abs() <= (0.25 * (arrow.x1 - arrow.x0)).max(0.35 * s)
+                    && o.x1 - o.x0 <= (arrow.x1 - arrow.x0) + 5.0 * s
+                    // (Not a paragraph's last words.)
+                    && !lines.iter().any(|p| (o.baseline - p.baseline).abs() > 0.5 && (o.baseline - p.baseline).abs() <= 1.5 * s && !std::ptr::eq(p, l) && p.x0 <= o.x0 && p.x1 >= o.x1 && p.glyphs.len() > 24)
+            });
+            found.next().filter(|_| found.next().is_none())
+        };
+        let (over, under) = (label(true), label(false));
+        if over.is_none() && under.is_none() {
+            i += 1;
+            continue;
+        }
+        let set = |k: usize| {
+            let t = lines[k].text.trim().to_string();
+            match maths_pieces(&t) {
+                Some(pieces) => pieces.iter().enumerate().filter(|(_, p)| !p.is_empty()).map(|(n, p)| if n % 2 == 1 { p.clone() } else { format!("\\text{{{}}}", escape_text_in_math(p)) }).collect::<String>(),
+                None => format!("\\text{{{}}}", escape_text_in_math(&t)),
+            }
+        };
+        let sign = format!("\\xrightarrow{}{{{}}}", under.map(|k| format!("[{}]", set(k))).unwrap_or_default(), over.map(set).unwrap_or_default());
+        let text = if l.text.contains("\\rightarrow") { l.text.replacen("\\rightarrow", &sign, 1) } else { l.text.replacen('→', &format!("${sign}$"), 1) };
+        let spent: Vec<usize> = [over, under].into_iter().flatten().collect();
+        let labels: Vec<LayoutLine> = spent.iter().map(|&k| lines[k].clone()).collect();
+        let at = arrow.idx;
+        let l = &mut lines[i];
+        l.text = text;
+        let place = l.glyphs.iter().position(|&g| pg.glyphs[g].idx == at).unwrap_or(0);
+        for o in labels {
+            (l.y0, l.y1) = (l.y0.min(o.y0), l.y1.max(o.y1));
+            l.glyphs.splice(place..place, o.glyphs);
+        }
+        drop_lines(lines, |k| spent.contains(&k));
+        i = (i + 1).saturating_sub(spent.iter().filter(|&&k| k < i).count());
     }
 }
 
@@ -9661,10 +10798,12 @@ fn join_wrapped_cells(pg: &PageGlyphs, lines: &mut Vec<LayoutLine>) {
 /// both lines come before the "=".
 fn join_two_line_sides(lines: &mut Vec<LayoutLine>) {
     let words = |l: &LayoutLine| !l.code && !l.text.contains(['\t', '$', '=']) && l.text.chars().any(char::is_alphabetic) && !l.text.trim_end().ends_with(['.', ':', '?', ';']);
-    let found = (0..lines.len()).filter(|&k| !lines[k].code && lines[k].text.trim_start_matches('$').starts_with('=')).find_map(|k| {
+    // (Or its "+": "sulfuric / acid + ……… → ……… + ………".)
+    let sign = |t: &str| t.starts_with('=') || t.starts_with(['+', '→']) && (t.contains(['→', '=']) || t.contains("\\rightarrow")) || t.starts_with("\\rightarrow");
+    let found = (0..lines.len()).filter(|&k| !lines[k].code && sign(lines[k].text.trim_start_matches('$'))).find_map(|k| {
         let eq = &lines[k];
         // (Short, and not far off.)
-        let side = |l: &LayoutLine| words(l) && l.text.chars().count() <= 40 && l.x1 < eq.x0 && eq.x0 - l.x1 <= 12.0 * l.size && l.y0 <= eq.y1 && l.y1 >= eq.y0;
+        let side = |l: &LayoutLine| words(l) && l.text.chars().count() <= 40 && l.x1 < eq.x0 && eq.x0 - l.x1 <= 12.0 * l.size && l.y0 <= eq.y1 + 0.3 * l.size && l.y1 >= eq.y0 - 0.3 * l.size;
         let over = (0..lines.len()).filter(|&j| side(&lines[j]) && lines[j].baseline < eq.baseline).collect::<Vec<_>>();
         let under = (0..lines.len()).filter(|&j| side(&lines[j]) && lines[j].baseline > eq.baseline).collect::<Vec<_>>();
         let (&[a], &[b]) = (over.as_slice(), under.as_slice()) else { return None };
@@ -9683,6 +10822,250 @@ fn join_two_line_sides(lines: &mut Vec<LayoutLine>) {
         lines.remove(j);
     }
     join_two_line_sides(lines);
+}
+
+/// What the two sides of a table stand for, printed outside it: "Yvonne" over
+/// the columns of a pay-off matrix and "Xander" beside its rows, "Woman" and
+/// "Man" round a genetic diagram, "Employee" over the numbers of employees. Its
+/// table gets a row and a column for them, so that they stay where they say
+/// what they name.
+fn title_tables(pg: &PageGlyphs, lines: &mut Vec<LayoutLine>, tables: &mut [LayoutLine], grids: &[TableGrid]) {
+    for (table, g) in tables.iter_mut().zip(grids).filter(|(_, g)| g.xs.len() >= 3 && g.ys.len() >= 3) {
+        let t = [g.xs[0], g.ys[0], g.xs[g.xs.len() - 1], g.ys[g.ys.len() - 1]];
+        let mut rows: Vec<String> = table.text.trim_matches('\n').split('\n').map(str::to_string).collect();
+        let columns = g.xs.len() - 1;
+        if rows.len() < 3 || rows.iter().any(|r| !r.starts_with('|') || r.matches('|').count() - r.matches("\\|").count() != columns + 1) {
+            continue;
+        }
+        let blank = |row: &str| row.chars().all(|c| matches!(c, '|' | ' '));
+        // (Its own headings, where it has none printed bold.)
+        let corner = |row: &str| row.starts_with("|  |") && !blank(row);
+        let cornered = corner(if blank(&rows[0]) { rows.get(2).map_or("", String::as_str) } else { rows[0].as_str() });
+        let headless = blank(&rows[0]);
+        let name = |l: &LayoutLine| !l.code && l.furniture.is_none() && TITLE_RE.is_match(l.text.trim()) && !NUMBERED_RE.is_match(l.text.trim());
+        join_side_name(lines, &t);
+        let beside: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].x1 <= t[0] + 2.0 && lines[i].y1 > t[1] && lines[i].y0 < t[3]).collect();
+        let side = beside.first().copied().filter(|&i| {
+            let (l, s) = (&lines[i], lines[i].size.max(4.0));
+            beside.len() == 1 && name(l) && word_count(l) <= 3 && t[0] - l.x1 <= 3.0 * s && l.y0 > t[1] + 0.5 * s && l.y1 < t[3] - 0.5 * s
+        });
+        if !beside.is_empty() && side.is_none() {
+            continue;
+        }
+        // Over the columns past the first, in the middle of them (all but the
+        // last, where that holds their totals).
+        let across = |l: &LayoutLine| {
+            let off = |x1: f32| (0.5 * (l.x0 + l.x1 - g.xs[1] - x1)).abs();
+            (g.xs.len() - 2..g.xs.len()).filter(|&e| e >= 2 && l.x1 < g.xs[e] + 1.0 && off(g.xs[e]) <= 1.2 * l.size.max(4.0)).min_by(|&a, &b| off(g.xs[a]).total_cmp(&off(g.xs[b])))
+        };
+        let over = (0..lines.len()).find(|&i| {
+            let l = &lines[i];
+            name(l) && (-1.0..=2.0 * l.size.max(4.0)).contains(&(t[1] - l.y1)) && l.x0 > g.xs[1] - 1.0 && across(l).is_some()
+        });
+        let over = over.filter(|_| side.is_some() || cornered);
+        if over.is_none() && (side.is_none() || !cornered) {
+            continue;
+        }
+        if side.is_some() {
+            for (r, row) in rows.iter_mut().enumerate() {
+                row.insert_str(0, if r == 1 { "| --- " } else { "|  " });
+            }
+            // (Beside the first of the rows it names.)
+            // (A word over a column of numbers heads it: "Difference" over 0, 2.)
+            let opens = |row: &String| row.trim_start_matches(['|', ' ']).split('|').next().is_some_and(|c| c.chars().any(char::is_alphabetic));
+            let headed = rows.len() > 3 && opens(&rows[2]) && !rows[3..].iter().any(opens);
+            let named = 2 + usize::from(headless && (cornered || headed));
+            if let (Some(i), Some(row)) = (side, rows.get_mut(named)) {
+                *row = format!("| {} {}", lines[i].text.trim(), &row[3..]);
+            }
+        }
+        if let Some(i) = over {
+            let before = "|  ".repeat(usize::from(side.is_some()) + 1);
+            let spanned = across(&lines[i]).map_or(columns - 1, |e| e - 1);
+            let title = format!("{before}| {} {}{}", lines[i].text.trim(), "|".repeat(spanned), "  |".repeat(columns - 1 - spanned));
+            let rule = rows.remove(1);
+            if headless {
+                rows.remove(0);
+            }
+            rows.insert(0, rule);
+            rows.insert(0, title);
+        }
+        // (Their letters where their words are, for what is printed bold.)
+        if let Some(i) = side {
+            let top = if headless && !cornered { t[1] } else { g.ys[1] };
+            let at = table.glyphs.iter().position(|&k| pg.glyphs[k].cy() > top).unwrap_or(table.glyphs.len());
+            table.glyphs.splice(at..at, lines[i].glyphs.iter().copied());
+            table.x0 = table.x0.min(lines[i].x0);
+        }
+        if let Some(i) = over {
+            table.glyphs.splice(0..0, lines[i].glyphs.iter().copied());
+            (table.y0, table.baseline) = (lines[i].y0, lines[i].y0 + 0.1);
+        }
+        table.text = format!("\n{}\n", rows.join("\n"));
+        drop_lines(lines, |k| Some(k) == side || Some(k) == over);
+    }
+}
+
+/// Takes the lines at the places `spent` tells out of the page's.
+fn drop_lines(lines: &mut Vec<LayoutLine>, spent: impl Fn(usize) -> bool) {
+    let mut k = 0;
+    lines.retain(|_| {
+        k += 1;
+        !spent(k - 1)
+    });
+}
+
+/// A caption that numbers the table: a line of its own over it.
+static NUMBERED_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^\**(?i:table|fig(?:ure)?|source|item|extract|resource|data|text)\.?\s*(?:\d|[A-Z]\b)").unwrap());
+
+/// A name of a few words, as stands over or beside a table.
+static TITLE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^\**[A-Za-z][A-Za-z’'-]+(?: [A-Za-z0-9’'-]+){0,6}\**$").unwrap());
+
+/// The heading of a table's rows, printed beside it in the middle of its
+/// height ("Second card" next to a table under "First card"): it is one line,
+/// and stands over the table like the heading of its columns.
+fn head_tables(lines: &mut Vec<LayoutLine>, tables: &[[f32; 4]]) {
+    for t in tables {
+        let Some(i) = join_side_name(lines, t) else { continue };
+        let mut head = lines.remove(i);
+        let s = head.size.max(4.0);
+        (head.baseline, head.y0, head.y1) = (t[1] - 0.2, t[1] - s, t[1] - 0.1);
+        lines.push(head);
+    }
+}
+
+/// Joins the words beside a table in the middle of its height into one line,
+/// where they name its rows, though they are set on two or three ("Second /
+/// card"). The place of that line.
+fn join_side_name(lines: &mut Vec<LayoutLine>, t: &[f32; 4]) -> Option<usize> {
+    static WORDS_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^\**[A-Za-z][A-Za-z’'-]+(?: [A-Za-z0-9’'-]+){0,3}\**$").unwrap());
+    let mut beside: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].x1 <= t[0] + 2.0 && lines[i].y1 > t[1] && lines[i].y0 < t[3]).collect();
+    beside.sort_by(|&a, &b| lines[a].baseline.total_cmp(&lines[b].baseline));
+    let (&first, &last) = (beside.first()?, beside.last()?);
+    let s = lines[first].size.max(4.0);
+    let near = |l: &LayoutLine| t[0] - l.x1 <= 3.0 * s && l.y0 > t[1] + s && l.y1 < t[3] - s;
+    if beside.len() > 3 || !beside.iter().all(|&i| !lines[i].code && near(&lines[i]) && WORDS_RE.is_match(lines[i].text.trim())) || lines[last].baseline - lines[first].baseline > 1.5 * s * (beside.len() - 1) as f32 {
+        return None;
+    }
+    if beside.len() > 1 {
+        let mut head = lines[first].clone();
+        head.text = beside.iter().map(|&i| lines[i].text.trim()).collect::<Vec<_>>().join(" ").replace("** **", " ");
+        head.glyphs = beside.iter().flat_map(|&i| lines[i].glyphs.iter().copied()).collect();
+        for &i in &beside {
+            (head.x0, head.x1, head.y1) = (head.x0.min(lines[i].x0), head.x1.max(lines[i].x1), head.y1.max(lines[i].y1));
+        }
+        lines[first] = head;
+        drop_lines(lines, |k| k != first && beside.contains(&k));
+    }
+    Some(first - beside.iter().filter(|&&i| i < first).count())
+}
+
+/// A reaction scheme set as words round a drawn arrow, over its caption: "ONPG
+/// ——→ ONP + galactose" with the enzyme's name on the arrow, "Fig. 1.1"
+/// (Biology CAIE P5 Jun 2021 Q1). Read as text it loses the arrow and what
+/// stands on it, so it is one picture: everything between the sentence above
+/// and the caption.
+fn captioned_schemes(pg: &PageGlyphs, all: &[LayoutLine], regions: &[[f32; 4]], parts: &[DrawnPart]) -> Vec<[f32; 4]> {
+    static CAPTION_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(?:Fig(?:ure)?\.?|Scheme|Diagram)\s+\d+(?:\.\d+)?$").unwrap());
+    let mut out = Vec::new();
+    for cap in all.iter().filter(|l| CAPTION_RE.is_match(plain_line(&l.text).trim())) {
+        let s = cap.size.max(4.0);
+        let above = |l: &&LayoutLine| l.baseline < cap.baseline - 0.5 * s;
+        let top = all.iter().filter(above).filter(|l| l.code || reads_as_sentence(pg, all, l) || l.text.trim_end().ends_with(['.', ':', '?', ',', ')']) && l.text.split_whitespace().count() >= 6 && !l.text.contains('\t') || l.x1 - l.x0 >= 0.7 * pg.width).map(|l| l.y1).fold(0.0, f32::max);
+        let words: Vec<&LayoutLine> = all.iter().filter(above).filter(|l| l.y0 >= top - 0.2 * s).collect();
+        let arrow = parts.iter().map(|p| p.rect).find(|r| {
+            let level = |side: bool| words.iter().flat_map(|l| &l.glyphs).map(|&g| &pg.glyphs[g]).any(|g| !is_space_char(g.ch) && g.y0 < r[3] && g.y1 > r[1] && if side { g.x1 <= r[0] + 1.0 && r[0] - g.x1 <= 4.0 * s } else { g.x0 >= r[2] - 1.0 && g.x0 - r[2] <= 4.0 * s });
+            let shaft = pg.paths.iter().map(|p| [p.x0, p.y0, p.x1, p.y1]).any(|b| b[3] - b[1] <= 1.5 && b[2] - b[0] >= 0.7 * (r[2] - r[0]) && b[0] >= r[0] - 2.5 && b[2] <= r[2] + 2.5 && b[1] >= r[1] - 2.5 && b[3] <= r[3] + 2.5 && arrow_tipped(pg, b));
+            r[2] - r[0] >= 3.0 * s && r[3] - r[1] <= 14.5 && r[1] > top && r[3] < cap.y0 && cap.y0 - r[3] <= 8.0 * s && shaft && level(true) && level(false)
+        });
+        let Some(arrow) = arrow else { continue };
+        let whole = words.iter().fold(arrow, |b, l| both_boxes(b, [l.x0, l.y0, l.x1, l.y1]));
+        if !regions.iter().any(|r| box_gap(r, &whole) <= 0.0) {
+            out.push([whole[0] - 2.0, whole[1] - 2.0, whole[2] + 2.0, whole[3] + 2.0]);
+        }
+    }
+    out
+}
+
+/// The key to a transcript, a sign and what it stands for on each line, is a
+/// table of two columns: "//    overlap", "(.)    micropause", under "KEY TO
+/// TRANSCRIPTION" (English Language Eduqas AS Oct 2020 Q1).
+fn table_of_signs(pg: &PageGlyphs, lines: &mut Vec<LayoutLine>) {
+    static KEY_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^\**\s*(?:transcription\s+)?key\b[^.?]*$").unwrap());
+    // The two cells of a line, and where the second one starts.
+    let cells = |l: &LayoutLine| -> Option<(String, String, f32)> {
+        let (sign, meaning) = l.text.trim().split_once('\t')?;
+        let (sign, meaning) = (sign.trim(), meaning.trim());
+        if l.code || meaning.contains('\t') || sign.is_empty() || meaning.is_empty() || meaning.chars().count() > 60 || meaning.ends_with(['.', '?', ':']) {
+            return None;
+        }
+        // (Its first glyph is the one after the widest gap.)
+        let mut ink: Vec<&Glyph> = l.glyphs.iter().map(|&g| &pg.glyphs[g]).filter(|g| !is_space_char(g.ch)).collect();
+        ink.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        let at = ink.windows(2).max_by(|a, b| (a[1].x0 - a[0].x1).total_cmp(&(b[1].x0 - b[0].x1))).map(|w| w[1].x0)?;
+        // (Bold is a sign too: "rolling   emphatic stress".)
+        let bold = ink.iter().filter(|g| g.x0 < at).all(|g| g.bold) && !sign.contains(['*', '$']);
+        Some((if bold { format!("**{sign}**") } else { sign.to_string() }, meaning.to_string(), at))
+    };
+    let mut head = 0;
+    while head < lines.len() {
+        if !KEY_RE.is_match(plain_line(&lines[head].text).trim()) {
+            head += 1;
+            continue;
+        }
+        let mut below: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].baseline > lines[head].baseline + 1.0).collect();
+        below.sort_by(|&a, &b| lines[a].baseline.total_cmp(&lines[b].baseline));
+        let mut rows: Vec<(usize, String, String)> = Vec::new();
+        let mut column = 0.0;
+        for i in below {
+            let Some((sign, meaning, at)) = cells(&lines[i]) else { break };
+            if rows.is_empty() {
+                column = at;
+            }
+            let above = rows.last().map_or(head, |r| r.0);
+            if (at - column).abs() > 2.0 || lines[i].baseline - lines[above].baseline > 3.0 * lines[i].size.max(4.0) {
+                break;
+            }
+            rows.push((i, sign, meaning));
+        }
+        if rows.len() >= 4 {
+            let cell = |t: &str| t.replace('|', "\\|");
+            let mut table = lines[rows[0].0].clone();
+            table.text = std::iter::once("|  |  |\n| --- | --- |".to_string()).chain(rows.iter().map(|(_, s, m)| format!("| {} | {} |", cell(s), cell(m)))).collect::<Vec<_>>().join("\n");
+            for (i, ..) in &rows[1..] {
+                let l = &lines[*i];
+                (table.x0, table.x1, table.y1) = (table.x0.min(l.x0), table.x1.max(l.x1), table.y1.max(l.y1));
+                table.glyphs.extend(&l.glyphs);
+            }
+            table.bold_lead = false;
+            let first = rows[0].0;
+            lines[first] = table;
+            let spent: Vec<usize> = rows[1..].iter().map(|r| r.0).collect();
+            drop_lines(lines, |k| spent.contains(&k));
+        }
+        head += 1;
+    }
+}
+
+/// A mark tag printed beside a line of a program ("print(12 …… 2)   [1]")
+/// is a line of its own: it is not of the program, whose type it is not in.
+fn part_program_tag(pg: &PageGlyphs, mut items: Vec<Item>) -> Vec<Vec<Item>> {
+    static TAG_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(?:\[\d{1,2}\]|\(\d{1,2}\))$").unwrap());
+    items.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+    let Some(at) = (1..items.len()).rev().find(|&i| items[i].x0 - items[i - 1].x1 >= 3.0 * items[i].size.max(4.0)) else { return vec![items] };
+    let printed = |items: &[Item]| -> Vec<usize> {
+        let mut g: Vec<usize> = items.iter().flat_map(|it| it.glyphs.iter().copied()).filter(|&g| !is_space_char(pg.glyphs[g].ch)).collect();
+        g.sort_by(|&a, &b| pg.glyphs[a].x0.total_cmp(&pg.glyphs[b].x0));
+        g
+    };
+    let (program, tag) = (printed(&items[..at]), printed(&items[at..]));
+    let text: String = tag.iter().map(|&g| pg.glyphs[g].ch).collect();
+    let mono = |glyphs: &[usize]| glyphs.iter().filter(|&&g| pg.glyphs[g].mono).count();
+    if !TAG_RE.is_match(&text) || mono(&tag) > 0 || mono(&program) * 5 < program.len() * 4 {
+        return vec![items];
+    }
+    let tag = items.split_off(at);
+    vec![items, tag]
 }
 
 /// The verbatim text of a line set (almost) entirely in a monospace font,
@@ -9882,6 +11265,71 @@ fn attach_option_letters(pg: &PageGlyphs, built: &mut Vec<LayoutLine>) {
     remove.sort_unstable();
     for i in remove.into_iter().rev() {
         built.remove(i);
+    }
+}
+
+/// The letters printed in a row under what they name ("23 - 19", "13 - 9" in
+/// boxes with "A", "B" below; CIE German Jun 2024 P1 Q13) stand before it, as
+/// in any list of options.
+fn letters_before_entries(pg: &PageGlyphs, built: &mut Vec<LayoutLine>) {
+    let mut k = 0;
+    while k < built.len() {
+        let l = &built[k];
+        let letters = spaced_entries(pg, l);
+        let row = letters.len() >= 3 && letters.iter().enumerate().all(|(i, e)| e.0.as_bytes() == [b'A' + i as u8]);
+        let over = row.then(|| (0..built.len()).filter(|&i| built[i].y1 <= l.y0 && built[i].x0 < l.x1 && built[i].x1 > l.x0).max_by(|&a, &b| built[a].y1.total_cmp(&built[b].y1))).flatten();
+        let named = over.filter(|&i| {
+            let o = &built[i];
+            let entries = spaced_entries(pg, o);
+            let s = o.size.max(4.0);
+            let cells: Vec<&str> = o.text.split('\t').collect();
+            // (Each on its own, and no letter there already.)
+            !o.code && !o.text.contains('$') && o.furniture.is_none() && l.y0 - o.y1 <= 3.5 * s
+                && cells.len() == letters.len() && entries.len() == letters.len()
+                && entries.iter().zip(&letters).all(|(e, a)| (e.1 + e.2 - a.1 - a.2).abs() <= 2.0 * s && e.0.chars().count() >= 2)
+        });
+        let Some(i) = named else {
+            k += 1;
+            continue;
+        };
+        let starts: Vec<f32> = spaced_entries(pg, &built[i]).iter().map(|e| e.1).collect();
+        let letters = built.remove(k);
+        let o = &mut built[if i > k { i - 1 } else { i }];
+        let mut names: Vec<usize> = letters.glyphs.iter().copied().filter(|&g| !is_space_char(pg.glyphs[g].ch)).collect();
+        names.sort_by(|&a, &b| pg.glyphs[a].x0.total_cmp(&pg.glyphs[b].x0));
+        o.text = o.text.split('\t').zip(&names).map(|(t, &g)| format!("{} {}", pg.glyphs[g].ch, t.trim())).collect::<Vec<_>>().join("\t");
+        for (&g, x) in names.iter().zip(starts) {
+            let at = o.glyphs.iter().position(|&e| !names.contains(&e) && pg.glyphs[e].x0 >= x - 0.5).unwrap_or(o.glyphs.len());
+            o.glyphs.insert(at, g);
+        }
+    }
+}
+
+/// A part's number set beside the middle of its two lines ("Teenagers feel
+/// frustrated if they do not understand social / 0 8 . 3 / media.") opens the
+/// first of them.
+fn raise_centred_numbers(pg: &PageGlyphs, built: &mut Vec<LayoutLine>) {
+    static NUMBER_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(?:\d\s*\d\s*\.\s*\d|\d{1,2}\.\d|\([a-z]{1,4}\))$").unwrap());
+    let mut i = 0;
+    while i < built.len() {
+        let l = &built[i];
+        let s = l.size.max(4.0);
+        let beside = |dir: f32| {
+            let off = |b: &LayoutLine| (b.baseline - l.baseline) * dir;
+            let near = |b: &&LayoutLine| (0.25 * s..=0.95 * s).contains(&off(b)) && b.x0 > l.x1 && b.x0 - l.x1 <= 4.0 * s && !b.code && b.furniture.is_none();
+            built.iter().enumerate().filter(|(_, b)| near(b)).min_by(|a, b| off(a.1).total_cmp(&off(b.1))).map(|(k, _)| k)
+        };
+        let pair = NUMBER_RE.is_match(&plain_line(&l.text)).then(|| (beside(-1.0), beside(1.0)));
+        let Some((Some(a), Some(_))) = pair.filter(|p| matches!(p, (Some(a), Some(b)) if (built[*a].x0 - built[*b].x0).abs() <= 2.5)) else {
+            i += 1;
+            continue;
+        };
+        let number = built.remove(i);
+        let first = &mut built[if a > i { a - 1 } else { a }];
+        first.text = format!("{} {}", number.text.trim(), first.text);
+        first.x0 = first.x0.min(number.x0);
+        first.bold_lead = number.glyphs.first().is_some_and(|&g| pg.glyphs[g].bold);
+        first.glyphs.splice(0..0, number.glyphs);
     }
 }
 
@@ -10104,6 +11552,23 @@ fn group_lines(pg: &PageGlyphs, mut items: Vec<Item>) -> Vec<Vec<Item>> {
                 best = Some((ri, d.abs()));
             }
         }
+        // One set off its line, up or down, stands in the hole left for it
+        // there, next to a sign that wants it: "0 < x < π/2," with π/2 a line
+        // height up (Edexcel FP2 Jun 2005 Q2).
+        if best.is_none() && matches!(it.node, Node::Frac(..)) {
+            let wants = |k: usize| matches!(items[k].node, Node::G(g) if matches!(pg.glyphs[g].ch, '<' | '>' | '≤' | '≥' | '⩽' | '⩾' | '=' | '+' | '−' | '×'));
+            best = (0..glyph_rows)
+                .filter(|&ri| {
+                    let b = row_base[ri];
+                    let apart = |k: &&usize| items[**k].x1 <= it.x0 + 1.0 || items[**k].x0 >= it.x1 - 1.0;
+                    let left = rows[ri].iter().filter(|&&k| items[k].x1 <= it.x0 + 1.0).max_by(|&&a, &&b| items[a].x1.total_cmp(&items[b].x1));
+                    let right = rows[ri].iter().filter(|&&k| items[k].x0 >= it.x1 - 1.0).min_by(|&&a, &&b| items[a].x0.total_cmp(&items[b].x0));
+                    let asked = left.is_some_and(|&k| wants(k) && it.x0 - items[k].x1 <= 1.2 * s) || right.is_some_and(|&k| wants(k) && items[k].x0 - it.x1 <= 1.2 * s);
+                    left.is_some() && right.is_some() && asked && rows[ri].iter().all(|k| apart(&k)) && (b - it.base).abs() <= 1.3 * s && b > it.y0 && b - 0.7 * s < it.y1 - 1.0
+                })
+                .map(|ri| (ri, (row_base[ri] - it.base).abs()))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+        }
         // No neighbour beside it: the plain baseline rule (table cells, a
         // display line of fractions).
         if best.is_none() {
@@ -10214,7 +11679,17 @@ fn group_lines(pg: &PageGlyphs, mut items: Vec<Item>) -> Vec<Vec<Item>> {
     }
     // (An enlarged sign is no measure of its line's text size: a line of
     // text beside it is no script of the sign's size.)
-    let row_size: Vec<f32> = rows.iter().map(|r| r.iter().filter(|&&k| !big_sign(&items[k])).map(|&k| items[k].size).fold(0.0, f32::max)).collect();
+    // (Nor is a sign from a larger font: the 16 pt "⇌" of an 11 pt equation,
+    // AQA Chemistry Jun 2017 P1 Q5, left its subscripts on a line of their own.)
+    let row_size: Vec<f32> = rows
+        .iter()
+        .map(|r| {
+            let largest = |keep: &dyn Fn(&Item) -> bool| r.iter().map(|&k| &items[k]).filter(|it| !big_sign(it) && keep(it)).map(|it| it.size).fold(0.0, f32::max);
+            let sign = |it: &Item| matches!(it.node, Node::G(g) if matches!(pg.glyphs[g].ch, '⇌' | '→' | '←' | '↔' | '⇒' | '⇔'));
+            let text = largest(&|it| !sign(it));
+            if text > 0.0 { text } else { largest(&|_| true) }
+        })
+        .collect();
     let mut target = vec![0usize; items.len()];
     for (ri, r) in rows.iter().enumerate() {
         for &k in r {
@@ -10253,7 +11728,15 @@ fn group_lines(pg: &PageGlyphs, mut items: Vec<Item>) -> Vec<Vec<Item>> {
                 // em above or below a symbol (Word nuclide notation: 235
                 // over 92 before U) is a prescript; rows that close are
                 // never separate lines of text.
-                let stacked = numeric && csize > 0.88 * hs && d.abs() >= 0.3 * hs && d.abs() <= 0.7 * hs;
+                // (A little further where the other of the two stands as far on
+                // its other side: AQA Physics Jun 2019 P1 Q30's ²₁H.)
+                let twin = || {
+                    rows.iter().enumerate().any(|(o, r)| {
+                        let e = row_base[o] - row_base[hi];
+                        o != own && o != hi && e * d < 0.0 && (e.abs() - d.abs()).abs() <= 0.2 * hs && r.iter().any(|&k| is_stack_numeral(pg, &items[k]) && (items[k].x1 - items[last].x1).abs() <= 2.0)
+                    })
+                };
+                let stacked = numeric && csize > 0.88 * hs && d.abs() >= 0.3 * hs && (d.abs() <= 0.7 * hs || d.abs() <= 0.8 * hs && twin());
                 if stacked {
                     let host = hr.iter().any(|&k| {
                         let h = &items[k];
@@ -10856,7 +12339,7 @@ fn cell_rectangle_grids(pg: &PageGlyphs) -> Vec<TableGrid> {
             }
         }
     }
-    let mut members: std::collections::HashMap<usize, Vec<[f32; 4]>> = std::collections::HashMap::new();
+    let mut members: std::collections::BTreeMap<usize, Vec<[f32; 4]>> = std::collections::BTreeMap::new();
     for i in 0..n {
         let r = root(&mut group, i);
         members.entry(r).or_default().push(rects[i]);
@@ -10959,7 +12442,7 @@ fn table_grids(pg: &PageGlyphs) -> Vec<TableGrid> {
             }
         }
     }
-    let mut groups: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
+    let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
     for i in 0..n {
         let r = find(&mut parent, i);
         groups.entry(r).or_default().push(i);
@@ -11039,16 +12522,28 @@ fn table_grids(pg: &PageGlyphs) -> Vec<TableGrid> {
 
 /// The grid widened by a label column when short labels sit just left of
 /// it, each within one row band, in at least two rows.
-fn with_row_labels(grid: &TableGrid, items: &[Item]) -> Option<TableGrid> {
+fn with_row_labels(pg: &PageGlyphs, grid: &TableGrid, items: &[Item]) -> Option<TableGrid> {
     let (left, top, bottom) = (grid.xs[0], grid.ys[0], *grid.ys.last()?);
     let mut rows_labelled = std::collections::BTreeSet::new();
     let mut x_min = f32::MAX;
+    // (The heading of all the rows, "Second / card" halfway down, is none of
+    // them: it stands between the lines of rows that are named already.)
+    let of_row = |it: &Item| {
+        let row = grid.ys.windows(2).find(|w| it.cy() > w[0] && it.cy() < w[1]);
+        let named: Vec<&Item> = items.iter().filter(|o| row.is_some_and(|w| o.cy() > w[0] && o.cy() < w[1]) && o.cx() > left && o.cx() < grid.xs[1]).collect();
+        // (A letter or a number is an option's label, wherever in its row.)
+        let letter = items.iter().filter(|o| o.x1 <= left + 1.0 && (o.base - it.base).abs() <= 1.0).flat_map(|o| &o.glyphs).filter(|&&g| !is_space_char(pg.glyphs[g].ch)).count() <= 2;
+        letter || named.is_empty() || named.iter().any(|o| (o.base - it.base).abs() <= 0.35 * it.size.max(4.0))
+    };
     for it in items {
         let s = it.size.max(4.0);
         if it.x1 > left + 1.0 || it.x1 < left - 3.0 * s || it.x0 < left - 6.0 * s || it.cy() <= top || it.cy() >= bottom {
             continue;
         }
         let r = grid.ys.windows(2).position(|w| it.y0 >= w[0] - 1.0 && it.y1 <= w[1] + 1.0)?;
+        if !of_row(it) {
+            return None;
+        }
         rows_labelled.insert(r);
         x_min = x_min.min(it.x0);
     }
@@ -11306,8 +12801,29 @@ fn table_line(pg: &PageGlyphs, grid: &TableGrid, inside: Vec<Item>) -> Result<La
         back.extend(cells.into_iter().flatten().flatten());
         return Err(back);
     }
+    // The cells blacked out in a table to complete: nothing goes in them
+    // (Computer Science OCR AS Jun 2025 P2 Q3).
+    let dark: Vec<[f32; 4]> = pg.fills.iter().filter(|(_, c)| c.iter().all(|v| *v < 90)).filter_map(|(&k, _)| pg.paths.get(k)).flat_map(|p| axis_rectangles(&p.pts)).filter(|b| b[2] - b[0] >= 6.0 && b[3] - b[1] >= 6.0).collect();
+    let blacked: Vec<Vec<bool>> = if nr + 1 == grid.ys.len() && !dark.is_empty() {
+        let black = |r: usize, c: usize| cells[r][c].is_empty() && dark.iter().any(|b| b[0] <= grid.xs[c] + 3.0 && b[2] >= grid.xs[c + 1] - 3.0 && b[1] <= grid.ys[r] + 3.0 && b[3] >= grid.ys[r + 1] - 3.0);
+        (0..nr).map(|r| (0..nc).map(|c| black(r, c)).collect()).collect()
+    } else {
+        Vec::new()
+    };
     let glyphs: Vec<usize> = cells.iter().flatten().flatten().flat_map(|it| it.glyphs.iter().copied()).collect();
     let sizes: Vec<f32> = cells.iter().flatten().flatten().map(|it| it.size).collect();
+    // A cell that reaches over the next column ("data" over the columns 0 to
+    // 4): no side is drawn between them in its row, as there is in others.
+    let bands = grid.ys.len() - 1;
+    let joined: Vec<Vec<bool>> = cells.iter().map(|row| {
+        let band = row.iter().flatten().next().and_then(|it| grid.ys.windows(2).position(|w| it.cy() >= w[0] && it.cy() < w[1]));
+        let mut over = vec![false; nc];
+        for c in 1..nc {
+            over[c] = row[c].is_empty() && (over[c - 1] || !row[c - 1].is_empty()) && band.is_some_and(|b| !grid.boundary_in_band(c, b)) && (0..bands).any(|b| grid.boundary_in_band(c, b));
+        }
+        over
+    }).collect();
+    let (cells, joined) = seat_in_columns(cells, joined, &grid.xs);
     let (cells, nc, to_tick) = match lettered_cells(pg, &cells) {
         Some(split) => (split, 2, true),
         None => (cells, nc, false),
@@ -11335,12 +12851,19 @@ fn table_line(pg: &PageGlyphs, grid: &TableGrid, inside: Vec<Item>) -> Result<La
         !g.is_empty() && g.iter().all(|&i| pg.glyphs[i].bold || !pg.glyphs[i].ch.is_alphanumeric())
     };
     let corner_empty = cells[0][0].is_empty() && cells[0].iter().skip(1).any(|c| !c.is_empty()) && cells.iter().any(|row| !row[0].is_empty());
-    let text: Vec<Vec<String>> = cells.into_iter().map(|row| row.into_iter().map(render).collect()).collect();
+    let mut text: Vec<Vec<String>> = cells.into_iter().map(|row| row.into_iter().map(render).collect()).collect();
+    for (t, _) in text.iter_mut().zip(&blacked).flat_map(|(row, black)| row.iter_mut().zip(black)).filter(|(t, black)| **black && t.is_empty()) {
+        t.push('■');
+    }
     // A table whose rows are the answer options A, B, C, D… (first column)
     // under column headings: each option becomes one option line carrying
-    // its headings, so the card keeps one tagged line per option.
+    // its headings, so the card keeps one tagged line per option. (Columns
+    // named A, B, C… as well make it a table of distances between them: OCR
+    // MEI Further Jun 2019 Q3.)
+    let between_them = text[0].iter().skip(1).enumerate().all(|(i, head)| plain_cell(head) == ((b'A' + (i % 26) as u8) as char).to_string());
     let option_rows = nr >= 4
         && corner_empty
+        && !between_them
         && text.iter().skip(1).enumerate().all(|(i, row)| row[0] == ((b'A' + i as u8) as char).to_string());
     let body = if let Some(options) = lettered_rows(&text).filter(|_| !to_tick) {
         options
@@ -11366,7 +12889,8 @@ fn table_line(pg: &PageGlyphs, grid: &TableGrid, inside: Vec<Item>) -> Result<La
             text_rows.push(format!("|{}", " --- |".repeat(nc)));
         }
         for (r, row) in text.iter().enumerate() {
-            text_rows.push(format!("| {} |", row.join(" | ")));
+            let cell = |(c, t): (usize, &String)| if joined.get(r).and_then(|j| j.get(c)) == Some(&true) && !to_tick { String::new() } else { format!(" {t} ") };
+            text_rows.push(format!("|{}|", row.iter().enumerate().map(cell).collect::<Vec<_>>().join("|")));
             if r == 0 && header_in_source {
                 text_rows.push(format!("|{}", " --- |".repeat(nc)));
             }
@@ -11388,6 +12912,36 @@ fn table_line(pg: &PageGlyphs, grid: &TableGrid, inside: Vec<Item>) -> Result<La
         code: false,
         char_width: 0.0,
     })
+}
+
+/// The entries of a row with no sides drawn between them, but each standing
+/// in its column and clear of the next ("2.71  3.84  6.64  10.83" under the
+/// ruled headings of a table of critical values, Biology CAIE P5 Jun 2021 Q2),
+/// are one to a column.
+fn seat_in_columns(mut cells: Vec<Vec<Vec<Item>>>, mut joined: Vec<Vec<bool>>, xs: &[f32]) -> (Vec<Vec<Vec<Item>>>, Vec<Vec<bool>>) {
+    for (row, over) in cells.iter_mut().zip(joined.iter_mut()) {
+        let mut c = 0;
+        while c < row.len() {
+            let end = (c + 1..row.len()).find(|&k| !over[k]).unwrap_or(row.len());
+            let mut seats: Vec<Vec<Item>> = (c..end).map(|_| Vec::new()).collect();
+            for it in &row[c] {
+                let k = (c..end).find(|&k| it.cx() < xs[k + 1]).unwrap_or(end - 1);
+                seats[k - c].push(it.clone());
+            }
+            let clear = |w: &[Vec<Item>]| {
+                let (left, right) = (w[0].iter().map(|i| i.x1).fold(f32::MIN, f32::max), w[1].iter().map(|i| i.x0).fold(f32::MAX, f32::min));
+                right - left >= w[0].iter().map(|i| i.size).fold(4.0, f32::max)
+            };
+            if end > c + 1 && seats.iter().all(|s| !s.is_empty()) && seats.windows(2).all(clear) {
+                for (k, seat) in seats.into_iter().enumerate() {
+                    row[c + k] = seat;
+                    over[c + k] = false;
+                }
+            }
+            c = end;
+        }
+    }
+    (cells, joined)
 }
 
 // ── Emission ────────────────────────────────────────────────────────────────
@@ -11461,8 +13015,10 @@ fn classify_word(pg: &PageGlyphs, word: &[Node]) -> WordClass {
     if gl.iter().any(|g| is_greek(g.ch) || g.ch == UNKNOWN_GLYPH || matches!(g.ch, 'ℕ' | 'ℤ' | 'ℚ' | 'ℝ' | 'ℂ' | 'ℙ')) {
         return WordClass::Math;
     }
-    // A web address is no formula, whatever stands in it.
-    if s.contains("://") || s.trim_start_matches('(').starts_with("www.") {
+    // A web address is no formula, whatever stands in it, nor is the rest of
+    // one on the next line ("00144feab7de.html?ftcamp=published_links").
+    static ADDRESS_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"://|^\(?www\.|[\w-]{2,}\.(?:html?|pdf|aspx?|php|jsp)\b|[a-z]{2,}=[\w%-]+&[a-z]{2,}=").unwrap());
+    if ADDRESS_RE.is_match(&s) {
         return WordClass::Text;
     }
     // (So is a name with an ampersand, "S&P", "M&S".)
@@ -12708,10 +14264,10 @@ static REFERENCE_FOR_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock
 /// The notice over extra answer space ("Additional answer space if
 /// required."), on a spare page or within a question.
 static EXTRA_SPACE_RE: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^additional answer space").unwrap());
+    std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^additional (?:answer space|space (?:for question|for your|to answer|if))\b").unwrap());
 
 static TRAILING_PAGE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r"(?i)^(?:additional page|additional answer space|blank page|there are no questions printed on this page|copyright information|question number|for examiner.?s use only)").unwrap()
+    regex::Regex::new(r"(?i)^(?:additional page|additional (?:answer space|space (?:for question|for your|to answer|if))\b|blank page|there are no questions printed on this page|copyright information|question number|for examiner.?s use only)").unwrap()
 });
 
 pub(crate) fn plain_line(t: &str) -> String {
@@ -12918,7 +14474,7 @@ pub fn build_layout_map(pages: &[LayoutPage]) -> LayoutMap {
     // of where body text lines start on the same document (the modal line
     // start). Right-aligned two-digit numbers ("22" vs "5") both qualify.
     // "Question N" headings are recognised by their wording instead.
-    let mut starts: std::collections::HashMap<i32, usize> = std::collections::HashMap::new();
+    let mut starts: std::collections::BTreeMap<i32, usize> = std::collections::BTreeMap::new();
     for page in pages {
         // (A bulleted line starts at its text: a cover's list of
         // instructions hangs its bullets out in the heading column.)
@@ -12926,7 +14482,8 @@ pub fn build_layout_map(pages: &[LayoutPage]) -> LayoutMap {
             *starts.entry((line.x0 / 2.0).round() as i32).or_default() += 1;
         }
     }
-    let body_x = starts.iter().max_by_key(|(_, n)| **n).map(|(k, _)| *k as f32 * 2.0).unwrap_or(0.0);
+    // (Of two as common, the one further left.)
+    let body_x = starts.iter().rev().max_by_key(|(_, n)| **n).map(|(k, _)| *k as f32 * 2.0).unwrap_or(0.0);
     // (A star before a number sits left of the column: "*14".)
     let leftmost = |star_before: bool| cands.iter().filter(|c| c.2.star_before == star_before).map(|c| c.3).reduce(f32::min);
     let min_cand = leftmost(false).or(leftmost(true)).unwrap_or(f32::MAX);
@@ -12950,8 +14507,27 @@ pub fn build_layout_map(pages: &[LayoutPage]) -> LayoutMap {
     } else {
         in_col
     };
+    // The questions' titles listed before them ("CONTENTS: 1 The French
+    // Revolution, c1780–99 …", Edexcel IGCSE History) open none: each is
+    // printed again over its question.
+    let entry = |c: &(usize, usize, HeadToken, f32, bool)| plain_line(&pages[c.0].lines[c.1].text).split_whitespace().collect::<Vec<_>>().join(" ");
+    let listed: std::collections::HashSet<usize> = (0..pages.len())
+        .filter(|&p| {
+            let own: Vec<_> = in_col.iter().filter(|c| c.0 == p).collect();
+            own.len() >= 3
+                && !pages[p].lines.iter().any(|l| plain_line(&l.text).split_whitespace().any(|w| MARK_TOKEN_RE.is_match(w)))
+                && own.iter().all(|c| !c.2.alone && in_col.iter().any(|o| o.0 > p && o.2.number == c.2.number && entry(o) == entry(c)))
+        })
+        .collect();
+    let in_col: Vec<&(usize, usize, HeadToken, f32, bool)> = in_col.into_iter().filter(|c| !listed.contains(&c.0)).collect();
     let bold_share = in_col.iter().filter(|c| c.4).count() as f32 / in_col.len().max(1) as f32;
     let aqa_boxed = in_col.iter().filter(|c| c.2.zero_padded).count() >= 2;
+    // Pairs that count on past a ten ("1 8", "1 9", "2 0": WJEC-Wales English
+    // Literature) are the questions' numbers. ("1 1", "1 2", "2 1" are a
+    // text's number and its part's.)
+    let mut pairs: Vec<u32> = in_col.iter().filter(|c| c.2.spaced_pair && !c.2.has_part && c.4).map(|c| c.2.number).collect();
+    pairs.dedup();
+    let counted = !aqa_boxed && pairs.len() >= 4 && pairs.windows(2).all(|w| w[1] == w[0] + 1) && pairs[0] / 10 != pairs[pairs.len() - 1] / 10;
     // 3. Walk candidates in reading order, keeping the running sequence.
     let mut heads: Vec<(usize, usize, u32)> = Vec::new();
     let mut end_marker: Option<(usize, usize)> = None;
@@ -12979,7 +14555,7 @@ pub fn build_layout_map(pages: &[LayoutPage]) -> LayoutMap {
             }
             // Spaced digit pairs are two-digit numbers only in AQA's boxed
             // style; elsewhere the first digit is the number.
-            let number = if h.spaced_pair && !aqa_boxed {
+            let number = if h.spaced_pair && !aqa_boxed && !counted {
                 t.chars().next().and_then(|c| c.to_digit(10)).unwrap_or(h.number)
             } else {
                 h.number
@@ -12988,7 +14564,9 @@ pub fn build_layout_map(pages: &[LayoutPage]) -> LayoutMap {
             if number == current {
                 continue; // a part of the running question
             }
-            if number > current && number <= current + 3 {
+            // (Such a paper's first number is whatever its boxes say.)
+            let opens_count = counted && heads.is_empty() && h.spaced_pair;
+            if number > current && number <= current + 3 || opens_count {
                 // (One set a little off the column: "1." indented under its
                 // section's instructions, Eduqas English Language.)
                 if number == current + 2 {
@@ -13000,7 +14578,7 @@ pub fn build_layout_map(pages: &[LayoutPage]) -> LayoutMap {
                     }
                 }
                 let current = heads.last().map(|x| x.2).unwrap_or(0);
-                if number > current + 1 {
+                if number > current + 1 && !opens_count {
                     map.anomalies.push(format!("layout map: question numbers jump from {} to {}", current, number));
                 }
                 heads.push((pi, li, number));
@@ -13255,6 +14833,7 @@ pub fn build_layout_map(pages: &[LayoutPage]) -> LayoutMap {
     let of_no_question = |p: usize, l: usize| skip_page(p) || running.contains(&plain_line(&pages[p].lines[l].text));
     crate::openings::assign(pages, &placed, &mut map, &stopped, &of_no_question);
     crate::openings::share_marks(pages, &mut map);
+    crate::openings::give_facing_pages(pages, &mut map);
     if let Some((ep, _)) = end_marker {
         crate::openings::attach_booklet(pages, &mut map, ep + 1);
     }
@@ -13279,7 +14858,7 @@ pub fn question_text(pages: &[LayoutPage], q: &LayoutQuestion) -> String {
 static QUESTION_FOOTER_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     // The question number may be omitted ("Total for question = 11 marks").
     // CIE prints it in the allocations' brackets: "[Total: 8]".
-    regex::Regex::new(r"(?i)^(?:\(?\s*total\s+for\s+question\s*(\d{1,3})?\s*(?:is|=)\s*(\d{1,3})\s*marks?\s*\)?\.?|\[\s*total\s*:\s*(\d{1,3})\s*(?:marks?)?\s*\])$").unwrap()
+    regex::Regex::new(&[r"(?i)^(?:\(?\s*total\s+for\s+question\s*(\d{1,3})?\s*(?:is|=)\s*(\d{1,3})\s*marks?\s*\)?\.?|\[\s*", crate::openings::TOTAL_WORD, r"\s*:\s*(\d{1,3})\s*(?:marks?)?\s*\])$"].concat()).unwrap()
 });
 
 /// The notice closing a question, "End of Question 3".
@@ -13307,6 +14886,8 @@ pub struct QuestionBody {
     pub footer_marks: Option<u32>,
     /// Pages the body spans (first, last).
     pub pages: (usize, usize),
+    /// The figures the body was given, in the order of its placeholders.
+    pub figure_order: Vec<usize>,
     /// "Figure N" captions beside an empty drawing space with no figure
     /// found in it: a diagram the figure detection missed.
     pub undetected_figures: usize,
@@ -13496,6 +15077,36 @@ const RUNS_ON: char = '\u{FDD4}';
 /// Where a figure is spliced into a question body.
 pub const FIGURE_PLACEHOLDER: &str = "[DIAGRAM_PLACEHOLDER]";
 
+/// Before a line of a card's text that the page sets apart from the one above
+/// it, as a new paragraph or stanza.
+const APART: char = '\u{FDD6}';
+
+/// Whether `line` opens a paragraph, set further below the line above it than
+/// the lines of a paragraph are from each other; or a stanza, among lines of
+/// one pitch. (A part, an option, an entry of a list has a place of its own.)
+fn set_apart(lp: &LayoutPage, above: usize, line: usize, next: Option<usize>) -> bool {
+    static OWN_PLACE_RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^\**(?:\(?[a-z]{1,4}\)|\(?\d{1,2}[.)]|\d{1,2}(?:\s|$)|[A-Z][.)]?\s*(?:\t|\s\S+$)|[A-Z]$|[•●▪■◦○▸►–−-]|\[\d|\|)").unwrap());
+    let (a, b) = (&lp.lines[above], &lp.lines[line]);
+    let words = |l: &LayoutLine| l.text.split_whitespace().filter(|w| w.chars().any(char::is_alphabetic)).count();
+    let prose = |l: &LayoutLine| !l.code && !l.text.contains(['\t', '|', '\n', INLINE_IMAGE]) && words(l) >= 2;
+    if !prose(a) || !prose(b) || OWN_PLACE_RE.is_match(&plain_line(&b.text)) || a.text.trim_end().ends_with(']') {
+        return false;
+    }
+    let s = b.size.max(4.0);
+    let gap = b.baseline - a.baseline;
+    let over = lp.flow.get(&above).map(|&u| (a.baseline - lp.lines[u].baseline, a.size));
+    let under = lp.flow.iter().find(|(_, &u)| u == line).map(|(&d, _)| (lp.lines[d].baseline - b.baseline, b.size));
+    let pitch = [over, under].into_iter().flatten().filter(|(p, _)| *p >= 0.8 * s).map(|(p, _)| p).fold(f32::MAX, f32::min);
+    if gap >= 1.4 * pitch {
+        return true;
+    }
+    // (A stanza: the lines on either side of the gap stand at one pitch.)
+    let before = above.checked_sub(1).map(|u| &lp.lines[u]).filter(|u| prose(u) && (u.size - a.size).abs() <= 0.3).map(|u| a.baseline - u.baseline);
+    let after = next.map(|d| &lp.lines[d]).filter(|d| prose(d) && (d.size - b.size).abs() <= 0.3).map(|d| d.baseline - b.baseline);
+    matches!((before, after), (Some(u), Some(d)) if (a.size - b.size).abs() <= 0.3 && (u - d).abs() <= 0.06 * s && (0.9 * s..=1.8 * s).contains(&u) && gap >= 1.5 * u && gap <= 3.5 * u && words(a) >= 3 && words(b) >= 3)
+}
+
 static FIGURE_LABEL_KEEP_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(r"(?i)^(?:fig(?:ure|\.)?\s*\d+|table\s+\d+|\[?\(?\d{1,2}\s*marks?\)?\]?|\(\d{1,2}\)|\(?[a-h]\)|\(?(?:i|ii|iii|iv|v|vi)\))").unwrap()
 });
@@ -13513,6 +15124,29 @@ fn kept_beside_figure(page_width: f32, line: &LayoutLine) -> bool {
     FIGURE_LABEL_KEEP_RE.is_match(t) || line.x0 >= 0.8 * page_width && BRACKETED_MARK_RE.is_match(t)
 }
 
+/// Where the material appended to a question belongs, when it sends the reader
+/// there before its parts ("look at Figure 3 and read Extract B, then answer
+/// Question 7."): the index in its lines of what follows that instruction.
+/// (After a question of one part it stands as well at the end.)
+pub(crate) fn sources_first(pages: &[LayoutPage], q: &LayoutQuestion) -> Option<usize> {
+    static SENDS_RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:look at|read|study|refer to|use)\b.{0,120}\b(?:then answer|before answering)\b").unwrap());
+    static PART_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(&format!(r"^(?:\d{{1,2}}\s+)?\({PART_LABEL}\)\s")).unwrap());
+    let from = q.reference_from.filter(|_| !q.attached.is_empty())?;
+    let own = q.lines.get(..from)?;
+    let plain = |&(p, l): &(usize, usize)| plain_line(&pages[p].lines[l].text);
+    let first = own.iter().position(|x| PART_RE.is_match(&plain(x)))?;
+    if own.iter().filter(|x| PART_RE.is_match(&plain(x))).count() < 2 {
+        return None;
+    }
+    // (The instruction may run over two lines.)
+    (0..first).find_map(|k| {
+        let next = own.get(k + 1).filter(|n| n.0 == own[k].0 && pages[n.0].flow.get(&n.1) == Some(&own[k].1));
+        let text = [Some(plain(&own[k])), next.map(plain)].into_iter().flatten().collect::<Vec<_>>().join(" ");
+        SENDS_RE.is_match(&text).then_some(k + 1 + usize::from(next.is_some()))
+    })
+}
+
 pub fn question_body(pages: &[LayoutPage], q: &LayoutQuestion) -> QuestionBody {
     question_body_with_figures(pages, q, &[])
 }
@@ -13525,8 +15159,10 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
     // Figures of reference material printed ahead of the question and
     // appended to its lines go among those lines, after its own figures.
     let appended = |&(fp, r): &(usize, [f32; 4])| q.ahead.iter().chain(&q.attached).any(|w| w.appended && w.contains(fp, (r[1] + r[3]) * 0.5));
-    let ordered: Vec<(usize, [f32; 4])> = figures.iter().filter(|f| !appended(f)).chain(figures.iter().filter(|f| appended(f))).copied().collect();
-    let own_figures = ordered.iter().filter(|f| !appended(f)).count();
+    let (own, others): (Vec<usize>, Vec<usize>) = (0..figures.len()).partition(|&i| !appended(&figures[i]));
+    let own_figures = own.len();
+    let mut figure_order = [own, others].concat();
+    let ordered: Vec<(usize, [f32; 4])> = figure_order.iter().map(|&i| figures[i]).collect();
     let figures = &ordered[..];
     let mut kept: Vec<String> = Vec::new();
     // The line whose text was kept last, with nothing after it.
@@ -13543,16 +15179,24 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
         // a row, "HO    OH    HO".)
         let index = pages[p].lines.iter().position(|l| std::ptr::eq(l, line));
         let runs: Vec<&TextRun> = pages[p].runs.iter().filter(|r| r.line.is_some() && r.line == index).collect();
+        // (Or it is the first line of a label of two: "Savills (estate agent)
+        // assuming Brexit deal / +8% over three years", Eduqas Economics Jun
+        // 2022 C2 Figure 2.)
+        let goes_on = |l: &LayoutLine| {
+            plain.chars().count() <= 60 && !plain.trim_end().ends_with(['.', '?', ':']) && pages[p].furniture.iter().chain(&pages[p].lines).any(|o| matches!(o.furniture, None | Some(FurnitureKind::Figure)) && (o.x0 - l.x0).abs() <= 2.0 && (0.6 * l.size..=1.6 * l.size).contains(&(o.baseline - l.baseline)) && plain_line(&o.text).chars().count() <= 40 && held(&[o.x0, o.y0, o.x1, o.y1]))
+        };
         (!line.code || line.glyphs.len() <= 8)
             && !kept_beside_figure(pages[p].width, line)
-            && (plain.chars().count() <= 40 && held(&[line.x0, line.y0, line.x1, line.y1]) || runs.len() >= 2 && runs.iter().all(|r| !r.prose && r.chars <= 24 && held(&r.rect)))
+            && ((plain.chars().count() <= 40 || goes_on(line)) && held(&[line.x0, line.y0, line.x1, line.y1]) || runs.len() >= 2 && runs.iter().all(|r| !r.prose && r.chars <= 24 && held(&r.rect)))
     };
     let tick_options = tick_box_options(pages, &q.lines);
     // Parts numbered in boxes beside the question's own number ("6 1 Read
     // the extract …", "6 2 …", WJEC English Literature) are its (a) and (b),
     // as "0 6 . 1" is.
     static BOXED_PART_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(\d{1,2})[ \t]+([1-9])[ \t]+(\S+[ \t]+\S+[ \t]+\S.*)$").unwrap());
-    let boxed_part = |t: &str| BOXED_PART_RE.captures(t.trim()).filter(|c| c[1].parse() == Ok(q.number) && c[3].starts_with(|x: char| x.is_alphabetic() || "‘“\"'".contains(x))).and_then(|c| Some((c[2].parse::<u8>().ok()?, c[3].to_string())));
+    // (A star before the boxes, "* 2 2 Guilt is …", is the text's.)
+    let stars_text = |t: &str| t.trim().strip_prefix('*').map(str::trim_start).filter(|r| r.starts_with(|c: char| c.is_ascii_digit())).map_or(t.trim().to_string(), |r| BOXED_PART_RE.replace(r, "$1 $2 *$3").into_owned());
+    let boxed_part = |t: &str| BOXED_PART_RE.captures(&stars_text(t)).filter(|c| c[1].parse() == Ok(q.number) && c[3].starts_with(|x: char| x.is_alphabetic() || "‘“\"'*".contains(x))).and_then(|c| Some((c[2].parse::<u8>().ok()?, c[3].to_string())));
     let boxed: Vec<u8> = q.lines.iter().filter_map(|&(p, l)| boxed_part(&pages[p].lines[l].text)).map(|(n, _)| n).collect();
     let boxed_parts = boxed.len() >= 2 && boxed.iter().enumerate().all(|(i, &n)| n == i as u8 + 1);
     // Consecutive code lines become one fenced block, indented from the
@@ -13598,11 +15242,19 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
         kept.push(block);
         run.clear();
     }
+    // Where appended material belongs in `kept`, the figures placed before
+    // that, and where it starts.
+    let sources_at = sources_first(pages, q);
+    let (mut sources_go, mut sources_from) = (None, None);
     for (k, &(p, l)) in q.lines.iter().enumerate() {
         if ends_at.is_some_and(|f| k > f) {
             break;
         }
         let line = &pages[p].lines[l];
+        if sources_at == Some(k) {
+            flush_code(&mut kept, &mut code_run);
+            sources_go = Some((kept.len(), next_figure));
+        }
         // The question's own figures come before the material appended to
         // it, whose own figures follow among its lines.
         let appended_from = q.reference_from.filter(|_| own_figures < figures.len());
@@ -13615,12 +15267,19 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
             }
             next_figure = next_figure.max(own_figures);
         }
+        if sources_go.is_some() && q.reference_from == Some(k) {
+            flush_code(&mut kept, &mut code_run);
+            sources_from = Some(kept.len());
+        }
         let placed = if appended_from.is_some_and(|r| k < r) { own_figures } else { figures.len() };
         // Figures drawn above this line come first (never ahead of the
         // heading: a figure beside "5." follows it).
+        // (Nor in the middle of a sentence it stands beside: "… how many moths
+        // there were in a small / woodland.", WJEC Maths Jun 2022 C1H Q8.)
         let cy = (line.y0 + line.y1) * 0.5;
+        let goes_on = pages[p].flow.get(&l).is_some_and(|&ul| under == Some((p, ul)) && kept.len() == kept_under);
         while let Some(&(fp, r)) = figures[..placed].get(next_figure).filter(|_| k > 0) {
-            if fp > p || fp == p && r[1] >= cy {
+            if fp > p || fp == p && r[1] >= cy || goes_on && fp == p && r[3] > line.y1 && (r[0] >= line.x1 || r[2] <= line.x0) {
                 break;
             }
             next_figure += 1;
@@ -13748,12 +15407,15 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
             pages[p].flow.get(&l) == Some(&ul) && up == p || (up + 1 == p || up == p && above.baseline > line.baseline) && crate::flow::runs_over(above, line)
         });
         let runs_on = runs_on && kept.len() == kept_under;
+        let next = q.lines.get(k + 1).filter(|n| n.0 == p).map(|n| n.1);
+        let apart = !runs_on && kept.len() == kept_under && under.is_some_and(|(up, ul)| up == p && set_apart(&pages[p], ul, l, next));
         match kept.last_mut() {
             Some(last) if continuations.contains(&k) && last != FIGURE_PLACEHOLDER => {
                 last.push(' ');
                 last.push_str(t);
             }
             _ if runs_on => kept.push(format!("{RUNS_ON}{t}")),
+            _ if apart => kept.push(format!("{APART}{t}")),
             _ => kept.push(t.to_string()),
         }
         under = Some((p, l));
@@ -13764,6 +15426,12 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
         if !inline(fp, &r) && !after_total(fp, &r) {
             kept.push(FIGURE_PLACEHOLDER.to_string());
         }
+    }
+    if let (Some((at, placed)), Some(from)) = (sources_go, sources_from.or((q.reference_from == Some(q.lines.len())).then(|| kept.len() - (figures.len() - own_figures).min(kept.len())))) {
+        let sources = kept.split_off(from);
+        kept.splice(at..at, sources);
+        let others = figure_order.split_off(own_figures);
+        figure_order.splice(placed..placed, others);
     }
     // Inline pictures become placeholders where they stand in the text.
     for k in kept.iter_mut() {
@@ -13781,10 +15449,11 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
         std::sync::LazyLock::new(|| regex::Regex::new(&format!(r"^(?:\d{{1,2}}\s+)?\({PART_LABEL}\)\s")).unwrap());
     if let Some(first) = kept.iter().position(|l| FIRST_PART_RE.is_match(l)) {
         if let Some(again) = kept.iter().skip(first + 1).position(|l| *l == kept[first]).map(|i| i + first + 1) {
-            let seen: std::collections::HashSet<String> = kept[..again].iter().cloned().collect();
+            let bare = |l: &String| l.trim_start_matches(APART).to_string();
+            let seen: std::collections::HashSet<String> = kept[..again].iter().map(bare).collect();
             if kept[again..].iter().filter(|l| PART_LINE_RE.is_match(l)).all(|l| seen.contains(l)) {
                 let repeated = kept.split_off(again);
-                kept.extend(repeated.into_iter().filter(|l| l == FIGURE_PLACEHOLDER || !seen.contains(l)));
+                kept.extend(repeated.into_iter().filter(|l| l == FIGURE_PLACEHOLDER || !seen.contains(&bare(l))));
             }
         }
     }
@@ -13809,8 +15478,13 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
     let ocr = q.lines.iter().any(|&(p, _)| pages[p].ocr);
     let ends_at_footer = footer_line.is_some_and(|f| last_text_line.is_some_and(|l| l <= f));
     let ends_on_tick_options = last_text_line.is_some_and(|l| tick_options.contains(&l));
+    let read: std::collections::BTreeSet<usize> = q.lines.iter().map(|l| l.0).collect();
+    let differences: Vec<&str> = read.iter().flat_map(|&p| &pages[p].differences).map(String::as_str).collect();
     for line in &mut kept {
         if let Some(plain) = amounts_as_text(line) {
+            *line = plain;
+        }
+        if let Some(plain) = hyphens_as_text(line, &differences) {
             *line = plain;
         }
         if let Some(spaced) = space_digits(line) {
@@ -13829,14 +15503,15 @@ pub fn question_body_with_figures(pages: &[LayoutPage], q: &LayoutQuestion, figu
                 text.push_str(rest);
             }
             rest => {
+                let rest = rest.unwrap_or(line);
                 if i > 0 {
-                    text.push('\n');
+                    text.push_str(if rest.starts_with(APART) { "\n\n" } else { "\n" });
                 }
-                text.push_str(rest.unwrap_or(line));
+                text.push_str(rest.trim_start_matches(APART));
             }
         }
     }
-    QuestionBody { text, footer_marks, pages: (q.first_page(), q.end_page), undetected_figures, ends_with_reference: q.reference_from.is_some(), ends_at_footer, ends_on_tick_options, ocr, holds_missed: q.holds_missed }
+    QuestionBody { text, footer_marks, figure_order, pages: (q.first_page(), q.end_page), undetected_figures, ends_with_reference: q.reference_from.is_some() && sources_go.is_none(), ends_at_footer, ends_on_tick_options, ocr, holds_missed: q.holds_missed }
 }
 
 /// The pieces of a line between its maths delimiters: every other one is
@@ -13891,6 +15566,57 @@ fn space_digits(line: &str) -> Option<String> {
         }
         (spaced != formula).then(|| format!("${spaced}$"))
     })
+}
+
+/// The numbers of a line with a minus sign between them, "4−9".
+fn printed_differences(pg: &PageGlyphs, l: &LayoutLine) -> Vec<String> {
+    static DIFFERENCE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\d+(?:\.\d+)?−\d+(?:\.\d+)?").unwrap());
+    let ink: String = l.glyphs.iter().map(|&g| pg.glyphs[g].ch).filter(|c| !is_space_char(*c)).collect();
+    if !ink.contains('−') {
+        return Vec::new();
+    }
+    DIFFERENCE_RE.find_iter(&ink).map(|m| m.as_str().to_string()).collect()
+}
+
+/// A hyphen or a dash set as a minus: the bounds of a range, in a sentence or
+/// a table's cell ("the 0 – 6 N part", "16 – 20"), and "the y-axis". (A sum
+/// to work out stands alone or after its instruction.)
+fn hyphens_as_text(line: &str, differences: &[&str]) -> Option<String> {
+    static RANGE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(\d+(?:\.\d+)?)( ?)-( ?)(\d+(?:\.\d+)?)$").unwrap());
+    static NAMED_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^([A-Za-z]) ?- ?\\(?:text|mathrm)\{([a-z]{2,})\}$").unwrap());
+    static SPOKEN_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^-\\text\{(\p{Lu}?\p{Ll}{2,})\}$").unwrap());
+    static TASK_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)(?:\b(?:out|calculate|find|evaluate|simplify|of|is|are|and|equals|sum|value|expression|product|difference|calculation)|[=:(+×÷])\s*$|^\W*(?:\([a-z]+\)\s*)*$").unwrap());
+    if !line.contains('-') {
+        return None;
+    }
+    let pieces = maths_pieces(line)?;
+    let words = pieces.iter().step_by(2).flat_map(|p| p.split_whitespace()).filter(|w| w.chars().filter(|c| c.is_alphabetic()).count() >= 2).count();
+    let mut changed = false;
+    let mut out = String::new();
+    for (i, p) in pieces.iter().enumerate() {
+        if i % 2 == 0 {
+            out.push_str(p);
+            continue;
+        }
+        let before = pieces[i - 1].as_str();
+        let after = pieces.get(i + 1).map_or("", String::as_str);
+        let cell = line.trim_start().starts_with('|') && before.trim_end().ends_with('|') && after.trim_start().starts_with('|');
+        let range = RANGE_RE.captures(p).filter(|c| !differences.contains(&format!("{}−{}", &c[1], &c[4]).as_str())).filter(|c| c[2] == c[3] && c[1].parse::<f64>().unwrap_or(0.0) < c[4].parse::<f64>().unwrap_or(0.0) && (cell || words >= 4 && !line.trim_start().starts_with('|') && (!TASK_RE.is_match(before) || before.trim_end().ends_with("range of"))));
+        if let Some(c) = range {
+            // (With spaces it would read as a sum again.)
+            out.push_str(&format!("{}–{}", &c[1], &c[4]));
+        } else if let Some(c) = NAMED_RE.captures(p) {
+            out.push_str(&format!("${}$-{}", &c[1], &c[2]));
+        } else if let Some(c) = SPOKEN_RE.captures(p).filter(|c| &c[1] != "ve") {
+            // (What somebody says: "–Come on! I yelled".)
+            out.push_str(&format!("–{}", &c[1]));
+        } else {
+            out.push_str(&format!("${p}$"));
+            continue;
+        }
+        changed = true;
+    }
+    changed.then_some(out)
 }
 
 /// A sum of money is text, not maths: "£0.80 = \\$1". (In maths a dollar
@@ -14212,7 +15938,11 @@ pub fn figure_crop_rect(lp: &LayoutPage, r: [f32; 4]) -> [f32; 4] {
             let heads = t.line.is_some()
                 && b[1] >= reached[3] - 1.0
                 && lp.runs.iter().any(|o| (o.prose || o.rect[2] - o.rect[0] <= 8.0) && o.line.is_some() && o.rect[1] >= b[3] - 1.0 && o.rect[1] - b[3] <= 1.4 * (b[3] - b[1]) && (-3.0..=30.0).contains(&(o.rect[0] - b[0])) && o.rect[3] - o.rect[1] >= 0.2 * (b[3] - b[1]));
-            let text = matches!(t.furniture, None | Some(FurnitureKind::AnswerLine | FurnitureKind::AnswerPrompt)) && b[2] - b[0] <= 200.0 && t.chars <= 60 && !heads;
+            // (So is the name over what somebody says, beside their picture.)
+            let speaks = t.line.is_some_and(|l| lp.lines[l].bold_lead)
+                && (b[0] >= reached[2] - 1.0 || b[2] <= reached[0] + 1.0)
+                && lp.runs.iter().any(|o| o.prose && o.line.is_some() && (o.rect[0] - b[0]).abs() <= 1.5 && (-1.0..=0.8 * (b[3] - b[1])).contains(&(o.rect[1] - b[3])));
+            let text = matches!(t.furniture, None | Some(FurnitureKind::AnswerLine | FurnitureKind::AnswerPrompt)) && b[2] - b[0] <= 200.0 && t.chars <= 60 && !heads && !speaks;
             // A line of the text, or a dotted one to write a label on, is a
             // label where the drawing runs into it or a pointer leads to it.
             // (The title of an upright axis is set level with the drawing,

@@ -9,15 +9,17 @@ The first blind audit on papers no fix round had seen (run `fresh1`, 23 Dec 2026
 
 ## Where things stand
 
-*Updated 24 Dec 2026.*
+*Updated 25 Dec 2026.*
 
 - [x] Stage 1, app display: faults 1–7 and 24–29 (code done; its verify chain runs with the first import round)
 - [x] Stage 2, import faults that can mislead: 8–17 (code done)
 - [x] Stage 3, import faults that only look wrong: 18–21, then 23 and 22 (code done)
 - [x] Round 1: code review, verify chain, new import of the fresh papers
-- [ ] Round 2: the faults listed under "Next round", and what audit 1 finds
-- [ ] Audit 1 (60+ new papers)
-- [ ] Audit 2 (60+ more new papers)
+- [x] Audit 1 (70 new papers): **not passed**, 38 CLEAN of 60 for each reader (see "Audits")
+- [x] Round 2: what was found after round 1, what audit 1 found, and what was found on the way (70–123)
+- [ ] Round 3: what a trial reading of 120 cards found (124 on)
+- [ ] Audit 2 (72 more new papers, in `papers/audit-3`)
+- [ ] A second audit in a row that passes, on papers of its own
 
 ## The faults
 
@@ -107,7 +109,68 @@ Found on the way in the import, fixed by the same rules (no counts: most were se
 
 Tests: 35, 36, 38–45, 47–49 and 51–69 in `layout_format_tests` or the tests of `layout.rs`; 37 in `outlines.rs`; 46 in `card_format_tests` and `pipeline.rs`; 50 and 55 in `sanitize.rs`.
 
-The automatic checks are `cardFormatFindings` in `scripts/lib/triage-invariants.mjs`: 22 faults no question prints (a failure) and 10 a question might (a warning), run over every card by the triage and by `scripts/card-text-check.mjs`.
+Found by audit 1 (A), or while fixing what it found, and fixed in round 2:
+
+| # | Audit | Fault | Fix |
+|---|---|---|---|
+| 70 | A | Questions numbered in two boxes ("2 0") run together into one card, and an extract on the facing page is on the wrong one (English Literature WJEC Unit 2) | `join_boxed_pairs`; `give_facing_pages` |
+| 71 | A | The contents list of a paper is read as its questions (History Edexcel IGCSE P1 Jun 2025) | Entries of a list that end in page numbers head no question |
+| 72 | A | Barcodes set in a font of their own come out as rows of � | `font_barcodes` |
+| 73 | A | The dots between the first and the last words of a quotation, and small drawn signs in a sentence, are shown as � (English Language CIE) | Dots by their outline; a picture sign goes to its picture (`take_picture_signs`) |
+| 74 | A | A reaction scheme between a sentence and its caption loses its arrow and what stands over it | `captioned_schemes`: one picture |
+| 75 | A | What stands over or under an equation's arrow is on a line of its own | `label_arrows` |
+| 76 | A | The key to a transcript is loose lines, and "(3)", a pause of three seconds, is taken for three marks | `table_of_signs`; in a transcript only a bracket alone on its line is an allocation |
+| 77 | A | The names over and beside a table (a pay-off matrix, a genetic diagram, "Employee" over the numbers) are loose in the text | `title_tables`, `head_tables`; the app joins the cells they span (`remark-table-spans.ts`) |
+| 78 | A | A cell blacked out reads as empty | It is shown filled |
+| 79 | A | Boxes to tick beside two answers in a row are missing | `show_choice_boxes` |
+| 80 | A | Words in maths have no space round them on screen; one amount of money is in the maths type and the next is not | `remark-words-in-math.ts`; a sum of money or a range is text |
+| 81 | A | The instruction a section prints for its one task, with its number of words, is left out (Spanish CIE P3) | `openings.rs`: an instruction for each of the tasks under it is kept |
+| 82 | A | The letters a part asks about ("Identify the stages shown by: P … Q … R …") are left out with their answer lines | `asked_letters` |
+| 83 | A | A bar chart of solid bars comes out as its loose numbers | `holds_bars` |
+| 84 | A | Material a question tells the reader to use first stands at the end of its card | `sources_first` |
+| 85 | A | A page number, "21", is the last line of a card | Page numbers are told by their place on every page |
+| 86 | | The same paper gave different cards on a second import | Every choice between equals goes by place on the page, not by a table's order in memory |
+| 87 | | "Pa$$w0rd1" loses a dollar sign | `CURRENCY_RE` |
+| 88 | | What stands beside an answer line (a unit, "Kp", "±", "Workings:") is left alone on the card | `beside_answer_space` |
+| 89 | | A mark tag beside a line of a program is taken for the program's | `part_program_tag` |
+| 90 | | A number whose digits stand in two boxes is split inside its sentence | `join_boxed_pairs` |
+| 91 | | Points to construct from, an isometric grid to draw on, a probability scale, a Punnett square, slits and a screen are missing, or a piece of them is | `labelled_points`, `whole_drawings` |
+| 92 | | A molecule whose bonds are one path is read as letters | `drawn_structures` |
+| 93 | | Drawings to choose from are cut apart from their letters | `whole_drawings` takes the set |
+| 94 | | A key in one line under a chart's scale, the title under names set up the page, the names of the bars on squared paper and the names of an axis's two ends are loose under the chart | `chart_keys`, `axis_labels`, `with_axes` |
+| 95 | | A letter that names a picture (A to E on five drawings) is not in it | `points_into` |
+| 96 | | The letters under a row of options stand after them | `letters_before_entries` |
+| 97 | | A part's number beside the middle of its two lines falls between them | `raise_centred_numbers` |
+| 98 | | A fraction set off its line falls out of its sentence, and the sentence ends early | The hole left for it is filled; a fraction, a hanging quotation mark or a speaker's name no longer ends a paragraph (`flow.rs`) |
+| 99 | | Two headings or captions side by side are read across | Each is read in its own column (`flow.rs`) |
+| 100 | | A total printed for several questions, and what follows it, is on the last one ("[Gesamtpunktzahl: 9]" too) | `drop_group_totals` |
+| 101 | | "[PAUSE]" and notices about space to plan in stand on the card | Told as notices |
+| 102 | | Empty boxes in a sentence, where a word's letter or number goes, are missing (AQA French and Spanish) | `add_sentence_boxes` |
+| 103 | | A sample of a line in a sentence is missing ("Use a dashed line — — — to show"); so is a long arrow between two words | `add_sample_lines` |
+| 104 | | A distance table whose columns are also named A, B, C is taken for a list of options | Named columns make it a table |
+| 105 | | A chart whose values are printed upright is turned on its side | `turned_print` counts the digits that stand upright |
+| 106 | | A heading that every option repeats is bold in the first one only | `emphasis.rs` |
+| 107 | | What is printed over the paper's first group of questions is on no card: "Fragen 1–8" and who speaks, a scenario under an underlined heading | `front_matter`, `names_next` |
+| 108 | | The name over what somebody says is taken for a label of their picture, and the last line of what they say is lost with it (CIE French Jun 2024) | `names_paragraph` |
+| 109 | | A crossed box in the text ("Kreuzen Sie ⊠") joins the passage's frame and the list to one picture | `figure_regions` leaves crossed boxes out |
+| 110 | | The list of whose pictures a booklet prints is on every card that uses the booklet | "Acknowledgements" with its list is a footer |
+| 111 | | "© OCR 2018" beside the last answer line is on the card | It is taken off the line |
+| 112 | | The first line of a chart's label of two lines is in the text as well as in the picture | `question_body_with_figures` |
+| 113 | | "In your response to the question that follows, you must: …" is left out | It is kept: it says what this question asks |
+| 114 | | The key to a chart, or the title of an axis without values, is loose beside its picture | `chart_keys`, `axis_labels` |
+| 115 | | Letters that name several drawings stand under all of them, over them or far from them, and are in no picture; a label of two lines leaves its second line in the text | `whole_drawings` (one picture of the set), `second_lines` |
+| 116 | | "Not to scale" and other boxed notes fall out of their picture | They stay with their drawing |
+| 117 | | Speakers' names, and a line of speech that starts with a dash, run into the line before | `flow.rs` |
+| 118 | | A web address broken over two lines is two words, and its rest is read as maths | `address_goes_on`, `ADDRESS_RE` |
+| 119 | | "–3" and "1–3" are printed with the same dash: a minus is taken for a range, or the other way | Told by what stands before it |
+| 120 | | "[1]" beside a lettered answer line is lost with the line | It is kept with its letter |
+| 121 | | Root signs with no name in their font | Known by their outline (Batang and Symbol) |
+| 122 | | A label the text names is in no picture and on no line, and nothing says so | The card is flagged (`unshown_labels`) |
+| 123 | | A product of four letters ("N = abcd") is broken as a word | Four letters are a word only when they can be said (`join_products`) |
+
+Tests for 70–123: `layout_format_tests`, the tests of `deterministic.rs`, `sanitize.rs` and `emphasis.rs`, and `card-render.test.mjs` for what the app shows.
+
+The automatic checks are `cardFormatFindings` in `scripts/lib/triage-invariants.mjs`: 24 faults no question prints (a failure) and 16 a question might (a warning), run over every card by the triage and by `scripts/card-text-check.mjs`.
 
 The checks for 1–5, 24 and 25 are `displayFindings` in `scripts/lib/triage-invariants.mjs`: they compare what the app shows with what the card stores, for every card of a run. `scripts/display-text.mjs` records the shown text of whole runs and compares two recordings. Over the 4,191 baseline cards the checks find two, both explained (an answer line of units, and a full stop inside the maths of a gap).
 
@@ -124,13 +187,13 @@ Cases shown as one whole picture, or flagged, because their text cannot be rebui
 - **Papers that print no marks**: the card records 0 marks and is flagged. Edexcel M3 June 2007 (`m3_com`), questions 1–5 and 7–10; Edexcel A-level 2019 (`edexcel19_outlined`) question 4, whose marks are drawn as outlines.
 - **Sources the publisher took out** ("removed due to copyright restrictions"): the card says so and is flagged. The source is not in the PDF. 15 cards of six papers: Biology AQA Jun 2020 and Jun 2024, English Language AQA Nov 2023, English Literature AQA A Jun 2021, English Literature CIE P1 2022 (twice in the baselines).
 - **Match-up tasks, drawings with words in them, sums and formulae with boxes to fill in, rows of boxes to put in order**: one picture of the whole task.
-- **A symbol whose font, name and outline all say nothing**: shown as � and flagged. One question has one: the root sign of Edexcel C4 Jan 2011 Q7, whose font says nothing about its glyphs.
+- **A symbol whose font, name and outline all say nothing**: shown as � and flagged. No question of the papers here has one now.
+- **Papers whose letters are drawn as outlines, or scanned, with no text behind them** (`edexcel19_outlined`): read by character recognition and always flagged; a picture can cut through a line of text.
+- **A font that names every glyph alike** ("AllAndNone", in CIE papers of 2025): nothing in the file says which letter is which, and half of its outlines are shared. Each question is shown as one whole picture and is flagged. One paper has it so far: Further Mathematics CIE P2 Jun 2025, all 8 questions.
 - **Papers that are page images**: no cards, or flagged ones; the text layer is a watermark or a scan's.
 
 ### Known and left (MINOR, one or two cards each)
 
-- Eduqas Economics C2 Jun 2022 Q1: the two titles over Figure 5's charts are read across.
-- Edexcel A-level Physics Jun 2023 Q9 and AQA Physics Jun 2020 Q16: a row of labels stands under its picture, not in it. The same in about ten more cards.
 - "|OH|" for a bond between two groups on two lines.
 - French Edexcel 3H 2023 Q4 and Spanish 3H 2019 Q4, Q7: the second list of options is plain lines. Option lists inside a question of several parts are plain lines too.
 - Tables printed side by side stand one under the other.
@@ -187,12 +250,50 @@ No expected count was changed. These checks accept more than they did, because t
 - Of the 16 fresh papers that fail, 14 let the student choose questions, so their marks add up to more than the paper prints; one is a resource folder with no questions; and one is a fault (Computer Science OCR P2 2023, below).
 - Code review: two readers (standards, task) twice. No rule of the task was broken. What they found is fixed, with tests.
 
-### Next round: found after round 1
+### Audits
 
-- "Pa$$w0rd1" loses a dollar sign (Computer Science WJEC U3 2023 Q9): `CURRENCY_RE` misses a dollar before another.
-- The heading beside a table runs into its first column ("Second card", OCR GCSE Maths Jun 2024 Q18, unflagged).
-- An isometric grid to draw on is missing, its letters loose (Design and Technology Edexcel P1 2022 Q7); so are two points to construct a locus from (AQA GCSE Maths Nov 2017 Q10).
-- What stands beside an answer line is left alone on the card: "Kp", "cm³", "±", "%", "Workings:" (five cards).
-- A question's boxed number inside its sentence ("1 2", English Literature WJEC GCSE Jun 2022 Q1).
-- A mark tag beside a line of a program is taken for part of the program, so the card is short of marks (Computer Science OCR GCSE P2 2023 Q1, flagged: 9 of 11); the program's last line, "endif", falls out of it.
-- "Year", the label of an axis, under its picture (Biology OCR A Nov 2021 Q24).
+Each audit judges 60 cards of 60 papers that no fix round had seen, drawn before anything was read, by two readers (Opus 5.5) who see only the instructions, the card and the paper.
+
+| | First (`fresh1`) A / B | Audit 1 (`audit2a`) A / B |
+|---|---|---|
+| CLEAN | 5 / 5 | 38 / 38 |
+| MINOR | 35 / 35 | 13 / 12 |
+| MAJOR | 20 / 20 | 9 / 10 |
+| MAJOR on unflagged cards | 8 of 36 | 4 of 43 / 4 of 43 |
+
+Audit 1 by board (CLEAN / MINOR / MAJOR, reader A; reader B where it differs): AQA 5/0/0, CIE 11/3/3 (11/2/4), Edexcel 9/3/3, OCR 11/3/0, WJEC and Eduqas 2/4/3.
+
+Not passed: four MAJOR cards were unflagged (Spanish CIE Jun 2024 P3 Q1, Biology WJEC AS Oct 2020 Q5, Economics Edexcel A P2 Jun 2023 Q2, English Literature WJEC Unit 2 Jun 2023 Q2), and 54 CLEAN are asked of each reader. All its MAJOR faults and its MINOR ones are fixed in round 2 (rows with "A" above), but for two: the Further Mathematics paper under "Can't be read reliably", and Geography WJEC Jun 2025 Q4, whose Resource Box 4.2 is on the card in full but without the box round it.
+
+### Round 2 (25 Dec 2026): faults 70–123
+
+| | After round 1 | After round 2 |
+|---|---|---|
+| Verify chain | `cardformat2`: cargo test 665, node tests 86 | `cardformat3`: cargo test 757, calibration 243/244 and 69/69 strict, no network attempts, no card-text error |
+| Triage of `papers/unused` (96) | PASS 46, REVIEW 4, FLAGGED 45, FAIL 1 | PASS 45, REVIEW 5, FLAGGED 46, FAIL 0; no card newly flagged |
+| Fresh papers (78) | `run-fresh3`: 831 cards, 629 unflagged (75.7%); 16 papers fail | `run-fresh4`: 831 cards, 630 unflagged (75.8%); 15 papers fail |
+
+- Two papers went from PASS to REVIEW (Biology Edexcel A Jun 2024 P1, Physics Edexcel Jun 2020): not for a card that got worse, but because the new check `gap-in-sentence` now reports a wide gap inside a line. Both are words the page prints side by side (two masses; two colours under a row of flasks, which are labels of the drawing and belong in its picture: open, in 136).
+- One card of the fresh papers is newly flagged: German Edexcel 2020 P1 Q6, whose reading task was a picture and is now text. The options A to I without tags are what the multiple-choice gate stops, and the gate was left alone.
+- Code review: two readers (standards, task) on the round's changes; what they found is fixed, with tests.
+
+**A trial reading before the next audit** (`run-diag1`, not an audit): 120 cards of 120 papers already used for fixes, none of them judged before, one blind reader each: 83 CLEAN, 36 MINOR, 1 MAJOR (69% CLEAN, where an audit asks 90%). It costs no new papers and shows what is left. Its faults are the list for round 3.
+
+### Round 3: what the trial reading found
+
+| # | Fault | Cards judged | What is done about it |
+|---|---|---|---|
+| 124 | No gap between a mark tag, a boxed source, a word list or a heading and what follows it | 11 | open |
+| 125 | The star of a question's number ("2*") stands alone at the head of the card; "* (b)" becomes a bullet | 5 | open |
+| 126 | An equation in two types; a lone "+" or "=" set as maths between words; a degree sign as a raised letter o | 5 | open |
+| 127 | What a section asks of the answer is left off: the texts to write about (the MAJOR), the number of words, "Refer to the source material" | 4 | open |
+| 128 | Answers to tick shown as bare lines, without their boxes | 2 | open |
+| 129 | Prose with counted lines, and the turns of a transcript, break at the page's line ends | 2 | open |
+| 130 | Dots for an answer after a finished sentence, which loses its stop; half of an answer space's labels | 4 | open |
+| 131 | A dash between words turned into a hyphen | 1 | open |
+| 132 | The credits of a source booklet on the card | 1 | open |
+| 133 | "O" ("or") at the end of a Spanish card | 1 | open |
+| 134 | A table heading that takes two rows is split between them | 1 | open |
+| 135 | A caption printed under its picture reads as the name of the next picture | 1 | open |
+| 136 | Smaller ones: a play's title without its italics; energy levels as lines of text; a class diagram's text repeated as code, its picture cut; "Question 2.1" named where the card says (a); the indents of verse; an enquiry's title left out | 1 each | open |
+

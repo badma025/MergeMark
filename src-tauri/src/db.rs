@@ -361,7 +361,10 @@ async fn repair_old_library(pool: &SqlitePool) -> Result<(), sqlx::Error> {
 /// v13: how cards are set (docs/CARD_FORMAT_1_0_PLAN.md): a cached v12 card
 /// can lack its source, its arrows or its marks, and breaks its lines where
 /// the paper did.
-pub const EXTRACTION_CACHE_VERSION: u32 = 13;
+/// v14: its second round (faults 70 to 123 there): a cached v13 card can hold
+/// another question's text, or lack the names, keys and letters of its
+/// pictures and tables.
+pub const EXTRACTION_CACHE_VERSION: u32 = 14;
 
 /// Compute a deterministic cache key from file content + parameters.
 /// Uses a fast FNV-1a hash of the file bytes (not cryptographic, just

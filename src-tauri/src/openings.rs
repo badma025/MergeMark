@@ -27,9 +27,11 @@ pub(crate) struct Head {
     pub top: f32,
 }
 
+/// (As the language papers print it too: "Sección A".)
+const SECTION_WORD: &str = "(?:section|secci[óo]n|sec?[cç][ãa]o|sezione|abschnitt)";
 /// "SECTION B", "Section B: Poetry", "End of Section A".
-static SECTION_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"(?i)^(?:end\s+of\s+)?section\s+(?:[a-h]|[1-9])\b"));
-static BARE_SECTION_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"(?i)^(?:end\s+of\s+)?section\s+[a-z0-9]{1,2}\s*\.?$"));
+static SECTION_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(&format!(r"(?i)^(?:end\s+of\s+)?{SECTION_WORD}\s+(?:[a-h]|[1-9])\b")));
+static BARE_SECTION_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(&format!(r"(?i)^(?:end\s+of\s+)?{SECTION_WORD}\s+[a-z0-9]{{1,2}}\s*\.?$")));
 /// A label numbering the parts of a paper, over the questions of each.
 static GROUP_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"(?i)^(?:part|option|context|essay)\s+(?:[a-h]|\d{1,2})(?:\s+total\s+for\s+this\b.*)?$"));
 static CHOICE_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"(?i)^(?:(?:and\s+)?either|or)\s*[,:]?$"));
@@ -38,8 +40,10 @@ static OR_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"(?i)^or\s*[,:]?$"))
 /// The allocation closing a line.
 static MARK_END_RE: LazyLock<regex::Regex> =
     LazyLock::new(|| rx(r"(?i)(?:\[\s*\d{1,2}(?:\s*[+x×]\s*\d{1,2})*\s*(?:marks?|qer)?\s*\]\s*\*?|\(\s*\d{1,2}\s*(?:marks?)?\s*\))\s*$"));
+/// What a paper calls its total: CIE prints a language paper's in that language.
+pub(crate) const TOTAL_WORD: &str = "(?:total|gesamtpunktzahl)";
 static TOTAL_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
-    rx(r"(?i)^\(?\s*total\s+for\s+question\s*\d{0,3}\s*(?:is|=)\s*\d{1,3}\s*marks?\s*\)?\.?$|^\[\s*total\s*:?\s*\d{1,3}\s*(?:marks?)?\s*\]$|\(\s*total\s+\d{1,3}\s*marks?\s*\)\.?$|^end\s+of\s+question\s+\d{1,2}\.?$")
+    rx(&[r"(?i)^\(?\s*total\s+for\s+question\s*\d{0,3}\s*(?:is|=)\s*\d{1,3}\s*marks?\s*\)?\.?$|^\[\s*", TOTAL_WORD, r"\s*:?\s*\d{1,3}\s*(?:marks?)?\s*\]$|\(\s*total\s+\d{1,3}\s*marks?\s*\)\.?$|^end\s+of\s+question\s+\d{1,2}\.?$"].concat())
 });
 /// The start of an instruction to the candidate, about the paper and not
 /// the question.
@@ -51,7 +55,7 @@ static INSTRUCTION_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
         r"|for\s+(?:the\s+)?(?:multiple|questions?\s+with)\b|where\s+prescribed\b|in\s+(?:your|this)\s+(?:response|answers?|section)\b|in\s+(?:both\s+)?part\s*\(|in\s+part\s+\(",
         r"|the\s+(?:first|last|next)\s+(?:two|three|four)\s+questions\b|open-response\b|length\s+of\s+passage\b|tracks?\s*:|all\s+(?:multiple\s+choice\s+)?questions\b|the\s+maximum\s+mark\b|the\s+extract\s+will\b|(?:first|second)\s+viewing\b|instructions\s+to\s+candidates\b|this\s+extract\s+relates\b|questions?\s+(?:and\s+answers\s+in\b|\d.*\bdo\s+not\s+require\b)",
         r"|(?:type|enter|save)\s+your\s+(?:answers?|work|program)\b.*\b(?:document|intervals)\b|spelling,\s+punctuation\b|translation\s+into\b|for\s+this\s+section,\s+you\s+(?:should|must)\b|please\s+turn\b|questions\s+continue\b|(?:cross|shade|tick|put\s+a\s+cross)\b|read\s+(?:each|every|all\s+the)\s+questions?\b",
-        r"|up\s+to\s+\d+\s+marks\s+are\b|beantworten\s+sie\b|summary\s+question\b|leave$|blank$|there\s+are\s+no\s+questions\b|before\s+you\s+(?:start|choose|begin)\b|passage\s+\S+\s*=",
+        r"|up\s+to\s+\d+\s+marks\s+are\b|beantworten\s+sie\b|(?:responde|contesta)\s+(?:a\s+)?una\s+pregunta\b|r[ée]pondez\s+à\s+une\s+question\b|summary\s+question\b|leave$|blank$|there\s+are\s+no\s+questions\b|before\s+you\s+(?:start|choose|begin)\b|passage\s+\S+\s*=",
         r")"
     ))
 });
@@ -68,6 +72,11 @@ static LEAD_IN_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
 static LABEL_RE: LazyLock<regex::Regex> =
     LazyLock::new(|| rx(r"(?i)\b(source|extract|text|figure|fig|table|item|passage|interpretation|resource|document|data)s?\.?\s+([A-Z]\b|\d{1,2}(?:\.\d{1,2})?[a-z]?\b)((?:\s*(?:,|and|or|to|–|-|&)\s*(?:[A-Z]\b|\d{1,2}(?:\.\d{1,2})?\b))*)"));
 static BARE_LABEL_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"^(?i:source|extract|text|item|passage)\s+(?:[A-Z]|\d{1,2})$"));
+/// An instruction for each of the alternatives under it: "Escribe una
+/// redacción de 200 a 250 palabras sobre una de las tareas siguientes".
+static ONE_OF_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    rx(r"(?i)\b(?:one\s+of\s+the\s+(?:following\s+)?(?:tasks|questions|topics|titles)(?:\s+below)?\b|un[ao]\s+de\s+l[ao]s\s+(?:tareas|preguntas|temas|t[íi]tulos)(?:\s+siguientes)?\b|l['’]?\s*un[e]?\s+des\s+(?:sujets|questions|t[âa]ches|titres)(?:\s+suivante?s)?\b|eine[sr]?\s+der\s+folgenden\s+(?:themen|aufgaben|fragen)\b)")
+});
 static OPTION_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"^\(?[A-H][).]?(?:\s|$)"));
 static PART_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"^(?:\d{1,2}\s+)?\(?(?:[a-h]|i{1,3}|iv|v|vi{1,3})\)(?:\s|$)"));
 
@@ -76,7 +85,8 @@ fn at<'a>(pages: &'a [LayoutPage], (p, l): Pos) -> &'a LayoutLine {
 }
 
 fn words(pages: &[LayoutPage], x: Pos) -> String {
-    plain_line(&at(pages, x).text).trim().to_string()
+    // (Eduqas underlines the headings of its scenarios.)
+    plain_line(&at(pages, x).text.replace("\\underline{", "").replace("\\text{", "")).trim().to_string()
 }
 
 fn is_section(line: &LayoutLine, t: &str) -> bool {
@@ -109,6 +119,9 @@ fn is_title(pages: &[LayoutPage], x: Pos, t: &str) -> bool {
 fn names_question(t: &str, n: u32) -> bool {
     named_questions(t).contains(&n)
 }
+
+/// Opens with the questions it is for: "Questions 1–5", "Fragen 1–8".
+static COUNTED_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"(?i)^(?:questions?|preguntas?|fragen?|domande|perguntas?)\b"));
 
 fn named_questions(t: &str) -> Vec<u32> {
     static NAMES_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"(?i)\b(?:questions?(?:\s+parts?)?|preguntas?|fragen?|domande|perguntas?)\s+0?(\d{1,2})((?:\s*(?:,|and|or|to|–|-|\b(?:a|à|bis|y|o|e|et|ou|und|oder)\b)\s*(?:question\s+)?0?\d{1,2}\b)*)"));
@@ -257,7 +270,7 @@ impl Gap<'_> {
         let t = self.t(i);
         // At the start of its line: "Question 3 is about Text 2", "Read
         // Text A … and then answer Section A, Question 1".
-        let opens = t.to_lowercase().starts_with("question") || LEAD_IN_RE.is_match(&t) || INSTRUCTION_RE.is_match(&t) || t.starts_with("In ");
+        let opens = COUNTED_RE.is_match(&t) || LEAD_IN_RE.is_match(&t) || INSTRUCTION_RE.is_match(&t) || t.starts_with("In ");
         opens && names_question(&t, self.head.number)
     }
 }
@@ -288,6 +301,8 @@ fn read_opening(pages: &[LayoutPage], lines: &[Pos], head: &Head, own_or: bool) 
     let mut after_section = false;
     let mut section_titles: Vec<Pos> = Vec::new();
     let mut titles: Vec<Pos> = Vec::new();
+    static FIGURE_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"(?i)^\W*(?:figure|fig\.|table|map|graph|chart|photograph)\s*\d{1,2}(?:\.\d)?[a-z]?\s*[:\u{2013}\u{2014}-]\s*\w"));
+    let mut captioned = false;
     let mut prev: Option<Pos> = None;
     let own_part = rx(&format!(r"(?i)\bquestions?\s+0?{}\s*\.\s*\d", head.number));
     for &x in lines {
@@ -296,7 +311,13 @@ fn read_opening(pages: &[LayoutPage], lines: &[Pos], head: &Head, own_or: bool) 
         let wraps = prev.is_some_and(|q| {
             let before = at(pages, q);
             let ended = plain_line(&before.text).trim_end().ends_with(['.', ':', '!', '?', ')']);
-            q.0 == x.0 && !ended && line.baseline - before.baseline <= 1.6 * line.size.max(before.size)
+            // (A line that starts small goes on with it, however widely they
+            // are set: "… about 40 minutes on 12 / or 13.")
+            // (So does one under a line that cannot end there: "… on page 2 OR".)
+            static DANGLES_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"(?i)\b(?:either|or|and|from|of|the|to|in|on)$"));
+            let dangles = DANGLES_RE.is_match(plain_line(&before.text).trim_end()) && plain_line(&before.text).split_whitespace().count() >= 4;
+            let room = if dangles { 2.6 } else if t.starts_with(|c: char| c.is_lowercase()) { 2.2 } else { 1.6 };
+            q.0 == x.0 && !ended && line.baseline - before.baseline <= room * line.size.max(before.size)
         });
         let was = prev.replace(x);
         // (A page's number, a line's; three and more are data.)
@@ -343,7 +364,10 @@ fn read_opening(pages: &[LayoutPage], lines: &[Pos], head: &Head, own_or: bool) 
         dropping = false;
         let own_choice = own_part.is_match(&t);
         let lower = t.to_lowercase();
-        let keeps = own_choice || LEAD_IN_RE.is_match(&t) && !lower.contains("to support your answer") && !lower.starts_with("you must use") || chosen && lower.starts_with("you must");
+        // (What one question asks of its answer: "In your response to the
+        // question that follows, you must: …".)
+        let own_task = lower.starts_with("in your ") && lower.contains(" to the question that follows");
+        let keeps = own_choice || own_task || LEAD_IN_RE.is_match(&t) && !lower.contains("to support your answer") && !lower.starts_with("you must use") || chosen && lower.starts_with("you must");
         let only_choice = !own_choice && ["answer", "choose", "do not", "please turn", "if you have answered", "each of questions", "all multiple", "instructions to"].iter().any(|w| lower.starts_with(w));
         chosen = own_choice;
         // (More of a passage that has begun is no instruction, however a line
@@ -364,7 +388,11 @@ fn read_opening(pages: &[LayoutPage], lines: &[Pos], head: &Head, own_or: bool) 
         }
         // ("(Prescribed section: all poems up to …)" goes with its title.)
         let subtitle = titles.last().is_some_and(|&y| was == Some(y)) && (t.starts_with('(') || wraps && was.is_some_and(|q| !at(pages, q).bold_lead));
-        if (is_title(pages, x, &t) || subtitle) && !keeps {
+        // (Nor is the name of a figure or a table one of the question's titles:
+        // "Figure 2: Rainfall deficit in England and Wales …" over the first
+        // of two alternatives, Geography WJEC-England Jun 2019 C2.)
+        captioned = FIGURE_RE.is_match(&t) || captioned && was.is_some() && was == out.lines.last().copied() && t.starts_with(|c: char| c.is_lowercase());
+        if (is_title(pages, x, &t) || subtitle) && !keeps && !captioned {
             if after_section {
                 section_titles.push(x);
             }
@@ -476,7 +504,7 @@ pub(crate) fn assign(pages: &[LayoutPage], heads: &[Head], map: &mut LayoutMap, 
             let t = words(pages, x);
             is_section(at(pages, x), &t) || GROUP_RE.is_match(&t)
         });
-        let only_or = !new_section && !after.is_empty() && after.iter().all(|&x| OR_RE.is_match(&words(pages, x)));
+        let only_or = !new_section && !after.is_empty() && after.iter().all(|&x| CHOICE_RE.is_match(&words(pages, x)));
         // A missed question among the lines (an allocation, a lettered part
         // that no lead-in announces): they are nobody's opening. They stay
         // where they were read, on the question before: a line on the wrong
@@ -516,7 +544,8 @@ pub(crate) fn assign(pages: &[LayoutPage], heads: &[Head], map: &mut LayoutMap, 
             q.start_y = y;
             q.open_with(&opening.lines);
             let figures = (page..=head.page).any(|p| pages[p].figures.iter().any(|f| window.contains(p, (f[1] + f[3]) * 0.5)));
-            let opening = Opening { source: opening.source || figures, ..opening };
+            let shared = opening.grouped || ONE_OF_RE.is_match(&opening.text);
+            let opening = Opening { source: opening.source || figures, grouped: shared, ..opening };
             // ("Text A" over questions 1 to 3, "Text B" over 4 and 5: the
             // texts are in a booklet, and each label is for its own group.)
             let bare = |o: &Opening| o.lines.last().is_some_and(|&x| BARE_LABEL_RE.is_match(&words(pages, x)));
@@ -570,21 +599,24 @@ fn share_choices(pages: &[LayoutPage], map: &mut LayoutMap, group: &[u32]) {
     }
 }
 
+/// The line on which the candidate says which alternative is answered.
+const CHOSEN: &str = r"(?i)^(?:(?:please\s+)?write\s+(?:your|the)\s+chosen\s+question\s+number\s+(?:here|in\s+the\s+box)|escribe\s+el\s+n[úu]mero\s+de\s+la\s+(?:tarea|pregunta)\s+(?:que\s+has\s+)?elegid[oa]\s+aqu[íi])\s*\(([\d\s,o]+)\)";
+
 /// Marks printed for a question away from it: one total after the writing
 /// space for whichever alternative is answered ("Please write your chosen
 /// question number here (2, 3, 4, 5)" … "[Total: 40]"), and a front page that
 /// says what each question is worth, in a paper whose questions print none.
 pub(crate) fn share_marks(pages: &[LayoutPage], map: &mut LayoutMap) {
-    static CHOSEN_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"(?i)^(?:please\s+)?write\s+(?:your|the)\s+chosen\s+question\s+number\s+(?:here|in\s+the\s+box)\s*\(([\d\s,]+)\)"));
-    static MARKS_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"(?i)\[\s*(?:total\s*:?\s*)?\d{1,3}(?:\s*marks?)?\s*\]|\(\s*\d{1,2}(?:\s*marks?)?\s*\)\s*$|\btotal\s+for\s+question|\d\s*marks?\b"));
-    static TOTAL_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"(?i)^\[\s*total\s*:?\s*\d{1,3}(?:\s*marks?)?\s*\]$"));
+    static CHOSEN_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(CHOSEN));
+    static MARKS_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(&[r"(?i)\[\s*(?:", TOTAL_WORD, r"\s*:?\s*)?\d{1,3}(?:\s*marks?)?\s*\]|\(\s*\d{1,2}(?:\s*marks?)?\s*\)\s*$|\btotal\s+for\s+question|\d\s*marks?\b"].concat()));
+    static TOTAL_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(&[r"(?i)^\[\s*", TOTAL_WORD, r"\s*:?\s*\d{1,3}(?:\s*marks?)?\s*\]$"].concat()));
     let text = |&(p, l): &Pos| plain_line(&pages[p].lines[l].text);
     let unmarked = |q: &LayoutQuestion| !q.lines.iter().any(|x| MARKS_RE.is_match(&text(x)));
     let mut shared: Vec<(Vec<u32>, Pos)> = Vec::new();
     for q in &map.questions {
         let named = pages[q.start_page..=q.end_page].iter().flat_map(|p| p.lines.iter().chain(&p.furniture)).find_map(|l| CHOSEN_RE.captures(&plain_line(&l.text)).map(|c| c[1].to_string()));
         let Some(named) = named else { continue };
-        let named: Vec<u32> = named.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+        let named: Vec<u32> = named.split([',', 'o']).filter_map(|n| n.trim().parse().ok()).collect();
         if let (true, Some(&total)) = (named.contains(&q.number), q.lines.iter().find(|x| TOTAL_RE.is_match(&text(x)))) {
             shared.push((named, total));
         }
@@ -614,6 +646,32 @@ pub(crate) fn share_marks(pages: &[LayoutPage], map: &mut LayoutMap) {
     });
     for q in &mut map.questions {
         q.worth = each;
+    }
+}
+
+/// "Read the extract on the opposite page" sends to the page that follows,
+/// which another question's text can come before ("Answer 1 1 and either 1 2
+/// or 1 3", the extract after all three): the page belongs to the question
+/// that asks for it.
+pub(crate) fn give_facing_pages(pages: &[LayoutPage], map: &mut LayoutMap) {
+    static FACING_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"(?i)\b(?:extract|poem|passage|text|source)s?\b.*\bon\s+the\s+(?:opposite|facing)\s+page\b"));
+    for k in 0..map.questions.len() {
+        let q = &map.questions[k];
+        let Some(from) = q.lines.iter().find(|&&x| FACING_RE.is_match(&words(pages, x))).map(|x| x.0) else { continue };
+        let page = from + 1;
+        // (Its last question ran on over the page.)
+        let Some(o) = (k + 1..map.questions.len()).find(|&o| map.questions[o].start_page == from && map.questions[o].end_page == page && map.questions[o].attached.is_empty() && map.questions[o].ahead.is_none()) else { continue };
+        if q.end_page != from || q.reference_from.is_some() || map.questions.iter().any(|n| n.start_page == page) {
+            continue;
+        }
+        let taken: Vec<Pos> = map.questions[o].lines.iter().copied().filter(|x| x.0 == page).collect();
+        let last = &mut map.questions[o];
+        last.lines.retain(|x| x.0 != page);
+        (last.end_page, last.end_y) = (from, None);
+        let q = &mut map.questions[k];
+        q.reference_from = Some(q.lines.len());
+        q.lines.extend(taken);
+        q.attached.push(AheadWindow { start_page: page, start_y: 0.0, end_page: page, end_y: pages[page].height, appended: true, whole: None });
     }
 }
 
@@ -746,7 +804,7 @@ fn named_sources(t: &str) -> Vec<String> {
 /// a total that fits neither stays with its question, whose own sum then
 /// shows that something is missing.
 fn drop_group_totals(pages: &[LayoutPage], map: &mut LayoutMap) {
-    static BRACKET_TOTAL_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"(?i)^\[\s*total\s*:\s*(\d{1,3})\s*(?:marks?)?\s*\]$"));
+    static BRACKET_TOTAL_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(&[r"(?i)^\[\s*", TOTAL_WORD, r"\s*:\s*(\d{1,3})\s*(?:marks?)?\s*\]$"].concat()));
     static ALLOCATION_RE: LazyLock<regex::Regex> = LazyLock::new(|| rx(r"\[\s*(\d{1,2})\s*\]\s*$"));
     let mut group = 0;
     let mut members = 0;
@@ -757,7 +815,11 @@ fn drop_group_totals(pages: &[LayoutPage], map: &mut LayoutMap) {
         members += 1;
         let Some((k, total)) = texts.iter().enumerate().rev().find_map(|(k, t)| Some((k, BRACKET_TOTAL_RE.captures(t)?[1].parse::<u32>().ok()?))) else { continue };
         if members > 1 && own != total && group == total {
-            q.lines.remove(k);
+            // (What follows it, "There will now be six minutes for you to copy
+            // your answers …", is about the paper.)
+            let kept = q.reference_from.map_or(q.lines.len(), |r| r.max(k + 1));
+            q.lines.drain(k..kept);
+            q.reference_from = q.reference_from.map(|r| if r > k { k } else { r });
         }
         (group, members) = (0, 0);
     }

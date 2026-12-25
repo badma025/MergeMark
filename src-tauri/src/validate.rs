@@ -1563,7 +1563,9 @@ fn table_token(i: usize) -> String {
 
 /// A Markdown table (a `| ... |` row, a `| --- |` separator, more rows) as
 /// a boxed LaTeX table, as the boards print theirs: header bold, an empty
-/// header dropped, shrunk to the line if it is wider. Each table in `text`
+/// header dropped, shrunk to the line if it is wider. A cell with nothing
+/// between its bars ("| data |||") is covered by the one before it, as in the
+/// app (`remark-table-spans.ts`). Each table in `text`
 /// becomes a token in a paragraph of its own (`table_token`), so the rest of
 /// the conversion leaves it alone; the tables come back in order.
 fn take_markdown_tables(text: &str) -> (String, Vec<String>) {
@@ -1571,12 +1573,21 @@ fn take_markdown_tables(text: &str) -> (String, Vec<String>) {
         let t = l.trim();
         t.len() >= 2 && t.starts_with('|') && t.ends_with('|')
     };
-    let cells = |l: &str| -> Vec<String> {
+    // (Each cell with the columns it stands over.)
+    let cells = |l: &str| -> Vec<(String, usize)> {
         let t = l.trim();
-        t[1..t.len() - 1].split('|').map(|c| c.trim().to_string()).collect()
+        let mut out: Vec<(String, usize)> = Vec::new();
+        for c in t[1..t.len() - 1].split('|') {
+            match out.last_mut() {
+                Some(over) if c.is_empty() => over.1 += 1,
+                _ => out.push((c.trim().to_string(), 1)),
+            }
+        }
+        out
     };
+    let width = |r: &[(String, usize)]| r.iter().map(|c| c.1).sum::<usize>();
     let is_separator = |l: &str| {
-        is_row(l) && cells(l).iter().all(|c| {
+        is_row(l) && cells(l).iter().all(|(c, _)| {
             let c = c.trim_matches(':');
             c.len() >= 3 && c.chars().all(|ch| ch == '-')
         })
@@ -1589,23 +1600,27 @@ fn take_markdown_tables(text: &str) -> (String, Vec<String>) {
     while i < lines.len() {
         if is_row(lines[i]) && i + 1 < lines.len() && is_separator(lines[i + 1]) {
             let header = cells(lines[i]);
-            let mut rows: Vec<Vec<String>> = Vec::new();
+            let mut rows: Vec<Vec<(String, usize)>> = Vec::new();
             let mut j = i + 2;
             while j < lines.len() && is_row(lines[j]) {
                 rows.push(cells(lines[j]));
                 j += 1;
             }
-            let columns = rows.iter().map(Vec::len).chain([header.len()]).max().unwrap_or(1);
-            let row = |r: &[String], bold: bool| {
-                let mut cs: Vec<String> = r.iter().map(|c| if bold && !c.is_empty() { format!("\\textbf{{{}}}", escape(c)) } else { escape(c) }).collect();
-                cs.resize(columns, String::new());
+            let columns = rows.iter().map(|r| width(r)).chain([width(&header)]).max().unwrap_or(1);
+            let row = |r: &[(String, usize)], bold: bool| {
+                let set = |(k, (c, over)): (usize, &(String, usize))| {
+                    let c = if bold && !c.is_empty() { format!("\\textbf{{{}}}", escape(c)) } else { escape(c) };
+                    if *over > 1 { format!("\\multicolumn{{{over}}}{{{}c|}}{{{c}}}", if k == 0 { "|" } else { "" }) } else { c }
+                };
+                let mut cs: Vec<String> = r.iter().enumerate().map(set).collect();
+                cs.resize(cs.len() + columns - width(r), String::new());
                 format!("{} \\\\ \\hline\n", cs.join(" & "))
             };
             let mut t = format!(
                 "\\par\\medskip{{\\renewcommand{{\\arraystretch}}{{1.4}}\\centering\\resizebox{{\\ifdim\\width>\\linewidth\\linewidth\\else\\width\\fi}}{{!}}{{\\begin{{tabular}}{{|l|{}}}\\hline\n",
                 "c|".repeat(columns.saturating_sub(1))
             );
-            if header.iter().any(|c| !c.is_empty()) {
+            if header.iter().any(|c| !c.0.is_empty()) {
                 t.push_str(&row(&header, true));
             }
             for r in &rows {
@@ -1687,7 +1702,7 @@ fn escape_text_specials(text: &str) -> String {
 fn maths_command_arguments(name: &str) -> Option<usize> {
     match name {
         "frac" | "dfrac" | "tfrac" | "binom" => Some(2),
-        "sqrt" | "mathbf" | "mathrm" | "mathit" | "mathbb" | "mathcal" | "boldsymbol" | "vec" | "hat" | "bar" | "overline" | "dot" | "ddot" | "widehat" => Some(1),
+        "sqrt" | "mathbf" | "mathrm" | "mathit" | "mathbb" | "mathcal" | "boldsymbol" | "vec" | "hat" | "bar" | "overline" | "dot" | "ddot" | "widehat" | "xrightarrow" => Some(1),
         "alpha" | "beta" | "gamma" | "delta" | "epsilon" | "varepsilon" | "zeta" | "eta" | "theta" | "vartheta" | "iota" | "kappa" | "lambda" | "mu"
         | "nu" | "xi" | "pi" | "rho" | "sigma" | "tau" | "upsilon" | "phi" | "varphi" | "chi" | "psi" | "omega" | "Gamma" | "Delta" | "Theta"
         | "Lambda" | "Xi" | "Pi" | "Sigma" | "Upsilon" | "Phi" | "Psi" | "Omega" | "times" | "div" | "pm" | "mp" | "le" | "leq" | "ge" | "geq"
@@ -3517,6 +3532,15 @@ mod tests {
         assert!(kept.contains("$a * b * c$") && kept.contains(r"\textit{Qué hacer}"), "{kept}");
         // Marks keep their place at the margin.
         assert!(set("Find it.\n**[4 marks]**").contains(r"\partmark{4}"));
+    }
+
+    #[test]
+    fn a_heading_over_two_columns_prints_over_both() {
+        let (_, tables) = take_markdown_tables("|  | male || total |\n| --- | --- | --- | --- |\n| Age | 1 | 2 | 3 |\n| Sum |||  |");
+        assert_eq!(tables.len(), 1);
+        assert!(tables[0].contains("{|l|c|c|c|}"), "{}", tables[0]);
+        assert!(tables[0].contains(" & \\multicolumn{2}{c|}{\\textbf{male}} & \\textbf{total} \\\\"), "{}", tables[0]);
+        assert!(tables[0].contains("\\multicolumn{3}{|c|}{Sum} &  \\\\"), "{}", tables[0]);
     }
 
     #[test]

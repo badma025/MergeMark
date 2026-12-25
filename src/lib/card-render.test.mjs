@@ -57,3 +57,43 @@ test('bold and italics inside a sentence are shown', () => {
   assert.match(html, /<strong>not<\/strong>/);
   assert.match(html, /<em>Hamlet<\/em>/);
 });
+
+test('words written as maths are shown in the type of the text', () => {
+  const plain = (content, expected) => {
+    const html = shown(content);
+    assert.doesNotMatch(html, /katex/, content);
+    assert.match(html.replace(/\u2003/g, ' '), expected, content);
+  };
+  plain('$\\underline{\\text{Design}}$', /<u>Design<\/u>/);
+  plain('and there $\\underline{\\text{so shall } \\mathrm{I} \\text{ go}}$?', /and there <u>so shall I go<\/u>\?/);
+  plain('$\\text{Zoo}(\\underline{\\text{ZooName}}$, Address)', /Zoo\(<u>ZooName<\/u>, Address\)/);
+  plain('does a $\\text{funicular}^{1}$ become a lift?', /does a funicular<sup>1<\/sup> become a lift\?/);
+  plain('$\\text{tinnitus}^{2} (.)$ and have never', /tinnitus<sup>2<\/sup> \(\.\) and have never/);
+  plain('${}^{2}\\text{tinnitus}$: ringing in the ears', /<sup>2<\/sup>tinnitus: ringing/);
+  plain('• $\\text{€}1 = \\text{£}0.90$,', /€1 = £0\.90,/);
+  plain('$\\mathbf{G}:\\quad =$ my Yorkshire roots', /<strong>G<\/strong>: = my Yorkshire roots/);
+});
+
+test('formulas stay maths', () => {
+  for (const content of ['$\\text{EDTA}^{4-}(\\text{aq})$', '${}^{4}\\text{He}$', '$\\text{£}x$', '$\\underline{A}$', '$v = 4\\,\\text{m s}^{-1}$', '$\\text{Cu}^{2+}$', '$\\text{area} = 12\\text{ cm}^{2}$']) {
+    assert.match(shown(content), /katex/, content);
+  }
+});
+
+test('a table heading is drawn over the columns it covers', () => {
+  const row = (html, n) => (html.match(/<tr\b[\s\S]*?<\/tr>/g) ?? [])[n].match(/<t[hd]\b[^>]*>/g);
+  const trace = shown('|  |  |  | `data` |||||\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| `x` | `item` | `y` | `0` | `1` | `2` | `3` | `4` |\n|  |  |  |  |  |  |  |  |');
+  assert.equal(row(trace, 0).length, 4);
+  assert.match(row(trace, 0)[3], /colspan="5"/i);
+  assert.equal(row(trace, 1).length, 8);
+  // A cell that is only empty stays a cell
+  assert.equal(row(trace, 2).length, 8);
+  const middle = shown('| Current | Mass / g ||| Force |\n| --- | --- | --- | --- | --- |\n|  | 1 | 2 | Mean |  |');
+  assert.match(row(middle, 0)[1], /colspan="3"/i);
+  assert.equal(row(middle, 0).length, 3);
+  assert.doesNotMatch(row(middle, 0)[2], /colspan/i);
+});
+
+test('paragraphs set apart on the page stay apart', () => {
+  assert.equal((shown('One.\n\nTwo.').match(/<p\b/g) ?? []).length, 2);
+});

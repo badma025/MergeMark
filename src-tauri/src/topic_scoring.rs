@@ -169,7 +169,7 @@ const COMMAND_WORDS: &[(&str, &str)] = &[
     ("rho", "rho"), ("phi", "phi"), ("epsilon", "epsilon"), ("varepsilon", "epsilon"), ("tau", "tau"),
     ("times", "times"), ("div", "divided by"), ("leq", "less than or equal to"), ("le", "less than or equal to"),
     ("geq", "greater than or equal to"), ("ge", "greater than or equal to"), ("neq", "not equal to"), ("approx", "approximately"),
-    ("rightarrow", "to"), ("to", "to"), ("rightleftharpoons", "equilibrium"), ("pm", "plus or minus"), ("degree", "degrees"), ("circ", "degrees"),
+    ("rightarrow", "to"), ("xrightarrow", "to"), ("to", "to"), ("rightleftharpoons", "equilibrium"), ("pm", "plus or minus"), ("degree", "degrees"), ("circ", "degrees"),
     ("binom", "binomial"), ("mid", "given"), ("cup", "union"), ("cap", "intersection"), ("in", "in"), ("partial", "partial"), ("nabla", "gradient"),
 ];
 

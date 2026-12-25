@@ -35,10 +35,10 @@ struct Shape {
     heading: bool,
 }
 
-static MARKS_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\**[\[(](?:Total\s*[:=]?\s*)?\d{1,3}(?:\s*\+\s*\d{1,3})*(?:\s*marks?)?[\])]\**$").unwrap());
+static MARKS_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\**[\[(](?:Total\s*[:=]?\s*)?\d{1,3}(?:\s*\+\s*\d{1,3})*(?:\s*(?:marks?|QER))?[\])]\**$").unwrap());
 
 fn shape(pg: &PageGlyphs, line: &LayoutLine) -> Option<Shape> {
-    static LABEL_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^(?:(?:\(?[a-z]{1,4}\)|\(?\d{1,2}[.)]\)?|\([A-Z]\))\*?|\d{1,2}\*|[•●▪■◦○▸►✓✗*]|[–−-])$").unwrap());
+    static LABEL_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^(?:(?:\(?[a-z]{1,4}\)|\(?\d{1,2}[.)]\)?|\([A-Z]\))\*?|\d{1,2}\*|\*\d{1,2}|[•●▪■◦○▸►✓✗*]|[–−-])$").unwrap());
     static LETTER_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^(?:[A-Z][.)]?|\d{1,2}|\.|[a-z][.)]|[ivx]{1,4}[.)]?)$").unwrap());
     let t = line.text.trim();
     // (A line of code by its own, not one that opens with a name.)
@@ -51,8 +51,15 @@ fn shape(pg: &PageGlyphs, line: &LayoutLine) -> Option<Shape> {
     if closed {
         cells.pop();
     }
-    // (A label set off in a column of its own: "0 6 . 3", "(b)".)
-    static LEAD_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\**(?:[\d .]{1,9}|(?:Either|Or|EITHER|OR)|(?:\d{1,2}\s*)?(?:\(?[a-z]{1,4}\)\s*)+|[A-Z]|[•●▪■◦○▸►–−-])\**$").unwrap());
+    // (A label set off in a column of its own: "0 6 . 3", "(b)", or who
+    // speaks: "YERMA", "Urbano:".)
+    static LEAD_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\**(?:[\d .]{1,9}|(?:Either|Or|EITHER|OR)|(?:\d{1,2}\s*)?(?:\(?[a-z]{1,4}\)\s*)+|[A-Z]|\p{Lu}{2,}(?:[ -]\p{Lu}{2,})?:?|\p{Lu}[\p{L}’'-]+:|[•●▪■◦○▸►–−-])\**$").unwrap());
+    // (Or a name in the margin of what is said: "Sheila  I'd gone in to try
+    // something on. …")
+    static NAME_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\**\p{Lu}[\p{L}’'.-]*(?: [\p{L}’'.-]+){0,2}\**$").unwrap());
+    if cells.len() == 2 && NAME_RE.is_match(cells[0]) && cells[1].split_whitespace().count() >= 6 {
+        cells.remove(0);
+    }
     while cells.len() > 1 && LEAD_RE.is_match(cells[0]) {
         cells.remove(0);
     }
@@ -103,7 +110,7 @@ fn shape(pg: &PageGlyphs, line: &LayoutLine) -> Option<Shape> {
     while start + 1 < end && start < 7 {
         let gap = words[start + 1].1 - words[start].2;
         let choice = matches!(words[start].0.as_str(), "Either" | "Or" | "EITHER" | "OR") && LABEL_RE.is_match(&words[start + 1].0);
-        if !(choice || LABEL_RE.is_match(&words[start].0) || gap > 0.55 * s && LETTER_RE.is_match(&words[start].0)) {
+        if !(choice || LABEL_RE.is_match(&words[start].0) || gap > 0.55 * s && LETTER_RE.is_match(words[start].0.trim_start_matches('*'))) {
             break;
         }
         start += 1;
@@ -111,7 +118,11 @@ fn shape(pg: &PageGlyphs, line: &LayoutLine) -> Option<Shape> {
     let body = words.get(start..end).filter(|b| !b.is_empty())?;
     let bold = [glyphs.iter().find(|g| g.ch.is_alphanumeric()), glyphs.iter().rev().find(|g| g.ch.is_alphanumeric())].map(|g| g.is_some_and(|g| g.bold));
     let heading = glyphs.iter().filter(|g| g.x0 >= body[0].1 - 0.5 && g.ch.is_alphanumeric()).all(|g| g.bold);
-    let hangs = (1..body.len().min(5)).filter(|&k| body[k].1 - body[k - 1].2 > 0.4 * s).map(|k| body[k].1).chain([body[0].1]).collect();
+    // (A quotation's lines start under its first letter, and a sentence can
+    // open with "A", which is no label: "12  A converging lens …".)
+    let quoted = glyphs.windows(2).find(|w| w[0].x0 >= body[0].1 - 0.5 && matches!(w[0].ch, '“' | '‘' | '"' | '«')).filter(|w| w[0].x0 <= body[0].1 + 0.5).map(|w| w[1].x0);
+    let article = words[..start].last().filter(|w| w.0 == "A").map(|w| w.1);
+    let hangs = (1..body.len().min(5)).filter(|&k| body[k].1 - body[k - 1].2 > 0.4 * s).map(|k| body[k].1).chain([body[0].1]).chain(quoted).chain(article).collect();
     let mut sizes: Vec<f32> = glyphs.iter().filter(|g| g.x0 >= body[0].1 - 0.5 && g.x1 <= body[body.len() - 1].2 + 0.5).map(|g| g.size).collect();
     sizes.sort_by(f32::total_cmp);
     let size = sizes.get(sizes.len() / 2).copied().unwrap_or(line.size);
@@ -158,6 +169,26 @@ pub(crate) fn flowing_lines(pg: &PageGlyphs, lines: &[LayoutLine], numbered: &BT
     let mut pitches: Vec<f32> = Vec::new();
     // Each line and the one it stands under.
     let mut pairs: Vec<(usize, usize)> = Vec::new();
+    // (Set far apart, and whether for what is to be written in them.)
+    let mut apart: Vec<(usize, usize, bool)> = Vec::new();
+    // (Fractions in both lines set them far apart: "… separation d/3 and is
+    // made with a / dielectric of relative permittivity ε/3.")
+    let goes_over = |a: &LayoutLine, b: &LayoutLine| {
+        let tall = |l: &LayoutLine| l.y1 - l.y0 > 1.5 * l.size.max(4.0) && l.text.contains("\\frac");
+        tall(a) && tall(b) && LEANS_RE.is_match(a.text.trim()) && b.text.trim().starts_with(|c: char| c.is_lowercase())
+    };
+    // (Or one in either sets them further apart than lines of words, "Show
+    // that when m₁/m₂ is 12, N loses about 30% of its initial kinetic energy /
+    // in the collision.")
+    let tall_between = |a: &LayoutLine, b: &LayoutLine| {
+        let s = b.size.max(4.0);
+        let tall = |l: &LayoutLine| l.y1 - l.y0 > 1.5 * s;
+        (tall(a) || tall(b)) && b.y0 - a.y1 <= 0.9 * s && !ends_statement(&a.text) && first_letter(b.text.trim()).is_some_and(|c| c.is_lowercase())
+    };
+    static GAP_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"[.…]{5,}|_{3,}").unwrap());
+    // (Or for the boxes drawn in it.)
+    let boxed = |l: &LayoutLine| l.text.contains(r"\square") || l.text.contains('□');
+    static STARTS_WORD_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^(?:\p{Ll}{2,}|[aeoy])\b").unwrap());
     for (i, b) in lines.iter().enumerate() {
         let Some(sb) = &shapes[i] else { continue };
         let s = b.size.max(4.0);
@@ -171,10 +202,37 @@ pub(crate) fn flowing_lines(pg: &PageGlyphs, lines: &[LayoutLine], numbered: &BT
         let Some(sa) = &shapes[j] else { continue };
         // (Or set centred under it, or against the same right edge.)
         let centred = ((a.x0 + a.x1) - (b.x0 + b.x1)).abs() <= 4.0 && b.x0 > a.x0 + 3.0 && sb.words >= 1;
-        let flush = (a.x1 - b.x1).abs() <= 2.0 && b.x0 > a.x0 - 1.0 && sa.words >= 3;
+        let flush = (a.x1 - b.x1).abs() <= 2.0 && b.x0 > a.x0 - 1.0 && (sa.words >= 3 || address_goes_on(a.text.trim(), b.text.trim()));
         let column = (centred || flush) && !ends_statement(&a.text) || sa.hangs.iter().any(|x| (b.x0 - x).abs() <= HANG * s) || (b.x0 - a.x0).abs() <= 3.0 || b.x0 < a.x0 && a.x0 - b.x0 <= 4.0 * s && !sa.labelled;
-        if !sb.labelled && !sa.closed && column && (sa.size - sb.size).abs().min((a.size - b.size).abs()) <= 1.3 && pitch <= 2.4 * s && !counted(i) && !counted(j) && !(MARKS_RE.is_match(&plain_line(&b.text))) {
+        // (A passage to complete sets its lines far apart, for the words to
+        // write in: a sentence goes on over them.)
+        let written = |l: &LayoutLine| GAP_RE.is_match(&l.text);
+        if !sb.labelled && !sa.closed && column && (2.4..=4.0).contains(&(pitch / s)) && (a.size - b.size).abs() <= 0.3 && !ends_statement(&a.text) && STARTS_WORD_RE.is_match(b.text.trim()) {
+            apart.push((j, i, written(a) && written(b) || boxed(a) || boxed(b)));
+        }
+        if !sb.labelled && !sa.closed && column && (sa.size - sb.size).abs().min((a.size - b.size).abs()) <= 1.3 && pitch <= if goes_over(a, b) || tall_between(a, b) { 3.0 } else { 2.4 } * s && !counted(i) && !counted(j) && !(MARKS_RE.is_match(&plain_line(&b.text))) {
             pairs.push((j, i));
+        }
+    }
+    // The gap that ends a sentence, alone under it: "… is known as / ……… ."
+    static GAP_END_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^(?:[.…]{5,}|_{3,}) ?\.$").unwrap());
+    let mut ended: Vec<(usize, usize)> = pairs.iter().copied().filter(|&(j, i)| GAP_END_RE.is_match(lines[i].text.trim()) && lines[j].text.trim().ends_with(|c: char| c.is_alphabetic() || c == ',')).collect();
+    // (One passage is set alike throughout: a line with no box in it goes on
+    // as its neighbours do.)
+    let boxes: Vec<&LayoutLine> = apart.iter().filter(|p| p.2).flat_map(|p| [&lines[p.0], &lines[p.1]]).filter(|l| boxed(l)).collect();
+    let passage = |i: usize| boxes.iter().filter(|b| (b.x0 - lines[i].x0).abs() <= 3.0 && (b.size - lines[i].size).abs() <= 0.3).count() >= 3;
+    ended.extend(apart.iter().filter(|&&(j, i, fills)| fills || passage(j) && passage(i)).map(|p| (p.0, p.1)));
+    // An address goes on under the line it is broken in, however short that is.
+    ended.extend(pairs.iter().copied().filter(|&(j, i)| address_goes_on(lines[j].text.trim(), lines[i].text.trim())));
+    // The note beside a drawing: "Not drawn / accurately", "NOT TO / SCALE".
+    static NOTE_START_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^(?:not drawn|not to|diagram(?: accurately| not| not accurately)?)$").unwrap());
+    static NOTE_END_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^(?:(?:not )?accurately(?: drawn)?|(?:to )?scale|drawn)$").unwrap());
+    let note = |k: usize| plain_line(&lines[k].text).trim().trim_matches(['*', '.']).to_lowercase();
+    for i in 0..lines.len() {
+        let s = lines[i].size.max(4.0);
+        let under = |j: &usize| (0.5 * s..=1.8 * s).contains(&(lines[i].baseline - lines[*j].baseline)) && lines[*j].x0 < lines[i].x1 && lines[*j].x1 > lines[i].x0;
+        if NOTE_END_RE.is_match(&note(i)) {
+            ended.extend((0..i).rev().find(under).filter(|&j| NOTE_START_RE.is_match(&note(j))).map(|j| (j, i)));
         }
     }
     pitches.sort_by(f32::total_cmp);
@@ -185,7 +243,7 @@ pub(crate) fn flowing_lines(pg: &PageGlyphs, lines: &[LayoutLine], numbered: &BT
         let tall = |l: &LayoutLine| l.y1 - l.y0 > 1.5 * s;
         // (Or two, where the sentence can only go on.)
         let goes_on = LEANS_RE.is_match(a.text.trim()) && first_letter(b.text.trim()).is_some_and(|c| c.is_lowercase());
-        (b.baseline - a.baseline) / s <= (1.2 * usual).max(if goes_on { 2.0 } else { 1.45 }) || (tall(a) || tall(b)) && b.y0 - a.y1 <= 0.7 * s
+        (b.baseline - a.baseline) / s <= (1.2 * usual).max(if goes_over(a, b) || tall_between(a, b) { 3.0 } else if goes_on { 2.0 } else { 1.45 }) || (tall(a) || tall(b)) && b.y0 - a.y1 <= 0.7 * s
     });
     // The page's text column.
     let wide = shapes.iter().enumerate().filter_map(|(k, c)| c.as_ref().map(|c| (lines[k].x0, c.text_x1)));
@@ -214,7 +272,8 @@ pub(crate) fn flowing_lines(pg: &PageGlyphs, lines: &[LayoutLine], numbered: &BT
     };
     let worded = |k: usize| shapes[pairs[k].0].as_ref().is_some_and(|a| a.words >= 4) && words(&lines[pairs[k].0].text) >= 3;
     let in_verse = verse(&(0..pairs.len()).filter(|&k| worded(k)).collect::<Vec<_>>(), 4);
-    let mut out = BTreeMap::new();
+    let mut out: BTreeMap<usize, usize> = ended.into_iter().map(|(j, i)| (i, j)).collect();
+    let mut runs: Vec<Vec<Break>> = Vec::new();
     // Runs of lines, each under the last: where most stop short, the breaks
     // are the text's own.
     for from in 0..pairs.len() {
@@ -229,7 +288,7 @@ pub(crate) fn flowing_lines(pg: &PageGlyphs, lines: &[LayoutLine], numbered: &BT
         }
         // Each break between lines of words: whether it falls where the
         // column ends, and within a sentence.
-        let mut breaks: Vec<(usize, bool, bool, bool)> = Vec::new();
+        let mut breaks: Vec<Break> = Vec::new();
         for &k in &run {
             let (j, i) = pairs[k];
             let (Some(a), Some(b)) = (&shapes[j], &shapes[i]) else { continue };
@@ -240,7 +299,24 @@ pub(crate) fn flowing_lines(pg: &PageGlyphs, lines: &[LayoutLine], numbered: &BT
             let (s, x) = (lines[i].size.max(4.0), lines[i].x0.min(lines[j].x0.max(lines[i].x0 - 4.0 * lines[i].size.max(4.0))));
             let aside = lines[i].x0 > lines[j].x0 + 3.0 && !a.hangs.iter().any(|h| (lines[i].x0 - h).abs() <= HANG * s);
             // (A line set aside from the column is as wide as what it is set by.)
-            let (x, right) = if aside { (lines[j].x0, lines[j].x1.max(lines[i].x1)) } else { (x, edge(&run, i)) };
+            // (A statement goes as far as the boxes to tick beside it: "There
+            // are more green discs than / blue discs.  ☐ ☐ ☐".)
+            let boxes = {
+                let beside: Vec<_> = pg.paths.iter().filter(|p| p.x0 > a.text_x1.max(b.text_x1) && p.y0 < lines[i].y1 && p.y1 > lines[j].y0).collect();
+                let distinct = |mut at: Vec<f32>| {
+                    at.sort_by(f32::total_cmp);
+                    at.dedup_by(|a, b| (*a - *b).abs() < 5.0);
+                    at
+                };
+                let square = |w: f32, h: f32| (10.0..=60.0).contains(&w) && (w - h).abs() <= 3.0;
+                // (Drawn whole, or ruled side by side.)
+                let mut at: Vec<f32> = beside.iter().filter(|p| square(p.x1 - p.x0, p.y1 - p.y0)).map(|p| p.x0).collect();
+                let sides: Vec<_> = beside.iter().filter(|p| p.x1 - p.x0 <= 1.5 && p.y1 - p.y0 >= 10.0).collect();
+                at.extend(sides.iter().filter(|p| sides.iter().any(|o| (o.y0 - p.y0).abs() <= 1.0 && square(o.x0 - p.x0, p.y1 - p.y0))).map(|p| p.x0));
+                let at = distinct(at);
+                (at.len() >= 2).then(|| at[0])
+            };
+            let (x, right) = if aside { (lines[j].x0, lines[j].x1.max(lines[i].x1)) } else { (x, edge(&run, i).min(boxes.unwrap_or(f32::MAX))) };
             let share = (a.text_x1 - x) / (right - x).max(1.0);
             let lower = first_letter(tb).is_some_and(|c| c.is_lowercase());
             let open = !ends_statement(ta);
@@ -258,23 +334,52 @@ pub(crate) fn flowing_lines(pg: &PageGlyphs, lines: &[LayoutLine], numbered: &BT
                     && !RELATION_RE.is_match(first)
                     && (share >= 0.85 && words(tb) >= 3 || share >= 0.6 && whole)
             };
-            let ends = full || open && (share >= 0.6 && (lower || breaks_at_hyphen(ta, tb)) || quantity());
+            // The tail of a sentence that a capital opens: a name broken in
+            // two ("on the Cold / War in the 1950s."), or a noun of German
+            // with its verb ("das wichtigste Thema in der / Novelle ist.").
+            let tail = || {
+                let named = SPLIT_NAME_RE.is_match(ta) && CAPITAL_WORD_RE.is_match(tb) && (ends_statement(tb) || b.text_x1 > right - 4.0 * s);
+                let opens = TASK_RE.is_match(tb) || IMPERATIVE_RE.is_match(tb) || GUIDES_RE.is_match(tb) || speaks(tb);
+                !in_verse && share >= 0.84 && a.words >= 8 && !opens && !FIGURE_END_RE.is_match(ta) && (named || ends_statement(tb) && !tb.ends_with(':') && b.words <= 4 || tb.starts_with("Sie "))
+            };
+            let ends = full || open && (share >= 0.6 && (lower || breaks_at_hyphen(ta, tb)) || quantity() || tail());
+            // (A line that ends its sentence a word early.)
+            let early = !open && share >= 0.88;
             let leans = share >= 0.6 && (LEANS_RE.is_match(ta) || PLACE_RE.is_match(ta) && tb.starts_with(|c: char| c.is_ascii_digit()));
-            breaks.push((k, ends, open, leans));
+            breaks.push(Break { pair: k, ends, open, leans, early });
         }
-        let open: Vec<bool> = breaks.iter().filter(|b| b.2).map(|b| b.1).collect();
+        let open: Vec<bool> = breaks.iter().filter(|b| b.open).map(|b| b.ends).collect();
         let kept = open.iter().filter(|&&ends| ends).count();
         // (German prose, thick with capitals, still fills its lines.)
-        let capitals = breaks.iter().filter(|b| b.2 && capital(b.0)).count();
+        let capitals = breaks.iter().filter(|b| b.open && capital(b.pair)).count();
         // (A line of prose is longer than one of verse.)
-        let short = breaks.iter().filter(|b| b.2).any(|b| lines[pairs[b.0].0].text.trim().chars().count() < 64);
-        let of_verse = verse(&breaks.iter().map(|b| b.0).collect::<Vec<_>>(), 3) && 4 * kept < 3 * open.len() || in_verse && short && 2 * capitals > open.len() && (open.len() < 4 || 4 * kept < 3 * open.len());
-        if of_verse || open.len() >= 3 && 2 * kept < open.len() {
+        let short = breaks.iter().filter(|b| b.open).any(|b| lines[pairs[b.pair].0].text.trim().chars().count() < 64);
+        let of_verse = verse(&breaks.iter().map(|b| b.pair).collect::<Vec<_>>(), 3) && 4 * kept < 3 * open.len() || in_verse && short && 2 * capitals > open.len() && (open.len() < 4 || 4 * kept < 3 * open.len());
+        if of_verse {
             continue;
         }
+        // (Among short lines, "Pair 1 … / Pair 2 …", a sentence that breaks on
+        // a word that leans on the next still goes on.)
+        if open.len() >= 3 && 2 * kept < open.len() {
+            breaks.retain(|b| b.ends && b.open && b.leans && !capital(b.pair));
+        }
+        runs.push(breaks);
+    }
+    // (Where a text's lines start, and their size.)
+    let set = |run: &[Break]| run.first().map(|b| &lines[pairs[b.pair].1]).map(|l| (l.x0, l.size));
+    let alike = |a: Option<(f32, f32)>, b: Option<(f32, f32)>| matches!((a, b), (Some(a), Some(b)) if (a.0 - b.0).abs() <= 4.0 && (a.1 - b.1).abs() <= 0.3);
+    for breaks in &runs {
+        let share = |runs: &mut dyn Iterator<Item = &Vec<Break>>| {
+            let open: Vec<bool> = runs.flatten().filter(|b| b.open).map(|b| b.ends).collect();
+            open.len() >= 4 && 4 * open.iter().filter(|&&ends| ends).count() >= 3 * open.len()
+        };
         // Running prose: a passage, whose sentences end where they end.
-        let passage = open.len() >= 4 && 4 * kept >= 3 * open.len();
-        for &(k, ends, open, leans) in &breaks {
+        let passage = share(&mut std::iter::once(breaks));
+        // Or a text in paragraphs set apart from each other: within one of
+        // them a new line is never a new paragraph.
+        let like: Vec<&Vec<Break>> = runs.iter().filter(|r| alike(set(r), set(breaks))).collect();
+        let spaced = like.len() >= 2 && share(&mut like.iter().copied());
+        for &Break { pair: k, ends, open, leans, early } in breaks {
             let (j, i) = pairs[k];
             let (Some(a), Some(b)) = (&shapes[j], &shapes[i]) else { continue };
             let (ta, tb) = (lines[j].text.trim(), lines[i].text.trim());
@@ -285,16 +390,46 @@ pub(crate) fn flowing_lines(pg: &PageGlyphs, lines: &[LayoutLine], numbered: &BT
             let lead = a.heading || b.heading || !open;
             // (Not where one is a quantity's unit: "0.100 mol dm⁻³ / CH₃COONa".)
             let formulas = ta.ends_with('$') && tb.starts_with('$') && [ta.trim_end_matches('$').rsplit('$').next(), tb[1..].split('$').next()].iter().flatten().any(|f| RELATION_RE.is_match(f));
-            let own = a.bold[1] != b.bold[0] && lead && !(open && lower) || ta.ends_with(':') && !goes_through(tb) || formulas || speaks(tb) || capital(k) && (FIGURE_END_RE.is_match(ta) || TASK_RE.is_match(tb) && !LEANS_RE.is_match(ta)) || DEFINES_RE.is_match(ta) && DEFINES_RE.is_match(tb);
+            // (Within a passage a sentence may start as an instruction does,
+            // "Where local governments could …", under a line that is full.)
+            // (Set as close as the lines of one paragraph.)
+            let close = (lines[i].baseline - lines[j].baseline) / lines[i].size.max(4.0) <= (1.2 * usual).max(1.45);
+            let filled = !open && (ends && passage || close && spaced && !IMPERATIVE_RE.is_match(tb) && (ends || early && !GUIDES_RE.is_match(tb)));
+            // (A note in brackets that closes the sentence, or its last word in
+            // bold: "la casilla correcta / **(A–C)**.", "the structure labelled
+            // / **A**.")
+            let noted = open && ends && (NOTE_RE.is_match(tb) || b.words <= 2 && tb.trim_end_matches('*').ends_with('.') && a.words >= 4);
+            let own = a.bold[1] != b.bold[0] && lead && !(open && (lower || noted || LEANS_RE.is_match(ta))) || ta.ends_with(':') && !goes_through(tb) || formulas || speaks(tb) || capital(k) && (FIGURE_END_RE.is_match(ta) || TASK_RE.is_match(tb) && !LEANS_RE.is_match(ta) && !filled) || DEFINES_RE.is_match(ta) && DEFINES_RE.is_match(tb);
             // (Lines set centred each stand alone unless the sentence goes on.)
             let aside = lines[i].x0 > lines[j].x0 + 3.0 && !a.hangs.iter().any(|h| (lines[i].x0 - h).abs() <= HANG * lines[i].size.max(4.0));
-            if (ends || leans) && !own && (open || passage || ta.ends_with(':')) && (!aside || lower || LEANS_RE.is_match(ta) || ta.contains("://") || tb.contains("://")) {
+            if (ends || leans || filled) && !own && (open || passage || filled || ta.ends_with(':')) && (!aside || lower || LEANS_RE.is_match(ta) || ta.contains("://") || tb.contains("://")) {
                 out.insert(i, j);
             }
         }
     }
     out
 }
+
+/// A few words in brackets and the stop after them.
+static NOTE_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\**\([^()]{1,24}\)\**\.\**$").unwrap());
+
+/// A break between two lines.
+struct Break {
+    /// The place of the two lines among the page's pairs.
+    pair: usize,
+    /// It falls where the column ends.
+    ends: bool,
+    /// It falls within a sentence.
+    open: bool,
+    /// The line above ends on a word that leans on the next.
+    leans: bool,
+    /// That line ends its sentence a word early.
+    early: bool,
+}
+
+/// A line that ends within a name, and one that starts with a capital.
+static SPLIT_NAME_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"[a-z,]\**\s+\**\p{Lu}[\p{Ll}’'-]+\**$").unwrap());
+static CAPITAL_WORD_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\**\p{Lu}[\p{Ll}’'-]+\b").unwrap());
 
 /// A part under its question's number: "10 (a) (i) Find the value of a".
 static NUMBERED_PART_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\d{1,2} ?\([a-z]{1,4}\)").unwrap());
@@ -316,6 +451,17 @@ static TASK_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r"^\**(?:Use|Using|Find|Work|Calculate|Determine|Show|Prove|Give|Explain|Describe|State|Write|Draw|Plot|Complete|Tick|Circle|What|Which|How|Why|Who|When|Where|You|Your|The|There|This|These|It|In|If|Hence|He|She|They|Here)\b").unwrap()
 });
 
+/// An instruction or a question: a line of its own in a question's text.
+static IMPERATIVE_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"^\**(?:Use|Using|Find|Work|Calculate|Determine|Show|Prove|Give|Explain|Describe|State|Write|Draw|Plot|Complete|Tick|Circle|Name|Identify|Suggest|Discuss|Evaluate|Assess|Analyse|Compare|Outline|Define|Justify|Choose|Answer|Read|Study|Refer|Look|What|Which|How|Why|Who|You should|Your)\b").unwrap()
+});
+
+/// The opening of advice on a task, which can run on in its paragraph where
+/// the line above is full ("You must relate your discussion to …").
+static GUIDES_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"^\**(?:You (?:must|may|can|will)|Assume|Include|Make|Add|Label|List|Sketch|Estimate|Predict|Consider|Support|To what|Justifiez|Donnez|Décrivez|Expliquez|Écrivez|Répondez)\b").unwrap()
+});
+
 /// A line that ends on a word its sentence cannot end on.
 static LEANS_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?:\b(?:a|an|the|of|in|on|to|at|by|for|from|with|and|or|is|are|was|were|that|as|between|into|about|than|least|most|over|under|not|which|who|whose|must|can|will|would|should|could|may|might|has|have|had|its|their|his|her|our|your|this|these|those|each|every|any|some|no|if|when|where|while|because|so|but|play|novel|film|text)|,)\**$").unwrap());
 
@@ -334,10 +480,21 @@ static FIGURE_END_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::ne
 
 /// A web address broken at the end of a line goes on with no space.
 pub(crate) fn runs_tight(line: &str, next: &str) -> bool {
-    // (An address at the end of a sentence: the next one opens in a capital.)
-    let opens = |w: &str| next.trim_start().starts_with(|c: char| if w.ends_with(['.', '?']) { c.is_ascii_lowercase() || c.is_ascii_digit() } else { c.is_ascii_alphanumeric() });
-    let broken = |w: &str| (w.contains("://") || w.contains("www.")) && w.ends_with(['/', '_', '-', '.', '=', '?', '&']) && opens(w);
-    breaks_at_hyphen(line, next) || line.split_whitespace().next_back().is_some_and(broken)
+    breaks_at_hyphen(line, next) || address_goes_on(line, next)
+}
+
+fn address_goes_on(line: &str, next: &str) -> bool {
+    // (A capital opens the next sentence, or the next address: "Text B:
+    // https://…" under "Text A: https://…/". One in an address has more of it
+    // behind.)
+    let first = next.split_whitespace().next().unwrap_or("");
+    let piece = first.contains(['/', '-', '_', '%', '=', '&']) || first.contains(|c: char| c.is_ascii_digit());
+    let opens = |w: &str| first.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c.is_ascii_uppercase() && piece && !w.ends_with(['.', '?']));
+    // (Its middle, on a line between two breaks.
+    // A line to write on is none.)
+    let middle = |w: &str| w.chars().filter(|c| c.is_ascii_alphanumeric()).count() >= 20 && w.matches(['/', '-', '_', '=']).count() >= 4;
+    let broken = |w: &str| (w.contains("://") || w.contains("www.") || middle(w)) && w.ends_with(['/', '_', '-', '.', '=', '?', '&']) && opens(w);
+    line.split_whitespace().next_back().is_some_and(broken)
 }
 
 /// A line of dialogue: "TOM: …", "Speaker B: …".

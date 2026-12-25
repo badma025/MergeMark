@@ -1299,7 +1299,10 @@ fn subpart_paragraphs(lines: &[String], decimal_labels: bool) -> Vec<String> {
             }
             continue;
         }
-        let label = if decimal_labels { starts_subpart_label(t) } else { t.trim_start_matches('*').trim_start().starts_with('(') };
+        // (A pause in a conversation, "(.) she took my hand", "(1) and then",
+        // labels nothing. A part's text opens with a capital.)
+        static PAUSE_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\((?:\.\)[ \t]+\S|\d{1,2}\)[ \t]+\p{Ll})").unwrap());
+        let label = !PAUSE_RE.is_match(t) && if decimal_labels { starts_subpart_label(t) } else { t.trim_start_matches('*').trim_start().starts_with('(') };
         let needs_break = label && out.last().map(|l| !l.is_empty()).unwrap_or(false);
         if needs_break {
             out.push(String::new());
@@ -1340,6 +1343,18 @@ fn plain_allocations(line: &str) -> Option<String> {
 }
 
 fn format_marks(blocks: &[String]) -> (Vec<String>, u32) {
+    // In the transcript of a conversation "(3)" is a pause of three seconds,
+    // as "(.)" is a short one (English Language Eduqas AS Oct 2020 Q1): it is
+    // an allocation only alone on its line, in a paper that sets its
+    // allocations so.
+    let transcript = blocks.iter().map(|b| b.matches("(.)").count()).sum::<usize>() >= 3;
+    let squared = blocks.iter().flat_map(|b| b.lines()).any(|l| bare_mark_tag(l.trim()).is_some_and(|c| c[0].starts_with('[')));
+    let bare_mark_tag = |line: &str| {
+        let caps = bare_mark_tag(line)?;
+        let tag = caps.get(0)?;
+        let pause = transcript && tag.as_str().starts_with('(') && (squared || line[..tag.start()].chars().any(char::is_alphanumeric) && !line[..tag.start()].ends_with(['\t', '\u{2003}']) && !line[..tag.start()].ends_with("  "));
+        (!pause).then(|| (tag.start(), tag.end(), caps[1].to_string()))
+    };
     let blocks: &[String] = &blocks
         .iter()
         .map(|b| if b.contains("```") { b.clone() } else { b.split('\n').map(|l| plain_allocations(l).unwrap_or_else(|| l.to_string())).collect::<Vec<_>>().join("\n") })
@@ -1372,13 +1387,13 @@ fn format_marks(blocks: &[String]) -> (Vec<String>, u32) {
                     block_total += tags.iter().sum::<u32>();
                     return MARK_TAG_RE.replace_all(line, "").into_owned();
                 }
-                if let Some(caps) = bare_mark_tag(line.trim()) {
+                if let Some((start, end, marks)) = bare_mark_tag(line.trim()) {
                     let trimmed = line.trim();
-                    if caps.get(0).unwrap().end() == trimmed.len() {
-                        if let Ok(v) = caps[1].parse::<u32>() {
+                    if end == trimmed.len() {
+                        if let Ok(v) = marks.parse::<u32>() {
                             block_total += v;
                             let indent = line.len() - line.trim_start().len();
-                            let stripped = &trimmed[..caps.get(0).unwrap().start()];
+                            let stripped = &trimmed[..start];
                             return format!("{}{}", &line[..indent], stripped.trim_end());
                         }
                     }
@@ -3103,6 +3118,15 @@ pub(crate) fn tier0_diagnose_span(
 
 #[cfg(test)]
 mod tests {
+    /// Eduqas English Language Oct 2020 AS: a pause in a conversation opens a
+    /// line, and labels no part.
+    #[test]
+    fn a_pause_in_a_conversation_is_no_part() {
+        let of = |t: &str| super::subpart_paragraphs(&t.lines().map(String::from).collect::<Vec<_>>(), false).join("\n");
+        assert_eq!(of("and we went home\n(.) she took my hand\n(1) and then we slept"), "and we went home\n(.) she took my hand\n(1) and then we slept");
+        assert_eq!(of("Use the graph.\n(1) State its slope."), "Use the graph.\n\n(1) State its slope.");
+    }
+
     /// An index in a listing ("[7]" inside a fenced block) is no allocation:
     /// AQA's CS paper drew its stack S[7] … S[0] in code type, and Q2 counted
     /// 36 marks for its 11.

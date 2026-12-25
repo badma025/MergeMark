@@ -86,9 +86,21 @@ test("faults in how a card is set are found", () => {
     "no-arrow": "Balance it.\n$2\\mathrm{H}_{2} + \\mathrm{O}_{2}\\quad 2\\mathrm{H}^{+} + \\mathrm{OH}^{-}$",
     "nothing-to-draw-on": "Draw the graph of $y = 2x$ on the grid.",
     "lone-letter": "The bridge is shown here.\nP\nWork out the height of the bridge.",
+    "tag-in-code": "Look at this program.\n```\nx = 1\nprint(x)\n**[2 marks]**\n```",
+    "options-in-rows": "Which is right?\n23 - 19  13 - 9  21 - 18\nA  B  C",
+    "loose-scale": "The graph shows the height of a plant.\n30\n20\n10\nDescribe it.",
+    "gap-in-sentence": "On very hot days, the parents of Olga get\u2003\u2003and stay at home.",
+    "open-formula": "Complete the equation.\n$+ \\qquad \\rightarrow$",
+    "loose-scripts": "Balance the equation.\n$\\mathrm{H}+\\mathrm{O}$\n2 2\nName the gas.",
+    "split-by-picture": "Vikram wanted to know how many moths there were in a small\n![Diagram](a.png)\nwoodland near his home.",
+    "drawing-not-shown": "The probability scale below shows four events. Which is likely?",
     "broken-line": `The volume of the paperweight was measured by lowering it into water and reading the\nscale on the cylinder.`,
   };
   assert.ok(found("*15 The diagram shows a filter.").includes("part-number"));
+  assert.ok(found("Vikram counted the moths there were in a small\n![Diagram](a.png)\nwoodland.").includes("split-by-picture"));
+  assert.ok(found("The pie chart shows the sales.\n![Diagram](a.png)\nThe bar chart below shows the costs.").includes("drawing-not-shown"));
+  assert.ok(!found("The graph shows the sales.\n![Diagram](a.png)\nWhat does the graph below show? The graph shows a rise.").includes("drawing-not-shown"));
+  assert.ok(found("Assess the extent.\n**Acknowledgments**\nPearson Education Ltd. gratefully acknowledges all following sources used:").includes("notice"));
   for (const text of [
     "Complete the error interval for $t$.\n\n**[2 marks]**",
     "Complete the molecular formula of the molecule.\nMolecular formula $= \\mathrm{C}$ H",
@@ -110,6 +122,7 @@ test("faults in how a card is set are found", () => {
     "$2\\mathrm{H}_{2} + \\mathrm{O}_{2} + \\mathrm{N}_{2} \\rightarrow 2\\mathrm{H}_{2}\\mathrm{O}$",
     "|  | Boys | Girls |\n| --- | --- | --- |\n| Walk | 3 | 4 |\n| Bus | 5 | 6 |",
     "Show that $2 \\cdot 3 \\cdot 5 = 30$.",
+    "The program uses an array called `seats` to look up the number of the row.",
     "5 │ He walked along the river until he came to the old bridge and the\nmill beside it.",
     "© Nicholas Toh/Alamy Stock Photo\nDescribe the photograph.",
     "Work out $\\left(\\frac{1}{2}\\right)^{3}$ and $\\sqrt[3]{27}$.\n**Show your working.**",
@@ -119,6 +132,14 @@ test("faults in how a card is set are found", () => {
   ]) {
     assert.deepEqual(found(text), [], text);
   }
+});
+
+test("what a paper prints for the candidate's own use is furniture", () => {
+  const found = (content) => cardTextFindings(content).map((f) => f.code);
+  for (const line of ["You may use this space to plan your answer.", "Space for calculations", "**[Gesamtpunktzahl: 8]**", "[PAUSE]", "The space below can be used to plan your work before starting on the next page."]) {
+    assert.deepEqual(found(`Discuss.\n${line}`), ["page-furniture"], line);
+  }
+  assert.deepEqual(found("The space station can be used to plan experiments."), []);
 });
 
 test("checkPaper reports what is left in a card's text", () => {

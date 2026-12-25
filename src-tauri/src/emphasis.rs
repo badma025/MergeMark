@@ -39,10 +39,14 @@ pub(crate) fn typed_letters(pg: &PageGlyphs, lines: &[LayoutLine]) -> BTreeMap<u
         }
         let table = is_table(&line.text);
         let mut glyphs: Vec<_> = line.glyphs.iter().map(|&g| &pg.glyphs[g]).filter(|g| g.angle.abs() < 1.0).collect();
-        if !table {
+        // (A line made of more than one keeps its letters in the order it
+        // reads: two captions side by side, each on two lines.)
+        let read: String = glyphs.iter().filter(|g| !is_space_char(g.ch)).flat_map(|g| key(g.ch.encode_utf8(&mut [0; 4])).collect::<Vec<_>>()).collect();
+        let kept = !table && !read.is_empty() && read == key(&plain_line(&line.text)).collect::<String>();
+        if !table && !kept {
             glyphs.sort_by(|a, b| a.x0.total_cmp(&b.x0));
         }
-        if line.text.contains('\n') && !table {
+        if line.text.contains('\n') && !table && !kept {
             // (Options set side by side, say: row by row.)
             let mut rows: Vec<f32> = glyphs.iter().map(|g| g.oy).collect();
             rows.sort_by(f32::total_cmp);
@@ -57,8 +61,8 @@ pub(crate) fn typed_letters(pg: &PageGlyphs, lines: &[LayoutLine]) -> BTreeMap<u
                 continue;
             }
             // (A gap, or the start of a cell's next line.)
-            starts |= g.lx0 - last > 0.14 * line.size.max(4.0) || table && last - g.lx1 > line.size.max(4.0);
-            last = if table { g.lx1 } else { last.max(g.lx1) };
+            starts |= g.lx0 - last > 0.14 * line.size.max(4.0) || (table || kept) && last - g.lx1 > line.size.max(4.0);
+            last = if table || kept { g.lx1 } else { last.max(g.lx1) };
             for ch in key(g.ch.encode_utf8(&mut [0; 4])) {
                 letters.push(Letter { ch, bold: g.bold, italic: g.italic, starts });
                 starts = false;
@@ -92,7 +96,11 @@ pub(crate) fn question_letters(pages: &[LayoutPage], q: &LayoutQuestion) -> Vec<
     });
     // The paragraphs: a line with those that run on from it.
     let mut paragraphs: Vec<Vec<(usize, usize)>> = Vec::new();
-    for &(p, l) in &q.lines {
+    let mut lines = q.lines.clone();
+    if let (Some(at), Some(from)) = (crate::layout::sources_first(pages, q), q.reference_from) {
+        lines[at..].rotate_left(from - at);
+    }
+    for &(p, l) in &lines {
         let above = paragraphs.last().and_then(|a| a.last()).copied();
         match (above, paragraphs.last_mut()) {
             (Some((ap, al)), Some(paragraph)) if ap == p && pages[p].flow.get(&l) == Some(&al) => paragraph.push((p, l)),
@@ -115,7 +123,18 @@ pub(crate) fn question_letters(pages: &[LayoutPage], q: &LayoutQuestion) -> Vec<
         let mut letters: Vec<Letter> = paragraph.iter().filter_map(|(p, l)| pages[*p].typed.get(l)).flatten().copied().collect();
         // Its text, without the labels before it and the allocation after.
         let labels = LABEL_RE.find(&plain).map_or(0, |m| key(m.as_str()).count());
-        let labels = if labels >= letters.len() { 0 } else { labels };
+        let mut labels = if labels >= letters.len() { 0 } else { labels };
+        // (The card leaves out its question's number, which a short title
+        // before it would be lost with: "Heroes", then "2 3".)
+        if q.lines.get(q.opening) == paragraph.first() {
+            let digits: String = letters.iter().map(|c| c.ch).take_while(char::is_ascii_digit).collect();
+            let number = q.number.to_string();
+            let n = [format!("0{number}"), number].iter().find(|n| digits.starts_with(n.as_str())).map_or(0, String::len);
+            if n > 0 && n <= labels && n < letters.len() {
+                letters.drain(..n);
+                labels -= n;
+            }
+        }
         // ("T for a true statement", "T. S. Eliot": a letter of the text. The
         // letters of a list of options are known by their order; see `apply`.)
         let named = plain.trim_start_matches('*').starts_with(|c: char| c.is_ascii_uppercase()) || !out.is_empty() && COUNT_RE.is_match(&plain);
@@ -132,7 +151,12 @@ pub(crate) fn question_letters(pages: &[LayoutPage], q: &LayoutQuestion) -> Vec<
         let prose = words.iter().any(|w| w.iter().filter(|c| c.ch.is_alphabetic()).count() >= 3) && !printed.contains(['\t', '\\', '=']);
         let prose = prose && !is_table(&plain);
         let own = (out.len() + if named { 0 } else { labels }, out.len() + end);
-        if prose && all_bold && !out.is_empty() | printed.ends_with(['.', ':']) && !HEADING_RE.is_match(printed) && !name(printed) {
+        // (A title printed ahead of the question's number is no heading of its own.)
+        let ahead = q.lines.iter().take(q.opening).any(|x| *x == paragraph[0]);
+        // (Nor is one after it: "5 The United States airline industry" over
+        // the extracts, where the text under it is not bold.)
+        let title = out.is_empty() && printed.split_whitespace().count() <= 12 && !printed.ends_with(['?', ',', ';']);
+        if prose && all_bold && (!out.is_empty() || ahead || title || printed.ends_with(['.', ':'])) && !HEADING_RE.is_match(printed) && !name(printed) {
             whole.push((own, true));
         }
         if prose && all_italic {
@@ -205,8 +229,8 @@ fn tokens(content: &str) -> Vec<Token> {
                 if let Some(s) = start.take() {
                     let piece = &line[s..i];
                     let maths = piece.replace("\\$", "").contains('$');
-                    let fixed = fixed || piece.contains('`') || piece == "|";
-                    cell = cell.map(|c| c + usize::from(piece == "|"));
+                    let fixed = fixed || piece.contains('`') || piece.bytes().all(|b| b == b'|');
+                    cell = cell.map(|c| c + if piece.bytes().all(|b| b == b'|') { piece.len() } else { 0 });
                     out.push(Token { at: at + s..at + i, key: key(&COMMAND_RE.replace_all(piece, "")).collect(), fixed, cell, maths, line: n });
                 }
             } else if start.is_none() {
@@ -344,7 +368,7 @@ pub(crate) fn apply(content: &str, paper: &[Letter]) -> String {
         })
     };
     // (The heads of a table whose rows are the options: each repeats them.)
-    static HEAD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^- \[MCQ:[A-Z]\]|;) ([^;:]+: )").unwrap());
+    static HEAD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^(?:- \[MCQ:[A-Z]\]|[A-H])|;) ([^;:]+: )").unwrap());
     let mut heads: HashMap<&str, usize> = HashMap::new();
     for c in content.lines().flat_map(|l| HEAD_RE.captures_iter(l)) {
         *heads.entry(c.get(1).map_or("", |m| m.as_str())).or_default() += 1;
@@ -402,7 +426,35 @@ pub(crate) fn apply(content: &str, paper: &[Letter]) -> String {
         k = last + 1;
     }
     out.push_str(&content[from..]);
-    out
+    join_products(&out)
+}
+
+/// Letters set side by side for a product belong to the formula they stand
+/// in: "$F =$ *BIl* $\\sin\\theta$" is "$F = BIl \\sin\\theta$". (A word there is a
+/// quantity's name: "$P =$ *cost*".)
+fn join_products(text: &str) -> String {
+    static PRODUCT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\$([^$\n]*[=+\-])\$ \*([A-Za-z]{2,4})\*(?: \$([^$\n]*)\$)?").unwrap());
+    const NAMES: &str = "rate mass time area work cost note rise run base new old net sum mean max min and or not the is an of in one two size";
+    if !text.contains("$ *") {
+        return text.to_string();
+    }
+    let line = |line: &str| {
+        // (The dollars before it must close, or what stands between is text.)
+        PRODUCT_RE
+            .replace_all(line, |c: &regex::Captures| {
+                let at = c.get(0).map_or(0, |m| m.start());
+                let closed = line[..at].replace("\\$", "").matches('$').count() % 2 == 0;
+                // (Four small letters with a vowel among them are a word more
+                // often than a product, which "abcd" is.)
+                let word = c[2].len() == 4 && c[2].chars().all(|x| x.is_lowercase()) && c[2][1..].contains(['a', 'e', 'i', 'o', 'u', 'y']);
+                if !closed || word || NAMES.split(' ').any(|n| n.eq_ignore_ascii_case(&c[2])) {
+                    return c[0].to_string();
+                }
+                format!("${} {}{}$", &c[1], &c[2], c.get(3).map_or(String::new(), |m| format!(" {}", m.as_str())))
+            })
+            .into_owned()
+    };
+    text.split('\n').map(line).collect::<Vec<_>>().join("\n")
 }
 
 /// A run without the punctuation round it: the quotes and brackets it stands
@@ -451,6 +503,18 @@ mod tests {
         assert_eq!(out.replace("**not**", "not").replace("**two reasons**", "two reasons"), card);
     }
 
+    /// WJEC Physics Jun 2022 U5 Q2: F = BIl sin θ, its letters in italics.
+    #[test]
+    fn letters_set_side_by_side_belong_to_their_formula() {
+        assert_eq!(join_products(r"Use $F =$ *BIl* $\sin\theta$ here."), r"Use $F = BIl \sin\theta$ here.");
+        assert_eq!(join_products(r"where $E =$ *mgh* and"), r"where $E = mgh$ and");
+        assert_eq!(join_products(r"where $N =$ *abcd*, satisfying"), r"where $N = abcd$, satisfying");
+        // A word is a quantity's name.
+        for text in [r"$P =$ *cost* $+ 2$", r"$v =$ *rate* here", r"It is \$ *BIl* here"] {
+            assert_eq!(join_products(text), text);
+        }
+    }
+
     #[test]
     fn markers_stand_inside_the_punctuation_round_a_run() {
         let of = |card: &str, line: &str| apply(card, &words(line));
@@ -466,6 +530,17 @@ mod tests {
         let card = "(b) Copy it.\n```\nnot x\n```\n- [MCQ:A] not here\nBut not `x + not` there";
         let out = apply(card, &words("*b Copy it *not x *A *not here But *not x *not there"));
         assert_eq!(out, card.replace("] not here", "] **not** here").replace("But not", "But **not**"));
+    }
+
+    /// OCR Citizenship 2023 Q22: the rows of a table as options, each with the
+    /// table's headings.
+    #[test]
+    fn a_heading_repeated_by_each_option_takes_no_markers() {
+        for option in ["", "- [MCQ:"] {
+            let row = |l: &str, end: &str| format!("{option}{l}{} To stand: she is a member; To win: {end}", if option.is_empty() { "" } else { "]" });
+            let card = format!("Which row is right?\n{}\n{}", row("A", "half the vote"), row("B", "the most votes"));
+            assert_eq!(apply(&card, &words("Which row is right *To *stand *To *win *A she is a member half the vote *B she is a member the most votes")), card);
+        }
     }
 
     #[test]

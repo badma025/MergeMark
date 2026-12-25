@@ -164,6 +164,11 @@ const FURNITURE = [
   /^question \d+ continued\.?$/i,
   /^do not write (?:in|outside) (?:this|the) (?:area|margin|box|space)\.?$/i,
   /^© (?:wjec|aqa|ocr|pearson|ucles|cambridge|edexcel)\b/i,
+  /^(?:you (?:may|can|should) use|use) this space (?:to plan|for (?:rough )?(?:work|notes))/i,
+  /^the space below can be used to plan\b/i,
+  /^space for (?:calculations?|rough work|working)[.:]?$/i,
+  /^there is space for you to write notes on page \d+/i,
+  /^\[(?:PAUSE|gesamtpunktzahl\s*:\s*\d+)\]$/i,
 ];
 
 /// What a card's text holds that the paper's question does not: a currency
@@ -246,12 +251,18 @@ const CARD_FORMAT = [
     const atoms = (line) => /^\$?(?:\\mathrm\{)?[CHON](?:\}| [CHON])*\$?(?: +\$?(?:\\mathrm\{)?[CHON]\}?\$?)*$/.test(line ?? "");
     return lines.find((line, i) => atoms(line) && atoms(lines[i + 1]));
   }],
+  ["tag-in-code", "a mark tag is inside a listing", ({ text }) => [...text.matchAll(/```[\s\S]*?```/g)].map((m) => /\*\*\[\d+ marks?\]\*\*/.exec(m[0])?.[0]).find(Boolean)],
+  ["options-in-rows", "a row of option letters is loose under the options", ({ lines }) => {
+    const entries = (line) => (line ?? "").split(/\s{2,}/).length;
+    return lines.find((line, i) => /^\**A\**\s{2,}\**B\**\s{2,}\**C\**(?:\s{2,}\**D\**)?$/.test(line) && entries(lines[i - 1]) === entries(line));
+  }],
 ];
+const SPOKEN_DRAWING = /\b(?:the|this|a) (probability scale|number line|punnett square|tree diagram|venn diagram|arrangement|bar chart|pie chart|scatter diagram|histogram|graph|diagram|photograph)\b[^.\n]{0,40}\b(?:is shown|shows|below)\b/gi;
 // The same, where a question may print something like it.
 const CARD_FORMAT_LIKELY = [
   ["empty-gap", "a gap to fill in may be lost", ({ plain }) => /^.*\b[a-z]{2,} \.(?:\s|$)(?!\s*[.…_]).*$/m.exec(plain)?.[0]],
-  ["lone-sign", "a sign stands on a line of its own", ({ lines }) => lines.find((line) => /^(?:°|\$\^\{?\\circ\}?\$|[_^~|]|[,.;:)\]])$/.test(line))],
-  ["notice", "a notice of the paper is on the card", ({ text }) => /^\W*(?:permission to reproduce|copyright (?:information|acknowledgements?)|blank page|end of (?:questions?|paper|examination))[^\n]*/im.exec(text)?.[0]],
+  ["lone-sign", "a sign stands on a line of its own", ({ lines }) => lines.find((line) => /^(?:°|\$\^\{?\\circ\}?\$|±|\$\\pm\$|[_^~|]|[,.;:)\]])$/.test(line))],
+  ["notice", "a notice of the paper is on the card", ({ text }) => /^\W*(?:permission to reproduce|copyright (?:information|acknowledgements?)|acknowledge?ments?\W*$|[^\n]{0,40}\bgratefully acknowledges\b|blank page|end of (?:questions?|paper|examination))[^\n]*/im.exec(text)?.[0]],
   ["first-part", "the first part's label may be lost", ({ text }) => {
     const parts = [...text.matchAll(/^\**(?:\([ivx]+\)\**\s*\**)?\(([a-h])\)/gm)].map((m) => m[1]);
     return parts.length && !parts.includes("a") ? `(${parts.join(")(")})` : null;
@@ -277,6 +288,28 @@ const CARD_FORMAT_LIKELY = [
     })],
   ["nothing-to-draw-on", "the grid or axes to draw on are not shown", ({ text }) => (/!\[|\||\b(?:answer book(?:let)?|insert)\b/i.test(text) ? null : /[^.\n]*\b(?:plot|draw|sketch|shade)\b[^.\n]*\bon the (?:grid|axes|graph paper)\b[^.\n]*/i.exec(text)?.[0])],
   ["lone-letter", "a label of a picture may be loose in the text", ({ lines }) => between(lines, /^\$?\\?(?:mathbf\{)?\**(?![IVX]\b)[B-Z]\**\}?\$?$/, /(?<![\\a-z])[a-z]{3}/, /(?<![\\a-z])[a-z]{3}/)],
+  ["loose-scale", "the values of a scale are loose in the text", ({ lines }) => {
+    const value = (line) => (/^\$?[-−]?\d+(?:\.\d+)?\$?$/.test(line ?? "") ? Number(line.replace(/\$/g, "").replace("−", "-")) : NaN);
+    return lines.find((_, i) => {
+      const [a, b, c] = [value(lines[i]), value(lines[i + 1]), value(lines[i + 2])];
+      return (a > b && b > c) || (a < b && b < c);
+    });
+  }],
+  ["gap-in-sentence", "a sentence has a wide gap where something is printed", ({ text }) => {
+    const lines = text.replace(/```[\s\S]*?```/g, "").split("\n");
+    const words = (line) => line.match(/\p{L}{2,}/gu)?.length ?? 0;
+    return lines.find((line) => !/^\||!\[|│/.test(line) && /[\p{Ll},]{2}\**(?:[\u2003 ]{2,}|\t)\**\p{Ll}/u.test(line) && words(line) >= (line.split(/[\u2003 ]{2,}|\t/).length === 2 ? 6 : 9));
+  }],
+  ["open-formula", "a formula has a hole beside its sign", ({ text }) => formulas(text).find((f) => /^\s*[+=]\s*\\q?quad|[+=]\s*\\q?quad\s*\\(?:right|left)arrow/.test(f))],
+  ["loose-scripts", "a formula's raised or lowered numbers are loose in the text", ({ lines }) => lines.find((line, i) => /^\$?\d(?: +\d)+\$?$/.test(line) && [lines[i - 1], lines[i + 1]].some((near) => /\\mathrm\{[A-Z]/.test(near ?? "")))],
+  ["split-by-picture", "a picture stands in the middle of a sentence", ({ lines }) => between(lines, /^!\[[^\]]*\]\([^)]*\)$/, /[a-z,]$/, /^[a-z]{2,}(?: [a-z]|[.?])/)],
+  ["drawing-not-shown", "the drawing it speaks of is not shown", ({ text }) => {
+    if (/\b(?:answer book(?:let)?|insert)\b/i.test(text)) return null;
+    // (Each kind of drawing it speaks of is one more to show: a pie chart does not stand in for a graph.)
+    const spoken = new Map([...text.matchAll(SPOKEN_DRAWING)].map((m) => [m[1].toLowerCase(), m[0]]));
+    const shown = (text.match(/!\[/g) ?? []).length + (text.match(/^\|(?:\s*:?-+:?\s*\|)+$/gm) ?? []).length;
+    return spoken.size > shown ? [...spoken.values()][shown] : null;
+  }],
   ["broken-line", "a line breaks in the middle of a sentence", ({ text, lines }) => (text.includes("│") ? null : between(lines, /^[a-z]{2,} [a-z].*/, /^(?!- |\$).*[A-Za-z].{60,}[a-z,]$/, /^/))],
 ];
 

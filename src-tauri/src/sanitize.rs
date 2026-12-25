@@ -864,7 +864,7 @@ const CURRENCY: char = '\u{FDD2}';
 /// "\$ 675"), a unit ("GDP (\$bn)"), a word or a bracket ("dollars (\$)"). The
 /// delimiter repairs count every `$`, and dropped these as unpaired. (`\$$`
 /// is a sign at the end of a formula.)
-static CURRENCY_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\\\$([^$\\]|\z)").unwrap());
+static CURRENCY_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"((?:\\\$)+)([^$\\]|\z)").unwrap());
 
 pub fn sanitize_question_content(content: &str, question_number: u32) -> String {
     sanitize(content, question_number, true)
@@ -878,7 +878,7 @@ pub fn sanitize_placed_content(content: &str, question_number: u32) -> String {
 
 fn sanitize(content: &str, question_number: u32, strays: bool) -> String {
     let t = content.replace("\r\n", "\n");
-    let t = CURRENCY_RE.replace_all(&t, |c: &regex::Captures| format!("{CURRENCY}{}", &c[1])).into_owned();
+    let t = CURRENCY_RE.replace_all(&t, |c: &regex::Captures| format!("{}{}", c[1].replace("\\$", &CURRENCY.to_string()), &c[2])).into_owned();
     let t = strip_question_heading(&t, question_number);
     let t = strip_boilerplate(&t, strays);
     let t = normalize_unicode_math(&t);
@@ -945,6 +945,8 @@ mod tests {
             (r"between pounds (£) and dollars (\$).", r"dollars (\$)."),
             (r"Dilip buys a painting for \$ 675", r"for \$ 675"),
             (r"It costs \$3 and $x = 2$ here.", r"costs \$3 and $x = 2$ here."),
+            // (Two in a row, in a password: Edexcel GCSE Computer Science.)
+            (r"The password is Pa\$\$w0rd1 for now.", r"is Pa\$\$w0rd1 for"),
         ] {
             let out = super::sanitize_question_content(raw, 2);
             assert!(out.contains(kept), "{raw} -> {out}");

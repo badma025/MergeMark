@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils';
 import { isEmptyTableHead } from '@/lib/preprocess-exam-markdown';
 import { preprocessExamMarkdown } from '@/lib/preprocess-math';
 import { remarkKeepPunctuation } from '@/lib/remark-keep-punctuation';
+import { remarkWordsInMath } from '@/lib/remark-words-in-math';
+import { remarkTableSpans } from '@/lib/remark-table-spans';
 import { remarkMathFix } from '@/lib/remark-math-fix';
 import type { Root, Paragraph } from 'mdast';
 import { visit } from 'unist-util-visit';
@@ -321,7 +323,7 @@ export const ExamMarkdownRenderer = memo(function ExamMarkdownRenderer({
         )}
       >
         <ReactMarkdown
-          remarkPlugins={[remarkMath, remarkGfm, remarkPreserveBreaks, remarkMathFix, remarkKeepPunctuation]}
+          remarkPlugins={[remarkMath, remarkGfm, remarkTableSpans, remarkPreserveBreaks, remarkMathFix, remarkWordsInMath, remarkKeepPunctuation]}
           // throwOnError:false + errorColor: a failed math block renders as a
           // short styled token instead of crashing the render pass or
           // swallowing the text / MCQ grid below it.

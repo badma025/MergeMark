@@ -1,7 +1,7 @@
 //! What a student reads on imported cards, checked on whole papers.
 //!
 //! Each test imports one paper as the app does and compares some of its
-//! cards with what the page prints. The papers are the ones a blind audit
+//! cards with what the page prints. The papers are the ones the blind audits
 //! found the faults on (docs/CARD_FORMAT_1_0_PLAN.md); every expectation here
 //! failed before its fault was fixed.
 
@@ -100,7 +100,7 @@ fn law_al_ocr_p1_2023() {
 #[test]
 fn englishlit_al_eduqas_c1_2023() {
     check("papers/used/EnglishLit_AL_Eduqas_C1_2023.pdf", &[
-        Card { number: 1, marks: 60, pictures: Some(0), has: &["Geoffrey Chaucer: *The Merchant’s Prologue and Tale*"], lacks: &[] },
+        Card { number: 1, marks: 60, pictures: Some(0), has: &["**Geoffrey Chaucer**: ***The Merchant’s Prologue and Tale***"], lacks: &[] },
         Card { number: 6, marks: 60, pictures: Some(0), has: &["Thomas Hardy", "T. S. Eliot"], lacks: &[] },
     ]);
 }
@@ -109,7 +109,7 @@ fn englishlit_al_eduqas_c1_2023() {
 #[test]
 fn englishlit_al_cie_p1_2022() {
     check("papers/used/EnglishLit_AL_CIE_P1_2022.pdf", &[
-        Card { number: 1, marks: 25, pictures: Some(0), has: &["ARTHUR MILLER: *All My Sons*", "**Either (a)**", "**Or (b)**"], lacks: &[] },
+        Card { number: 1, marks: 25, pictures: Some(0), has: &["**ARTHUR MILLER**: ***All My Sons***", "**Either (a)**", "**Or (b)**"], lacks: &[] },
         Card { number: 2, marks: 25, pictures: Some(0), has: &["\n5 │ *Don John*: Any bar, any cross", "\n10 │ appear in me.\n", "*Borachio*: Yea, my lord, but I can cross it.\n"], lacks: &[] },
     ]);
 }
@@ -129,7 +129,7 @@ fn economics_al_cie_p3_2023() {
 fn computerscience_gcse_eduqas_c1_2024() {
     check("papers/used/ComputerScience_GCSE_Eduqas_C1_2024.pdf", &[
         Card { number: 1, marks: 9, pictures: Some(0), has: &["Tick (✓)"], lacks: &[] },
-        Card { number: 2, marks: 3, pictures: Some(0), has: &["| `1` | `1` | `1` |\n\n(b) Tick", "| `1` | `1` | `0` |\n\n| Input |  | Output |\n", "| X | Y |  |"], lacks: &[] },
+        Card { number: 2, marks: 3, pictures: Some(0), has: &["| `1` | `1` | `1` |\n\n(b) Tick", "| `1` | `1` | `0` |\n\n| Input || Output |\n", "| X | Y |  |"], lacks: &[] },
         Card { number: 9, marks: 8, pictures: Some(0), has: &["MEMORY INSPECTOR", "STATEMENT COMPLETION"], lacks: &["\nINSPECTOR", "\nCOMPLETION"] },
         Card { number: 12, marks: 8, pictures: Some(0), has: &["Voice-driven"], lacks: &[] },
         Card { number: 14, marks: 8, pictures: Some(1), has: &[], lacks: &[] },
@@ -160,6 +160,8 @@ fn biology_gcse_ocrb_p4h_jun2023() {
 fn economics_gcse_edexceligcse_p1_jan2023() {
     check("papers/used/Economics_GCSE_EdexcelIGCSE_P1_Jan2023.pdf", &[
         Card { number: 3, marks: 20, pictures: Some(1), has: &["/ps44m-to-be-spent-on-flood-defences-in-hebden-bridge-3327606)"], lacks: &["\nPrice\n"] },
+        // A pie chart with its key down its side.
+        Card { number: 2, marks: 20, pictures: Some(1), has: &["Figure 2"], lacks: &["Firm 1\n", "Firm 5"] },
     ]);
 }
 
@@ -167,7 +169,8 @@ fn economics_gcse_edexceligcse_p1_jan2023() {
 #[test]
 fn economics_al_eduqas_c2_2022() {
     check("papers/used/Economics_AL_Eduqas_C2_2022.pdf", &[
-        Card { number: 1, marks: 40, pictures: None, has: &["\n5 │ ", "S&P"], lacks: &[] },
+        // (The forecasters of Figure 2 stand at the ends of its arrows.)
+        Card { number: 1, marks: 40, pictures: Some(6), has: &["\n5 │ "], lacks: &["S&P"] },
         Card { number: 2, marks: 40, pictures: None, has: &[], lacks: &[] },
     ]);
 }
@@ -348,8 +351,9 @@ fn maths_a_level_c4_papers_edexcel_january_2011_qp() {
         Card { number: 4, marks: 10, pictures: Some(0), has: &[r"\overrightarrow{AB}"], lacks: &[] },
         Card { number: 5, marks: 13, pictures: Some(0), has: &[r"| x| < \frac{2}{3}"], lacks: &[] },
         Card { number: 6, marks: 15, pictures: None, has: &["t > 0$"], lacks: &[] },
-        // (Its root sign is of a font that says nothing of its glyphs.)
-        Card { number: 7, marks: 14, pictures: None, has: &[r"\frac{1}{4 + � (x -1)}"], lacks: &["˲"] },
+        // (Its root sign is of a font that says nothing of its glyphs: told by
+        // its outline.)
+        Card { number: 7, marks: 14, pictures: None, has: &[r"\frac{1}{4 + \sqrt{(x -1)}}"], lacks: &["˲", "\u{FFFD}"] },
     ]);
 }
 
@@ -509,7 +513,7 @@ fn physics_a_level_past_papers_ocr_b_june_2018_qp_paper_1_ocr_b_physics_as_level
 #[test]
 fn edexcel_17_edexcel() {
     check("papers/used/edexcel '17 edexcel.pdf", &[
-        Card { number: 15, marks: 6, pictures: Some(3), has: &[r"\* The diagram shows apparatus"], lacks: &["*15", "light detector\n"] },
+        Card { number: 15, marks: 6, pictures: Some(2), has: &[r"\* The diagram shows apparatus"], lacks: &["*15", "light detector\n"] },
     ]);
 }
 
@@ -518,5 +522,130 @@ fn edexcel_17_edexcel() {
 fn maths_gcse_past_papers_aqa_november_2017_qp() {
     check("papers/used/Maths_GCSE_Past-Papers_AQA__November_2017_QP.pdf", &[
         Card { number: 15, marks: 1, pictures: Some(0), has: &[r"$2xy^{2} \qquad 2xy \qquad 12x^{3}y^{2} \qquad 24x^{4}y^{3}$"], lacks: &[] },
+    ]);
+}
+
+// ── The second round's papers (audited in run-audit2a) ──────────────────────
+
+/// Extracts printed on the opposite page: speakers, dashes, a title in bold
+/// italics.
+#[test]
+fn englishlit_gcse_wjec_wales_unit_2ah_jun2023() {
+    check("papers/used/EnglishLit_GCSE_WJEC-Wales_Unit-2AH_Jun2023.pdf", &[
+        Card { number: 11, marks: 10, pictures: Some(0), has: &["***An Inspector Calls***", "mother had been against it, and so had the assistant"], lacks: &[] },
+        Card { number: 20, marks: 10, pictures: Some(0), has: &["–Keva – Keva – Keva – Keva –", "–Come on! I yelled"], lacks: &["$-"] },
+        Card { number: 21, marks: 20, pictures: Some(0), has: &[], lacks: &["Keva – Keva"] },
+        Card { number: 34, marks: 20, pictures: Some(0), has: &["***Resistance***"], lacks: &[] },
+    ]);
+}
+
+/// A choice of parts with its extract printed after all the questions.
+#[test]
+fn history_gcse_edexcel_igcse_spec_4hi1_paper_1_jun2025() {
+    check("papers/used/History_GCSE_Edexcel-IGCSE_Spec-4HI1-Paper-1_Jun2025.pdf", &[
+        Card { number: 1, marks: 30, pictures: Some(0), has: &["**The French Revolution, c1780–99**", "Study Extract A.\n", "the inequality it represented"], lacks: &["Extract B"] },
+        Card { number: 8, marks: 30, pictures: Some(0), has: &["Study Extract H.\n", "(c)(ii)"], lacks: &["Extract G"] },
+    ]);
+}
+
+/// The key to a transcript is a table, and its pauses are no parts or marks.
+#[test]
+fn englishlang_al_eduqas_as_component_1_oct2020() {
+    check("papers/used/EnglishLang_AL_Eduqas_AS-Component-1_Oct2020.pdf", &[
+        Card { number: 1, marks: 50, pictures: Some(0), has: &["| (.) | micropause |", "| **rolling** | emphatic stress |"], lacks: &["\n\n(.) "] },
+        Card { number: 2, marks: 50, pictures: Some(0), has: &[], lacks: &[] },
+    ]);
+}
+
+/// Bars with their values over them are a chart, and so is the key in one line
+/// under it.
+#[test]
+fn economics_al_edexcel_a_paper_2_jun2023() {
+    check("papers/used/Economics_AL_Edexcel-A_Paper-2_Jun2023.pdf", &[
+        Card { number: 2, marks: 5, pictures: Some(1), has: &["UK unemployment rate (%)"], lacks: &["4.6 4.4", "Dec 20"] },
+        Card { number: 6, marks: 50, pictures: Some(1), has: &["\n5 │ the going rate."], lacks: &["Intra: within a region"] },
+    ]);
+}
+
+/// Drawings in pieces, signs out of a font of pictures, and drawings to choose
+/// from with their letters.
+#[test]
+fn physics_gcse_edexcel_igcse_new_spec_paper_2_jun2020() {
+    check("papers/used/Physics_GCSE_Edexcel-IGCSE_New-Spec-Paper-2_Jun2020.pdf", &[
+        Card { number: 1, marks: 13, pictures: Some(1), has: &["Draw the arrangement of particles in liquid nitrogen."], lacks: &["solid  liquid"] },
+        Card { number: 5, marks: 6, pictures: Some(2), has: &[], lacks: &["\u{FFFD}"] },
+        Card { number: 7, marks: 10, pictures: Some(3), has: &["Diagram 1"], lacks: &["force || magnetic field", "A  B"] },
+    ]);
+}
+
+/// What the task is stands before it, and the space to write in is no text.
+#[test]
+fn spanish_al_cie_june_2024_31_jun2024() {
+    check("papers/used/Spanish_AL_CIE_june-2024-31_jun2024.pdf", &[
+        Card { number: 1, marks: 16, pictures: Some(0), has: &["Escribe **en español** entre 100 y 150 palabras"], lacks: &["Escribe el número de la tarea"] },
+        Card { number: 3, marks: 24, pictures: Some(0), has: &["una redacción de 200 a 250 palabras"], lacks: &["Escribe el número de la tarea"] },
+    ]);
+}
+
+/// The letters a question asks about, each before its answer line.
+#[test]
+fn biology_al_wjec_england_as_component_1_oct2020() {
+    check("papers/used/Biology_AL_WJEC-England_AS-Component-1_Oct2020.pdf", &[
+        Card { number: 5, marks: 13, pictures: Some(2), has: &["shown by:\n\n**[1 mark]**\nP\nQ\nR\n"], lacks: &[] },
+    ]);
+}
+
+/// Signs with their names, and people's pictures beside what they say.
+#[test]
+fn french_gcse_cie_june_2024_21_jun2024() {
+    check("papers/used/French_GCSE_CIE_june-2024-21_jun2024.pdf", &[
+        Card { number: 2, marks: 5, pictures: Some(1), has: &["**Au supermarché**"], lacks: &["Librairie"] },
+        Card { number: 5, marks: 5, pictures: Some(5), has: &["**Gérard**", "Je pars avec ma femme.", "On a l’intention de préparer les repas à tour de rôle."], lacks: &[] },
+    ]);
+}
+
+/// Molecules drawn as one path, a catalyst over its arrow, a label of three
+/// lines beside its drawing.
+#[test]
+fn chemistry_al_edexcel_paper_3_jun2025() {
+    check("papers/used/Chemistry_AL_Edexcel_Paper-3_Jun2025.pdf", &[
+        Card { number: 2, marks: 14, pictures: Some(4), has: &[], lacks: &[] },
+        Card { number: 4, marks: 17, pictures: None, has: &[r"\xrightarrow{\mathrm{H}^{+}} \text{CH}_3"], lacks: &[] },
+        Card { number: 7, marks: 14, pictures: Some(1), has: &["in the equipment shown."], lacks: &[r"$\text{dm}^{-3}$ acidified"] },
+    ]);
+}
+
+/// A font whose names for its signs were guessed: the page is shown.
+#[test]
+fn furthermaths_al_cie_further_caie_further_paper_2_jun2025() {
+    check("papers/used/FurtherMaths_AL_CIE-Further_CAIE-Further-Paper-2_Jun2025.pdf", &[
+        Card { number: 1, marks: 5, pictures: Some(1), has: &[], lacks: &["\u{FFFD}", "$"] },
+        Card { number: 3, marks: 6, pictures: Some(1), has: &[], lacks: &["\u{FFFD}", "$"] },
+    ]);
+}
+
+/// Letters side by side are a product, in the formula they stand in.
+#[test]
+fn physics_al_wjec_wales_unit_5_jun2022() {
+    check("papers/used/Physics_AL_WJEC-Wales_Unit-5_Jun2022.pdf", &[
+        Card { number: 2, marks: 20, pictures: None, has: &[r"= BIl \sin\theta$", "$y$-axis", "| Current, $I$ | Mass, $m$ / g ||| Force, $F$ |"], lacks: &["*BIl*"] },
+    ]);
+}
+
+/// A reaction in words, sketches whose axes have only a title, and bar charts
+/// with their keys.
+#[test]
+fn biology_al_caie_paper_5_jun2021() {
+    check("papers/used/Biology_AL_CAIE_Paper-5_Jun2021.pdf", &[
+        Card { number: 1, marks: 21, pictures: Some(5), has: &["Fig. 1.1", "Fig. 1.3"], lacks: &["\npercentage concentration of ONPG", "ONP  +"] },
+    ]);
+}
+
+/// Names of what is not in the insert, and quotes from a second font.
+#[test]
+fn englishlang_gcse_cie_paper_1_nov2021() {
+    check("papers/used/EnglishLang_GCSE_CIE_Paper-1_Nov2021.pdf", &[
+        Card { number: 1, marks: 30, pictures: Some(0), has: &["***Two lives***", "(‘As the rain … begin again.’)"], lacks: &["\u{FFFD}"] },
+        Card { number: 2, marks: 25, pictures: Some(0), has: &["***The long hot walk***"], lacks: &["\u{FFFD}"] },
     ]);
 }

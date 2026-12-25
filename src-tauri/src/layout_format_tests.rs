@@ -638,6 +638,23 @@ fn turned_signs_and_scales_are_read() {
     assert!(is_element("Cl") && is_element("H") && !is_element("Qz"));
 }
 
+/// Edexcel A Biology Jun 2018 P1 Q8: the names under the bars stand up, the
+/// scale's values are upright.
+#[test]
+fn a_chart_with_upright_values_is_upright() {
+    let sideways = (0..60).map(|k| ([40.0 + 12.0 * (k / 12) as f32, 60.0 + 7.0 * (k % 12) as f32], 1)).collect();
+    let value = |k: usize| TextRun { rect: [10.0, 20.0 * k as f32 + 5.0, 25.0, 20.0 * k as f32 + 15.0], chars: 2, furniture: None, line: None, prose: false, letter: None };
+    let mut lp = LayoutPage { sideways, ..Default::default() };
+    assert_eq!(turned_print(&lp, &[0.0, 0.0, 200.0, 200.0]), 1);
+    lp.runs = (0..5).map(value).collect();
+    lp.upright_digits = (0..5).map(|k| [17.0, 20.0 * k as f32 + 10.0]).collect();
+    assert_eq!(turned_print(&lp, &[0.0, 0.0, 200.0, 200.0]), 0);
+    // (Values set sideways with the rest of it: Edexcel A Geography Jun 2022.)
+    lp.sideways.extend((0..5).map(|k| ([17.0, 20.0 * k as f32 + 10.0], 1)));
+    lp.upright_digits.clear();
+    assert_eq!(turned_print(&lp, &[0.0, 0.0, 200.0, 200.0]), 1);
+}
+
 #[test]
 fn an_italic_face_known_on_one_page_is_known_on_all() {
     let page = |face: &str, known: bool| {
@@ -775,6 +792,19 @@ fn a_web_address_goes_on_over_a_line_but_not_into_the_next_sentence() {
     assert!(crate::flow::runs_tight("See https://www.who.int/", "news/item"));
     assert!(crate::flow::runs_tight("See www.example.", "com/news for more"));
     assert!(!crate::flow::runs_tight("It is published at www.who.int.", "Researchers say so."));
+    // (Its middle on a line of its own, a capital in it, and another address
+    // under it: English Language Edexcel Jun 2021.)
+    assert!(crate::flow::runs_tight("blog/2021/country-spotlight-angolas-commitment-to-public-debt-", "management, and more"));
+    assert!(crate::flow::runs_tight("https://legacy.nimbios.org/index.htm#:~:text=", "Interpretation%3A%20In%20general"));
+    assert!(!crate::flow::runs_tight("Text A: https://tours.example.com/biography-and-cv/", "Text B: https://www.youtube.com/watch"));
+    assert!(!crate::flow::runs_tight("Play-safe strategy for Xander is ______________________________", "Play-safe strategy for Yvonne is"));
+    // However short the line it is broken in, and what it goes on with is no
+    // formula (Edexcel IAL Economics Jan 2018 U3 Q6).
+    let mut s = asked(&["The number of people who use the network rose in each of the last four years of the study.", "", "", "What is meant by the term network?"]);
+    s.text(75.0, 100.0, 8.0, "(Source: http://www.ft.com/cms/s/0/b0bd4680-d0c8-11e4-982a-");
+    s.text(75.0, 110.0, 8.0, "00144feab7de.html?ftcamp=published_links&x=2)");
+    let q = s.question(1);
+    assert!(q.contains(r"11e4-982a-00144feab7de.html?ftcamp=published\_links") || q.contains("11e4-982a-00144feab7de.html?ftcamp=published_links"), "{q}");
 }
 
 #[test]
@@ -1012,6 +1042,10 @@ fn directions_about_the_answer_document_stay_off_the_card() {
     assert!(!q2.contains("save") && !q2.contains("Electronic"), "{q2}");
     let s = two_questions(&["What is a contract?"], &["You need to answer question 2 about one of these products.", "You must tick one box below to indicate your chosen product.", "Product 1: Cube seat"], "Describe how it is made.");
     assert!(!s.question(2).contains("tick one box"), "{}", s.question(2));
+    let mut s = asked(&["Evaluate the use of screening to prevent injuries in elite rugby."]);
+    s.frame(75.0, 110.0, 520.0, 300.0);
+    s.text(80.0, 124.0, 11.0, "You may use this space to plan your answer.");
+    assert!(!s.question(1).contains("plan your answer") && s.drawn().is_empty(), "{} {:?}", s.question(1), s.drawn());
 }
 
 /// Terms in two columns of boxes to join with lines; the same terms in a
@@ -1148,6 +1182,12 @@ fn options_set_as_a_table_keep_its_headings() {
     for row in ["A excludable: no; rival: no", "B excludable: no; rival: yes", "D excludable: yes; rival: yes"] {
         assert!(q.contains(row), "{row}: {q}");
     }
+    // The distances between places A to D are no options (OCR MEI Further Jun
+    // 2019 Q3).
+    let mut s = asked(&["The table shows the distance between each pair of vertices."]);
+    grid(&mut s, &[80.0, 120.0, 160.0, 200.0, 240.0, 280.0], 120.0, &[&["", "A", "B", "C", "D"], &["A", "", "5", "8", "16"], &["B", "5", "", "2", ""], &["C", "8", "2", "", "8"], &["D", "16", "", "8", ""]]);
+    let q = s.question(1);
+    assert!(q.contains("|  | A | B | C | D |") && q.contains("| D | 16 |  | 8 |"), "{q}");
 }
 
 /// One total is printed after the writing space for whichever question is
@@ -1177,6 +1217,10 @@ fn a_total_printed_for_several_questions_is_read_for_each() {
     // A total the group's own marks add up to is no question's.
     let s = page(["[2]", "[4]"], &["[Total: 6]"]);
     assert!(s.question(2).contains("[4]") && !s.question(2).contains("Total"), "{}", s.question(2));
+    let s = page(["[2]", "[4]"], &["[Gesamtpunktzahl: 6]", "[PAUSE]"]);
+    let pages = layout_document(vec![s.pg.clone()]);
+    let last = question_body(&pages, &build_layout_map(&pages).questions[1]);
+    assert!(last.footer_marks.is_none() && last.text.trim_end().ends_with("[4]"), "{last:?}");
     let s = page(["[2]", "[4]"], &["[Total: 9]"]);
     let pages = layout_document(vec![s.pg.clone()]);
     let last = question_body(&pages, &build_layout_map(&pages).questions[1]);
@@ -1305,7 +1349,7 @@ fn a_sum_whose_numbers_go_in_boxes_is_one_picture() {
     assert!(holds(&s.drawn(), [120.0, 140.0, 400.0, 210.0]), "{:?}", s.drawn());
     assert!(!s.lines().iter().any(|l| l.contains("1024")), "{:?}", s.lines());
     let s = sum("Describe how the size of the file is found.");
-    assert!(completion_tasks(&s.pg, &layout_page(&s.pg).lines, &[], &[], &[]).is_empty());
+    assert!(completion_tasks(&s.pg, &layout_page(&s.pg).lines, &[], &[], &[], &[]).is_empty());
 }
 
 #[test]
@@ -1496,7 +1540,10 @@ fn boxes_joined_by_a_reaction_arrow_are_one_picture() {
     let mut s = asked(&["Complete the boxes below to show the reactants and products."]);
     for k in 0..3 {
         let x = 75.0 + 160.0 * k as f32;
-        s.frame(x, 140.0, x + 120.0, 175.0);
+        // (Each side a line of its own, as Eduqas Biology Jun 2023 C1 has it.)
+        for (a, z) in [([x, 140.0], [x + 120.0, 140.0]), ([x, 175.0], [x + 120.0, 175.0]), ([x, 140.5], [x, 174.5]), ([x + 120.0, 140.5], [x + 120.0, 174.5])] {
+            s.stroke(&[a, z]);
+        }
         if k > 0 {
             s.text(x - 25.0, 162.0, 11.0, if k == 1 { "+" } else { "→" });
         }
@@ -1565,4 +1612,1331 @@ fn a_bold_letter_after_a_part_label_is_a_letter_of_the_text() {
     let q = &build_layout_map(&pages).questions[0];
     let text = crate::emphasis::apply(&question_body(&pages, q).text, &crate::emphasis::question_letters(&pages, q));
     assert!(text.contains("(b) **X** and **Y** represent two forms"), "{text}");
+}
+
+// ── Tables whose names stand outside them, and choices ──────────────────────
+
+/// Paint a box in one colour, with a line round it.
+fn painted(s: &mut Sheet, b: [f32; 4], colour: [u8; 3]) {
+    s.frame(b[0], b[1], b[2], b[3]);
+    s.pg.paths.last_mut().unwrap().filled = true;
+    let k = s.pg.paths.len() - 1;
+    s.pg.fills.insert(k, colour);
+}
+
+#[test]
+fn the_names_of_a_tables_two_sides_go_into_it() {
+    let matrix = |over: &str, beside: &str| {
+        let mut s = asked(&["The game is shown by the matrix below."]);
+        s.text(265.0, 134.0, 11.0, over);
+        s.text(100.0, 180.0, 11.0, beside);
+        grid(&mut s, &[150.0, 220.0, 280.0, 340.0], 140.0, &[&["Strategy", "P", "Q"], &["A", "4", "1"], &["B", "2", "3"]]);
+        s.question(1)
+    };
+    let q = matrix("Yvonne", "Xander");
+    assert!(q.contains("|  |  | Yvonne ||\n| --- | --- | --- | --- |\n|  | Strategy | P | Q |\n| Xander | A | 4 | 1 |\n|  | B | 2 | 3 |"), "{q}");
+    // (Nor does it matter that it takes two lines: "Second / card".)
+    let mut s = asked(&["Complete the table to show the differences.", "", "", "", "", "", "", "", ""]);
+    s.text(265.0, 134.0, 11.0, "First card");
+    s.text(100.0, 172.0, 11.0, "Second");
+    s.text(105.0, 185.0, 11.0, "card");
+    grid(&mut s, &[150.0, 220.0, 280.0, 340.0], 140.0, &[&["Difference", "0", "2"], &["0", "", "2"], &["2", "2", ""]]);
+    let q = s.question(1);
+    assert!(q.contains("|  |  | First card ||") && q.contains("| Second card | 0 |  | 2 |"), "{q}");
+    // (A sentence over a table is no name of its columns.)
+    let q = matrix("See here.", "Xander");
+    assert!(q.contains("See here.") && !q.contains("| See here"), "{q}");
+}
+
+#[test]
+fn a_letter_beside_a_row_names_an_option_wherever_it_stands_in_it() {
+    let mut s = asked(&["Which acid and base form each salt?"]);
+    let y = 110.0;
+    grid(&mut s, &[150.0, 280.0, 410.0], y, &[&["first salt", "second salt"], &["weak acid", "strong acid"], &["strong acid", "weak acid"], &["weak base", "strong base"], &["strong base", "weak base"]]);
+    for (i, l) in ["A", "B", "C", "D"].iter().enumerate() {
+        s.faced(130.0, y + 30.0 + 20.0 * i as f32, 11.0, "Arial-BoldMT", false, true, l);
+    }
+    let q = s.question(1);
+    assert!(q.contains("A first salt: weak acid; second salt: strong acid\nB first salt: strong acid"), "{q}");
+}
+
+#[test]
+fn entries_that_stand_in_the_columns_of_a_row_without_sides_are_one_to_a_column() {
+    let table = |wide: bool| {
+        let mut s = asked(&["The table shows some critical values."]);
+        let xs = [100.0, 180.0, 240.0, 300.0, 360.0];
+        for y in [110.0, 130.0, 150.0, 170.0] {
+            s.stroke(&[[100.0, y], [360.0, y]]);
+        }
+        for x in xs {
+            s.stroke(&[[x, 110.0], [x, if x == 100.0 || x == 180.0 || x == 360.0 { 170.0 } else { 130.0 }]]);
+        }
+        for (x, t) in xs.iter().zip(["degrees", "0.1", "0.05", "0.01"]) {
+            s.text(x + 8.0, 124.0, 11.0, t);
+        }
+        for (y, row) in [(144.0, ["1", "2.71", "3.84", "6.64"]), (164.0, ["2", "4.61", "5.99", "9.21"])] {
+            if wide {
+                s.text(108.0, y, 11.0, row[0]);
+                s.text(210.0, y, 11.0, "no value was found");
+            } else {
+                for (x, t) in xs.iter().zip(row) {
+                    s.text(x + 8.0, y, 11.0, t);
+                }
+            }
+        }
+        s.question(1)
+    };
+    let q = table(false);
+    assert!(q.contains("| 1 | 2.71 | 3.84 | 6.64 |"), "{q}");
+    let q = table(true);
+    assert!(q.contains("no value was found ||"), "{q}");
+}
+
+#[test]
+fn a_cell_blacked_out_is_shown_so() {
+    let mut s = asked(&["Complete the trace table."]);
+    grid(&mut s, &[100.0, 160.0, 220.0, 280.0], 110.0, &[&["count", "total", "output"], &["1", "", ""], &["2", "", "5"]]);
+    painted(&mut s, [160.0, 130.0, 220.0, 150.0], [35, 31, 32]);
+    let q = s.question(1);
+    assert!(q.contains("| 1 | ■ |  |") && q.contains("| 2 |  | 5 |"), "{q}");
+}
+
+#[test]
+fn boxes_beside_answers_are_a_choice_and_the_samples_of_a_key_are_not() {
+    let row = |colours: [[u8; 3]; 2]| {
+        let mut s = asked(&["Which country has the larger share?"]);
+        for (x, colour, t) in [(150.0, colours[0], "Germany"), (300.0, colours[1], "Portugal")] {
+            painted(&mut s, [x, 121.0, x + 12.0, 133.0], colour);
+            s.text(x + 16.0, 130.0, 11.0, t);
+        }
+        s.question(1)
+    };
+    let pale = [221, 221, 221];
+    let q = row([pale, pale]);
+    assert!(q.contains("☐ Germany\t☐ Portugal"), "{q}");
+    let q = row([[109, 110, 113], [188, 190, 192]]);
+    assert!(!q.contains('☐'), "{q}");
+}
+
+#[test]
+fn the_box_of_the_next_questions_number_is_none_of_a_matching_tasks() {
+    let mut s = Sheet::new();
+    s.text(50.0, 80.0, 11.0, "1");
+    s.text(110.0, 80.0, 11.0, "Draw one line from each letter to its name.");
+    for (i, t) in ["Receptor", "Relay neurone", "Spinal cord"].iter().enumerate() {
+        let y = 110.0 + 45.0 * i as f32;
+        s.frame(150.0, y, 220.0, y + 24.0);
+        s.text(180.0, y + 16.0, 11.0, ["A", "B", "C"][i]);
+        s.frame(370.0, y, 480.0, y + 24.0);
+        s.text(390.0, y + 16.0, 11.0, t);
+    }
+    // The next part's number stands in boxes in the margin.
+    s.frame(46.0, 268.0, 82.0, 284.0);
+    s.text(52.0, 280.0, 11.0, "2");
+    s.text(110.0, 280.0, 11.0, "Which two human actions are reflexes?");
+    let lines = s.lines();
+    let lp = layout_page(&s.pg);
+    let asked = lp.lines.iter().find(|l| l.text.contains("Which two human actions"));
+    assert!(asked.is_some_and(|l| l.furniture.is_none()), "{lines:?} {:?}", lp.furniture.iter().map(|l| &l.text).collect::<Vec<_>>());
+}
+
+// ── Equations with gaps, and stops that stand off ───────────────────────────
+
+#[test]
+fn a_word_equation_to_complete_keeps_its_term_and_its_arrow() {
+    let mut s = asked(&["Complete the word equation for this reaction.", "", "", "", ""]);
+    s.text(80.0, 108.0, 11.0, "sulfuric");
+    s.text(80.0, 121.0, 11.0, "acid");
+    s.text(125.0, 114.5, 11.0, "+ .................................");
+    s.arrow([236.0, 111.5], [248.0, 111.5]);
+    s.text(262.0, 114.5, 11.0, "................................. + .................................");
+    add_vector_arrows(&mut s.pg);
+    let q = s.question(1).replace('$', "");
+    assert!(q.contains("sulfuric acid +") && q.contains("\\rightarrow") && !q.contains("reaction.\nacid"), "{q}");
+}
+
+#[test]
+fn arrows_in_one_column_are_their_equations_however_far_from_the_shorter_ones() {
+    let mut s = asked(&["Which is the equation for respiration?", "", ""]);
+    s.text(75.0, 94.0, 11.0, "glucose and oxygen and water");
+    s.arrow([230.0, 91.0], [260.0, 91.0]);
+    s.text(275.0, 94.0, 11.0, "carbon dioxide");
+    s.text(75.0, 108.0, 11.0, "glucose and oxygen");
+    s.arrow([230.0, 105.0], [260.0, 105.0]);
+    s.text(275.0, 108.0, 11.0, "ethanol");
+    add_vector_arrows(&mut s.pg);
+    let arrows = s.pg.glyphs.iter().filter(|g| g.ch == '→').count();
+    assert_eq!(arrows, 2, "{:?}", s.lines());
+}
+
+#[test]
+fn the_gap_that_ends_a_sentence_can_stand_alone_under_it() {
+    let mut s = asked(&["Complete the sentence below."]);
+    s.text(75.0, 104.0, 11.0, "The movement of workers from their home to work is known as");
+    s.text(75.0, 128.0, 11.0, "....................................................... .");
+    let q = s.question(1);
+    assert!(q.contains("is known as ....."), "{q}");
+}
+
+#[test]
+fn a_stop_set_off_from_its_formula_ends_it() {
+    let line = |x0: f32, x1: f32, base: f32, text: &str| LayoutLine { x0, x1, y0: base - 9.0, y1: base + 3.0, baseline: base, size: 11.0, text: text.into(), glyphs: Vec::new(), furniture: None, bold_lead: false, unplaced: 0, code: false, char_width: 0.0 };
+    let mut lines = vec![line(75.0, 300.0, 80.0, "Show that"), line(349.0, 536.0, 102.0, ".\t[6]"), line(292.0, 344.0, 106.0, "$\\mu = \\frac{1}{2}$")];
+    seat_loose_stops(&mut lines);
+    assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Show that", "$\\mu = \\frac{1}{2}$.\t[6]"]);
+}
+
+#[test]
+fn two_captions_side_by_side_run_on_each_in_its_column() {
+    let mut s = asked(&["Study the two maps below.", "", "", "", ""]);
+    for (x, t) in [(80.0, "Map 2.1a: Population density in Great"), (330.0, "Map 2.1b: Light emitted from the surface")] {
+        s.text(x, 110.0, 11.0, t);
+    }
+    s.text(80.0, 122.0, 11.0, "Britain");
+    s.text(330.0, 122.0, 11.0, "of Great Britain (seen at night)");
+    let q = s.question(1);
+    assert!(q.contains("density in Great Britain\tMap 2.1b: Light emitted from the surface of Great Britain"), "{q}");
+}
+
+/// Economics Eduqas Jun 2022 C2 Figure 5: a heading to each of two charts, on
+/// three lines and on two.
+#[test]
+fn two_headings_side_by_side_read_on_each_in_its_column() {
+    let mut s = asked(&["Study the two charts below.", "", "", "", "", "", ""]);
+    for (k, (a, b)) in [("QE effects: those on lower incomes", "... but wealthier households saw"), ("saw a bigger proportional rise in", "much larger cash gains"), ("net wealth ...", "")].into_iter().enumerate() {
+        s.text(82.0, 112.0 + 13.0 * k as f32, 11.0, a);
+        s.text(360.0, 112.0 + 13.0 * k as f32, 11.0, b);
+    }
+    s.text(82.0, 155.0, 11.0, "Average effect of the changes in policy on net wealth, 2007 to 2014");
+    let q = s.question(1);
+    assert!(q.contains("those on lower incomes saw a bigger proportional rise in net wealth ...\t... but wealthier households saw much larger cash gains"), "{q}");
+    // Two captions, their later lines hung under the first one's words (AQA
+    // Economics Jun 2021).
+    let mut s = asked(&["Study the figures and then answer all parts.", "", "", "", "", "", ""]);
+    for (x, y, t) in [
+        (75.0, 112.0, "Figure 1: Annual average yields on long-term"),
+        (345.0, 112.0, "Figure 2: Selected statistics for Greece"),
+        (126.0, 124.6, "bonds, Greece and the UK, selected"),
+        (396.0, 124.6, "and the UK, 2012"),
+        (126.0, 137.2, "years, 2007 to 2019"),
+    ] {
+        s.text(x, y, 11.0, t);
+    }
+    let q = s.question(1);
+    assert!(q.contains("on long-term bonds, Greece and the UK, selected years, 2007 to 2019\tFigure 2: Selected statistics for Greece and the UK, 2012"), "{q}");
+}
+
+// ── Sentences and paragraphs ────────────────────────────────────────────────
+
+#[test]
+fn a_name_broken_at_the_end_of_a_line_is_one() {
+    let s = asked(&[
+        "The council of a small coastal town wants to know whether visitors would use a new",
+        "footpath along the harbour wall, and has asked a sample of visitors to fill in a short",
+        "questionnaire about it.",
+        "",
+        "Explain two effects of the policy of peaceful co-existence of both sides on the Cold",
+        "War in the 1950s.",
+    ]);
+    let q = s.question(1);
+    assert!(q.contains("on the Cold War in the 1950s."), "{q}");
+    // (A new statement after a line without a stop is its own.)
+    let s = asked(&[
+        "The council of a small coastal town wants to know whether visitors would use a new",
+        "footpath along the harbour wall, and has asked a sample of visitors to fill in a short",
+        "questionnaire about it.",
+        "",
+        "The energy that a child of ten needs in one day of games and of lessons is 8100 kJ",
+        "The meal gives half of it.",
+    ]);
+    let q = s.question(1);
+    assert!(q.contains("8100 kJ\nThe meal"), "{q}");
+}
+
+#[test]
+fn paragraphs_set_apart_on_the_page_stay_apart() {
+    let mut s = Sheet::new();
+    s.faced(50.0, 80.0, 11.0, "Arial-BoldMT", false, true, "1");
+    let mut y = 80.0;
+    for (i, t) in [
+        "The council of a small coastal town wants to know whether visitors would use a new",
+        "footpath along the harbour wall, and has asked a sample of them about it.",
+        "It then built the footpath along the wall with the money that it had saved for some",
+        "years, and it has been in use since then.",
+    ].iter().enumerate() {
+        y += if i == 0 { 0.0 } else if i == 2 { 26.0 } else { 14.0 };
+        s.text(75.0, y, 11.0, t);
+    }
+    s.faced(520.0, y + 20.0, 11.0, "Arial-BoldMT", false, true, "[2]");
+    let q = s.question(1);
+    assert!(q.contains("about it.\n\nIt then built"), "{q}");
+}
+
+#[test]
+fn a_range_is_text_and_a_sum_is_maths() {
+    let text = |t: &str| hyphens_as_text(t, &[]).unwrap_or_else(|| t.to_string());
+    assert_eq!(text("Read the scale marked with a range of $0 - 6$ N on the meter."), "Read the scale marked with a range of 0–6 N on the meter.");
+    assert_eq!(text("| Age | $16 - 20$ |"), "| Age | 16–20 |");
+    assert_eq!(text("Draw the line on the $y-\\text{axis}$ of the graph."), "Draw the line on the $y$-axis of the graph.");
+    for sum in ["Work out the value of the sum $3 - 7$ here.", "$2 - 5$", "The four of them share what is left of $9 - 4$ pounds."] {
+        assert_eq!(text(sum), sum);
+    }
+}
+
+#[test]
+fn a_passage_to_complete_reads_on_over_its_wide_lines() {
+    let mut s = asked(&["Complete the passage by writing a suitable word in each space.", "", "", "", "", "", "", "", ""]);
+    for (i, t) in ["The male gamete is held in the .................................... grains. These grains", "are released from the .................................... , at the top of the filament.", "Grains need to land on the .................................... of the flower."].iter().enumerate() {
+        s.text(75.0, 110.0 + 38.0 * i as f32, 11.0, t);
+    }
+    let q = s.question(1);
+    assert!(q.contains("These grains are released from") && q.contains("filament.\nGrains need"), "{q}");
+}
+
+#[test]
+fn a_note_in_brackets_closes_its_sentence_in_bold_too() {
+    let mut s = asked(&["Read the text. For each of the questions mark your answer with a cross in the right box", "", "The text is short."]);
+    s.faced(75.0, 94.0, 11.0, "Arial-BoldMT", false, true, "(A–C).");
+    let q = s.question(1);
+    assert!(q.contains("in the right box (A–C).") || q.contains("in the right box **(A–C)**."), "{q}");
+}
+
+// ── Programs, signs and letters ─────────────────────────────────────────────
+
+#[test]
+fn an_allocation_beside_a_program_is_not_of_the_program() {
+    let mut s = asked(&["Complete the program."]);
+    for (y, t) in [(110.0, "x = 12"), (124.0, "while x > 2:"), (138.0, "    print(x)")] {
+        let from = s.pg.glyphs.len();
+        let mut x = 100.0;
+        for ch in t.chars() {
+            if ch != ' ' {
+                s.glyph(ch, x, y, 10.0);
+                let g = s.last();
+                (g.mono, g.ox, g.x0, g.x1, g.lx0, g.lx1) = (true, x, x + 0.5, x + 5.5, x, x + 6.0);
+            }
+            x += 6.0;
+        }
+        for g in &mut s.pg.glyphs[from..] {
+            g.font = "CourierNewPSMT".into();
+        }
+    }
+    s.faced(500.0, 124.0, 11.0, "Arial-BoldMT", false, true, "[1]");
+    let lines = s.lines();
+    assert!(lines.iter().any(|l| l == "[1]") && !lines.iter().any(|l| l.contains("while") && l.contains("[1]")), "{lines:?}");
+}
+
+#[test]
+fn a_number_whose_digits_stand_in_two_boxes_is_one_number() {
+    let mut s = Sheet::new();
+    let mut x = s.text(75.0, 100.0, 11.0, "Answer question ");
+    let from = x;
+    s.text(x + 5.0, 100.0, 11.0, "1");
+    s.text(x + 21.0, 100.0, 11.0, "2");
+    s.frame(x, 88.0, x + 16.0, 104.0);
+    s.frame(x + 16.0, 88.0, x + 32.0, 104.0);
+    x += 38.0;
+    s.text(x, 100.0, 11.0, "now.");
+    join_boxed_pairs(&mut s.pg);
+    let text = s.lines().join(" ");
+    assert!(text.contains("question 12 now"), "{from} {text}");
+}
+
+#[test]
+fn the_letters_a_question_asks_about_stay_before_their_gaps() {
+    let page = |above: &str| {
+        let mut s = asked(&[above, "", "", "", "", ""]);
+        for (i, l) in ["P", "Q", "R"].iter().enumerate() {
+            s.text(75.0, 104.0 + 20.0 * i as f32, 11.0, &format!("{l} ................................................"));
+        }
+        s.question(1)
+    };
+    let q = page("Identify the stages of the cell cycle shown by:");
+    assert!(q.contains("shown by:\nP\nQ\nR"), "{q}");
+    let q = page("Name the three stages of the cell cycle.");
+    assert!(!q.contains("\nP"), "{q}");
+}
+
+#[test]
+fn a_key_of_signs_is_a_table() {
+    let mut s = asked(&["Read the transcript of a talk.", "KEY TO TRANSCRIPTION", "", "", "", ""]);
+    for (i, (sign, meaning)) in [("//", "overlap"), ("(.)", "micropause"), ("(2)", "pause of two seconds"), ("=", "latched talk")].iter().enumerate() {
+        s.text(75.0, 114.0 + 14.0 * i as f32, 11.0, sign);
+        s.text(160.0, 114.0 + 14.0 * i as f32, 11.0, meaning);
+    }
+    let q = s.question(1);
+    assert!(q.contains("| // | overlap |\n| (.) | micropause |"), "{q}");
+}
+
+#[test]
+fn points_to_construct_from_are_a_drawing() {
+    let page = |dots: bool| {
+        let mut s = asked(&["Draw the points that are the same distance from A and B."]);
+        for (x, l) in [(180.0, "A"), (330.0, "B")] {
+            s.text(x, 150.0, 11.0, l);
+            if dots {
+                s.frame(x + 2.0, 158.0, x + 5.0, 161.0);
+            }
+        }
+        holds(&s.drawn(), [180.0, 142.0, 337.0, 161.0])
+    };
+    assert!(page(true));
+    assert!(!page(false));
+}
+
+#[test]
+fn the_same_page_is_always_read_the_same() {
+    // (The two lines start equally often: whichever a map lists first.)
+    let read = || {
+        let mut s = asked(&["The number of people who live in the area was counted."]);
+        s.text(75.0, 150.0, 11.0, "2 people were asked.");
+        s.question(1)
+    };
+    let first = read();
+    assert!(first.contains("2 people were asked."), "{first}");
+    assert!((0..60).all(|_| read() == first));
+}
+
+// ── What goes with a question, and what with a picture ──────────────────────
+
+#[test]
+fn the_name_of_a_figure_is_no_title_of_the_other_alternatives() {
+    let mut s = Sheet::new();
+    let bold = |s: &mut Sheet, x: f32, y: f32, t: &str| s.faced(x, y, 11.0, "Arial-BoldMT", false, true, t);
+    bold(&mut s, 50.0, 80.0, "1.");
+    s.text(75.0, 80.0, 11.0, "Explain two causes of the storm.");
+    bold(&mut s, 520.0, 80.0, "[5]");
+    bold(&mut s, 50.0, 120.0, "Figure 2: Rain in the summer of 1976 as a percentage of the");
+    bold(&mut s, 50.0, 132.0, "usual summer rainfall");
+    bar_chart(&mut s, 200.0, 260.0);
+    bold(&mut s, 50.0, 300.0, "2.");
+    s.text(75.0, 300.0, 11.0, "Use Figure 2 to describe the rain of that summer.");
+    bold(&mut s, 520.0, 300.0, "[5]");
+    bold(&mut s, 50.0, 330.0, "Either");
+    bold(&mut s, 50.0, 350.0, "3.");
+    s.text(75.0, 350.0, 11.0, "To what extent can the stores of water be restored?");
+    bold(&mut s, 520.0, 350.0, "[20]");
+    bold(&mut s, 50.0, 380.0, "Or");
+    bold(&mut s, 50.0, 400.0, "4.");
+    s.text(75.0, 400.0, 11.0, "To what extent does warmer air make water flow faster?");
+    bold(&mut s, 520.0, 400.0, "[20]");
+    assert!(s.question(2).contains("Figure 2: Rain"), "{}", s.question(2));
+    assert!(!s.question(3).contains("Figure 2") && !s.question(3).contains("usual summer"), "{}", s.question(3));
+    assert!(!s.question(4).contains("Figure 2") && !s.question(4).contains("usual summer"), "{}", s.question(4));
+}
+
+#[test]
+fn a_key_in_one_line_under_the_scale_is_of_its_chart() {
+    let mut s = Sheet::new();
+    s.text(75.0, 170.0, 11.0, "The chart shows the exports of each region.");
+    bar_chart(&mut s, 200.0, 300.0);
+    s.text(200.0, 314.0, 11.0, "0");
+    s.text(260.0, 314.0, 11.0, "50");
+    s.text(318.0, 314.0, 11.0, "100");
+    s.text(255.0, 332.0, 11.0, "(%)");
+    for (x, colour, t) in [(190.0, [109, 110, 113], "Intra-region"), (280.0, [188, 190, 192], "Extra-region")] {
+        painted(&mut s, [x, 344.0, x + 14.0, 358.0], colour);
+        s.text(x + 18.0, 355.0, 11.0, t);
+    }
+    let lines = s.lines();
+    let lp = layout_page(&s.pg);
+    assert!(!lines.iter().any(|l| l.contains("Intra")), "{lines:?} {:?}", lp.figures);
+    assert!(lp.figures.iter().any(|r| r[0] <= 191.0 && r[3] >= 354.0), "{:?}", lp.figures);
+}
+
+#[test]
+fn a_key_of_years_is_of_its_chart_where_each_has_its_colour() {
+    // "■ 2018  ■ 2019" (Business Edexcel GCSE P2 2023 Q7).
+    let page = |second: [u8; 3]| {
+        let mut s = Sheet::new();
+        s.text(75.0, 170.0, 11.0, "The chart shows the exports of each region.");
+        bar_chart(&mut s, 200.0, 300.0);
+        s.text(200.0, 314.0, 11.0, "Sony");
+        s.text(300.0, 314.0, 11.0, "Others");
+        for (x, colour, t) in [(210.0, [88, 89, 91], "2018"), (280.0, second, "2019")] {
+            painted(&mut s, [x, 334.0, x + 14.0, 348.0], colour);
+            s.text(x + 18.0, 345.0, 11.0, t);
+        }
+        s
+    };
+    let s = page([167, 169, 172]);
+    let lp = layout_page(&s.pg);
+    assert!(!s.lines().iter().any(|l| l.contains("2018")), "{:?}", s.lines());
+    assert!(lp.figures.iter().any(|r| r[1] <= 212.0 && r[3] >= 345.0), "{:?}", lp.figures);
+    // Two boxes alike name nothing.
+    let s = page([88, 89, 91]);
+    assert!(s.lines().iter().any(|l| l.contains("2018")), "{:?}", s.lines());
+}
+
+#[test]
+fn a_catalyst_over_an_arrow_is_on_it() {
+    let mut s = asked(&["The equation for the reaction is shown.", "", "", "", "What is the catalyst?"]);
+    let end = s.text(120.0, 116.0, 11.0, "phenol + oxygen");
+    s.glyph('→', end + 8.0, 116.0, 11.0);
+    s.text(end + 30.0, 116.0, 11.0, "brown pigment");
+    s.text(end + 2.0, 104.0, 11.0, "PPO");
+    let q = s.question(1);
+    assert!(q.contains(r"\xrightarrow{\text{PPO}}") && !q.contains("\nPPO"), "{q}");
+}
+
+#[test]
+fn the_numbers_of_a_nucleus_stand_before_it_when_set_far_from_its_line() {
+    let mut s = asked(&["The equation for this process is:", "", "", "", "", "What is X?"]);
+    let mut x = 150.0;
+    for (up, low, name) in [("2", "1", "H"), ("3", "1", "H"), ("4", "2", "He")] {
+        s.faced(x, 105.0, 11.1, "TimesNewRomanPSMT", false, false, up);
+        s.faced(x, 123.3, 11.1, "TimesNewRomanPSMT", false, false, low);
+        let end = s.faced(x + 7.0, 114.0, 12.1, "TimesNewRomanPSMT", false, false, name);
+        x = end + 26.0;
+        if name != "He" {
+            s.text(end + 8.0, 114.0, 12.1, if low == "1" && up == "2" { "+" } else { "=" });
+        }
+    }
+    let q = s.question(1);
+    assert!(q.contains(r"{}^{2}_{1}") && q.contains(r"{}^{4}_{2}") && !q.contains("\n2"), "{q}");
+}
+
+#[test]
+fn a_large_sign_does_not_loosen_its_lines_subscripts() {
+    let mut s = asked(&["The compounds react as shown.", "", "", "What is formed?"]);
+    let mut x = s.text(120.0, 110.0, 11.0, "CH");
+    s.text(x, 111.5, 7.0, "3");
+    x = s.text(x + 4.0, 110.0, 11.0, "COOH");
+    s.glyph('⇌', x + 8.0, 110.0, 16.0);
+    x = s.text(x + 34.0, 110.0, 11.0, "C");
+    s.text(x, 111.5, 7.0, "6");
+    s.text(x + 4.0, 110.0, 11.0, "H");
+    let q = s.question(1);
+    assert!(q.contains("_3") && q.contains("_6"), "{q}");
+}
+
+#[test]
+fn a_molecule_whose_bonds_are_one_path_is_a_picture() {
+    let mut s = Sheet::new();
+    for (x, y, t) in [(251.7, 136.0, "H"), (310.6, 136.0, "CH"), (271.6, 154.2, "C"), (293.8, 154.2, "C"), (251.7, 172.9, "H"), (311.4, 172.9, "H")] {
+        s.text(x, y, 12.0, t);
+    }
+    let bonds = [[[291.3, 148.4], [280.3, 148.4]], [[291.3, 151.4], [280.3, 151.4]], [[310.6, 136.5], [301.9, 144.8]], [[310.6, 163.3], [301.9, 155.0]], [[259.9, 136.5], [270.6, 144.8]], [[259.9, 163.3], [270.6, 155.0]]];
+    s.stroke(&bonds[0]);
+    let path = s.pg.paths.last_mut().unwrap();
+    path.pts = bonds.iter().flat_map(|b| [(true, b[0]), (false, b[1])]).collect();
+    (path.x0, path.y0, path.x1, path.y1) = (259.9, 136.5, 310.6, 163.3);
+    assert_eq!(drawn_structures(&s.pg).len(), 1);
+}
+
+#[test]
+fn a_numbered_label_before_a_line_to_write_on_is_answer_space() {
+    let mut s = asked(&["Describe two ways in which the cities are connected."]);
+    for (i, t) in ["Way 1:", "Way 2:"].iter().enumerate() {
+        let y = 130.0 + 40.0 * i as f32;
+        let x = s.text(75.0, y, 11.0, t);
+        s.stroke(&[[x + 3.0, y + 1.0], [540.0, y + 1.0]]);
+    }
+    let q = s.question(1);
+    assert!(!q.contains("Way"), "{q}");
+}
+
+/// Edexcel Psychology Jun 2024 P2 Q4: bars on squared paper, the upright
+/// scale left to fill in; its names and their title are still the chart's.
+#[test]
+fn names_under_bars_on_squared_paper_are_the_charts() {
+    let mut s = asked(&["Complete the bar chart, with the scale for the y-axis.", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""]);
+    for k in 0..=20 {
+        s.stroke(&[[130.0, 110.0 + 10.0 * k as f32], [470.0, 110.0 + 10.0 * k as f32]]);
+        s.stroke(&[[130.0 + 17.0 * k as f32, 110.0], [130.0 + 17.0 * k as f32, 310.0]]);
+    }
+    painted(&mut s, [240.0, 120.0, 268.0, 310.0], [30, 30, 30]);
+    painted(&mut s, [410.0, 200.0, 438.0, 310.0], [30, 30, 30]);
+    for (k, t) in ["Student A", "Student B", "Student C", "Student D"].iter().enumerate() {
+        s.text(145.0 + 85.0 * k as f32, 326.0, 11.0, t);
+    }
+    s.text(275.0, 346.0, 11.0, "Participant");
+    let lines = s.lines();
+    assert!(!lines.iter().any(|l| l.contains("Student") || l.contains("Participant")), "{lines:?} {:?}", s.drawn());
+}
+
+/// AQA Spanish A-level Jun 2023 Q8: a text with boxes for the letters of the
+/// words that fill it. A box to tick follows its answer.
+#[test]
+fn an_empty_box_in_a_sentence_is_a_gap_to_fill() {
+    let mut s = asked(&["Completa el texto escogiendo la palabra.", ""]);
+    let row = |s: &mut Sheet, y: f32, before: &str, after: &str| {
+        let x = s.text(100.0, y, 11.0, before) + 5.0;
+        s.frame(x, y - 18.0, x + 28.0, y + 10.0);
+        if !after.is_empty() {
+            s.text(x + 33.0, y, 11.0, after);
+        }
+    };
+    row(&mut s, 130.0, "El cantante alzó su voz por los venezolanos a", "");
+    row(&mut s, 158.0, "de las redes sociales. Envió un mensaje", "a todos sus seguidores que le");
+    row(&mut s, 186.0, "echen una", "al pueblo de Venezuela.");
+    row(&mut s, 214.0, "Ricky va a cantar por la", "de Venezuela y Cuba, y de sus hermanos");
+    add_sentence_boxes(&mut s.pg);
+    let q = s.question(1);
+    let words: Vec<&str> = q.split_whitespace().collect();
+    assert!(words.join(" ").contains(r"venezolanos a $\square$ de las redes sociales. Envió un mensaje $\square$ a todos sus seguidores que le echen una $\square$ al pueblo"), "{q}");
+    assert!(words.join(" ").contains(r"cantar por la $\square$ de Venezuela"), "{q}");
+    // Ruled as a word processor rules them (AQA French Jun 2022 Q5).
+    let mut s = asked(&["Remplissez les cases avec la lettre.", ""]);
+    let x = s.text(100.0, 130.0, 11.0, "Un jury choisira le") + 5.0;
+    for bar in [[x, 112.0, x + 28.0, 112.5], [x, 140.0, x + 28.0, 140.5], [x, 112.5, x + 0.5, 140.0], [x + 27.5, 112.5, x + 28.0, 140.0]] {
+        painted(&mut s, bar, [0, 0, 0]);
+    }
+    s.text(x + 33.0, 130.0, 11.0, "participant parmi des milliers de demandes.");
+    add_sentence_boxes(&mut s.pg);
+    assert!(s.question(1).split_whitespace().collect::<Vec<_>>().join(" ").contains(r"choisira le $\square$ participant"), "{}", s.question(1));
+    // (A column of boxes to tick, beside statements of two lines: AQA English
+    // Language Nov 2018 Q1.)
+    let mut s = asked(&["Shade the boxes of the ones that you think are true.", ""]);
+    for y in [120.0, 160.0, 200.0] {
+        let end = s.text(100.0, y, 11.0, "Most cyclists are pleased about the number of dangerous");
+        s.text(100.0, y + 13.0, 11.0, "incidents on the roads.");
+        s.frame(end + 5.0, y - 10.0, end + 25.0, y + 5.0);
+    }
+    add_sentence_boxes(&mut s.pg);
+    assert!(!s.question(1).contains("square"), "{}", s.question(1));
+    let mut s = asked(&["¿Qué animal tiene el cantante? Marca una casilla.", ""]);
+    row(&mut s, 130.0, "un gato muy pequeño", "un perro muy grande");
+    add_sentence_boxes(&mut s.pg);
+    assert!(!s.question(1).contains("square"), "{}", s.question(1));
+}
+
+/// Edexcel Design and Technology 2019 Q2; OCR B Physics Nov 2021 Q39.
+#[test]
+fn a_sample_line_in_a_sentence_is_shown() {
+    let shown = |before: &str, after: &str| {
+        let mut s = asked(&["Draw a net for the play cube.", ""]);
+        let x = s.text(75.0, 120.0, 11.0, before) + 5.0;
+        s.stroke(&[[x, 116.5], [x + 70.0, 116.5]]);
+        s.text(x + 75.0, 120.0, 11.0, after);
+        add_sample_lines(&mut s.pg);
+        s.question(1)
+    };
+    let q = shown("Use a dashed line", "to show where the net would be folded.");
+    assert!(q.contains("dashed line — — — to show"), "{q}");
+    let q = shown("Complete the single flux loop", "started inside the rotor.");
+    assert!(q.contains("flux loop ——— started inside"), "{q}");
+    // (The bar of a fraction is none.)
+    let mut s = asked(&["Sketch the graph.", ""]);
+    let x = s.text(75.0, 120.0, 11.0, "Show that the energy of the orbit is") + 5.0;
+    s.stroke(&[[x, 116.5], [x + 30.0, 116.5]]);
+    s.text(x + 5.0, 113.0, 11.0, "ke");
+    s.text(x + 8.0, 127.0, 11.0, "2r");
+    s.text(x + 35.0, 120.0, 11.0, "and sketch it.");
+    add_sample_lines(&mut s.pg);
+    assert!(!s.question(1).contains('—'), "{}", s.question(1));
+}
+
+/// Sentences whose lines stand further apart, or in another column, than
+/// lines of words do.
+#[test]
+fn a_sentence_goes_on_under_a_fraction_a_quote_and_a_speaker() {
+    // A quotation's second line, under its first letter (Edexcel GCSE Jun
+    // 2018 Q12).
+    let mut s = asked(&["Alex says,", "", "", "(d) Is Alex correct?"]);
+    s.text(98.0, 94.0, 11.0, "“In 2017, more tablets were sold than desktop computers. This means the shop makes");
+    s.text(102.5, 108.0, 11.0, "more profit from the sale of tablets than from the sale of desktop computers.”");
+    assert!(s.question(1).contains("the shop makes more profit"), "{}", s.question(1));
+    // A play's speech beside who speaks (AQA Spanish Jun 2023 Q7).
+    let mut s = asked(&["You read this extract from the play.", "", "", "", "", ""]);
+    for (y, who, says) in [(110.0, "JUAN", "¿Para qué?"), (134.0, "YERMA", "Trabajas mucho, y no tienes tú el cuerpo lo bastante fuerte como"), (147.0, "", "para hacer el trabajo.")] {
+        s.text(75.0, y, 11.0, who);
+        s.text(160.0, y, 11.0, says);
+    }
+    assert!(s.question(1).contains("fuerte como para hacer el trabajo."), "{}", s.question(1));
+    // An allocation for the quality of what is written (WJEC Physics Jun 2022
+    // U3 Q3).
+    let mut s = asked(&["Explain what is meant by the terms damping and resonance and discuss their", "importance in real systems giving an example for each."]);
+    s.text(500.0, 94.0, 11.0, "[6 QER]");
+    assert!(s.question(1).contains("discuss their importance"), "{}", s.question(1));
+    // A sentence in justified print that opens with "A" (OCR B Physics Jun
+    // 2018 Q12).
+    let mut s = Sheet::new();
+    s.faced(50.0, 80.0, 11.0, "Arial-BoldMT", false, true, "1");
+    let mut x = 73.0;
+    for w in "A converging lens produces a focused image at a distance of 0.40 m from the lens. The".split(' ') {
+        x = s.text(x, 80.0, 11.0, w) + 6.6;
+    }
+    s.text(73.0, 93.0, 11.0, "magnification of the image is 2.0.");
+    s.text(73.0, 119.0, 11.0, "What is the power of the lens?");
+    assert!(s.question(1).contains("The magnification of the image"), "{}", s.question(1));
+}
+
+/// Edexcel A Biology Jun 2018 P1 Q8: the bars' names set up the page, and what
+/// they name under them.
+#[test]
+fn a_title_under_names_set_up_the_page_is_the_charts() {
+    let mut s = asked(&["*(d) The graph gives information about chloride transport.", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""]);
+    s.stroke(&[[200.0, 110.0], [200.0, 210.0], [330.0, 210.0]]);
+    for (k, v) in ["100", "75", "50", "25", "0"].iter().enumerate() {
+        let y = 110.0 + 25.0 * k as f32;
+        s.stroke(&[[195.0, y], [200.0, y]]);
+        s.text(175.0, y + 4.0, 11.0, v);
+    }
+    for (k, (t, top)) in [("no mutation", 110.0), ("F508del", 206.0), ("G551D", 204.0), ("G551S", 202.0)].iter().enumerate() {
+        let x = 205.0 + 30.0 * k as f32;
+        painted(&mut s, [x, *top, x + 20.0, 210.0], [120, 120, 120]);
+        let mut y = 280.0;
+        for ch in t.chars() {
+            let to = s.glyph(ch, x + 6.0, y, 11.0);
+            let (advance, g) = (to - x - 6.0, s.last());
+            (g.x0, g.x1, g.y0, g.y1, g.angle) = (x + 6.0, x + 14.0, y - advance, y, 90.0);
+            y -= advance;
+        }
+    }
+    s.text(225.0, 294.0, 11.0, "CFTR mutation");
+    let lines = s.lines();
+    assert!(!lines.iter().any(|l| l.contains("CFTR")), "{lines:?} {:?}", s.drawn());
+}
+
+/// AQA Maths Jun 2022 Q13: a statement as wide as the boxes beside it let it
+/// be; WJEC Maths Jun 2022 C1H Q8: a picture beside the end of a sentence.
+#[test]
+fn a_sentence_goes_on_past_what_stands_beside_it() {
+    let mut s = asked(&["Tick one box for each statement about the discs in the bag.", "", "", "", "", "", "", ""]);
+    for (y, a, b) in [(130.0, "There are more green discs than", "blue discs."), (175.0, "In total there are 31 discs.", "")] {
+        s.text(100.0, y, 11.0, a);
+        s.text(100.0, y + 12.5, 11.0, b);
+        for k in 0..3 {
+            let x = 303.0 + 85.0 * k as f32;
+            s.frame(x, y - 14.0, x + 34.0, y + 20.0);
+        }
+    }
+    let q = s.question(1);
+    assert!(q.contains("than blue discs."), "{q}");
+    // The boxes ruled as a word processor rules them, a filled bar a side.
+    let mut ruled = Sheet { pg: s.pg.clone() };
+    ruled.pg.paths = s.pg.paths.iter().flat_map(|p| {
+        let bar = |x0: f32, y0: f32, x1: f32, y1: f32| VPath { x0, y0, x1, y1, pts: vec![(true, [x0, y0]), (false, [x1, y0]), (false, [x1, y1]), (false, [x0, y1]), (false, [x0, y0])], filled: true, stroked: false };
+        [bar(p.x0, p.y0, p.x1, p.y0 + 0.5), bar(p.x0, p.y1 - 0.5, p.x1, p.y1), bar(p.x0, p.y0 + 0.5, p.x0 + 0.5, p.y1 - 0.5), bar(p.x1 - 0.5, p.y0 + 0.5, p.x1, p.y1 - 0.5)]
+    }).collect();
+    let q = ruled.question(1);
+    assert!(q.contains("than blue discs."), "{q}");
+    let mut s = Sheet::new();
+    s.faced(50.0, 80.0, 11.0, "Arial-BoldMT", false, true, "1");
+    s.text(75.0, 80.0, 11.0, "Vikram wanted to find out how many moths there were in a small");
+    s.text(75.0, 92.5, 11.0, "woodland.");
+    s.text(75.0, 120.0, 11.0, "Show that his estimate of the number of moths was correct.");
+    let pages = layout_document(vec![s.pg.clone()]);
+    let map = build_layout_map(&pages);
+    let q = question_body_with_figures(&pages, &map.questions[0], &[(0, [420.0, 74.0, 540.0, 150.0])]).text;
+    assert!(q.contains("small woodland.") && q.find("woodland") < q.find("Show that"), "{q}");
+}
+
+// ── Drawings in pieces ──────────────────────────────────────────────────────
+
+/// A ring of straight pieces.
+fn ring(s: &mut Sheet, x: f32, y: f32, r: f32) {
+    let pts: Vec<[f32; 2]> = (0..=24).map(|k| k as f32 * std::f32::consts::TAU / 24.0).map(|a| [x + r * a.cos(), y + r * a.sin()]).collect();
+    s.stroke(&pts);
+}
+
+/// CIE Physics Jun 2024 P2 Q1: an arrow named "terminal velocity" beside a
+/// sphere; OCR Fashion 2023 Q2: "Space for working:" over a Venn diagram.
+#[test]
+fn what_is_drawn_beside_a_drawing_goes_with_it() {
+    let mut s = asked(&["Fig. 1.1 shows a sphere that falls through a liquid.", "", "", "", "", "", "", "", "", "", ""]);
+    ring(&mut s, 330.0, 150.0, 30.0);
+    s.arrow([180.0, 120.0], [180.0, 180.0]);
+    s.text(195.0, 145.0, 11.0, "terminal");
+    s.text(195.0, 158.0, 11.0, "velocity");
+    assert!(holds(&s.drawn(), [179.0, 120.0, 360.0, 180.0]), "{:?}", s.drawn());
+    let mut s = asked(&["Use the diagram to show the sets.", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""]);
+    s.frame(90.0, 100.0, 500.0, 160.0);
+    s.text(96.0, 114.0, 11.0, "Space for working:");
+    ring(&mut s, 250.0, 230.0, 40.0);
+    ring(&mut s, 300.0, 230.0, 40.0);
+    assert!(holds(&s.drawn(), [210.0, 190.0, 340.0, 270.0]) && s.drawn().iter().all(|r| r[1] > 165.0), "{:?}", s.drawn());
+}
+
+/// Eduqas Maths Jun 2023 C1F Q2: a line from 0 to 1 to mark a chance on.
+#[test]
+fn a_line_numbered_at_its_ends_is_a_scale() {
+    let scale = |ends: [&str; 2], ticks: usize| {
+        let mut s = asked(&["Mark the chance of each on the line.", "", "", "", "", ""]);
+        s.stroke(&[[120.0, 120.0], [420.0, 120.0]]);
+        for k in 0..ticks {
+            let x = 120.0 + 30.0 * k as f32;
+            s.stroke(&[[x, 116.0], [x, 124.0]]);
+        }
+        s.text(117.0, 138.0, 11.0, ends[0]);
+        s.text(417.0, 138.0, 11.0, ends[1]);
+        holds(&s.drawn(), [120.0, 116.0, 420.0, 124.0])
+    };
+    assert!(scale(["0", "1"], 11));
+    // (With words at its ends, and no marks along it, it is a line to write on.)
+    assert!(!scale(["from", "to"], 0));
+}
+
+/// Edexcel Physics Jun 2018 Q14: two slits and a detector, nothing between
+/// them; and a question that speaks of no drawing.
+#[test]
+fn pieces_with_their_names_are_a_drawing_where_the_text_speaks_of_one() {
+    let slits = |line: &str| {
+        let mut s = asked(&[line, "", "", "", "", "", "", "", "", "", ""]);
+        for (y0, y1) in [(110.0, 145.0), (155.0, 170.0), (180.0, 215.0)] {
+            s.frame(300.0, y0, 306.0, y1);
+        }
+        s.arrow([180.0, 162.0], [240.0, 162.0]);
+        s.text(178.0, 178.0, 11.0, "beam of electrons");
+        s.text(288.0, 228.0, 11.0, "barrier");
+        s.drawn()
+    };
+    let drawn = slits("The apparatus used is shown.");
+    assert!(holds(&drawn, [180.0, 110.0, 306.0, 215.0]), "{drawn:?}");
+    let spare = slits("Explain what an electron is.");
+    assert!(spare.is_empty(), "{spare:?}");
+}
+
+/// Edexcel IGCSE Physics Jun 2020 P2 Q7: four wires with their arrows, "A  B"
+/// over two of them and "C  D" over the others.
+#[test]
+fn drawings_to_choose_from_are_one_picture_with_their_letters() {
+    let mut s = asked(&["These diagrams show the force on a wire in a magnetic field.", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""]);
+    for (x, y, l) in [(140.0, 120.0, "A"), (360.0, 120.0, "B"), (140.0, 230.0, "C"), (360.0, 230.0, "D")] {
+        s.faced(x, y, 11.0, "Arial-BoldMT", false, true, l);
+        ring(&mut s, x + 5.0, y + 20.0, 6.0);
+        s.arrow([x + 5.0, y + 27.0], [x + 5.0, y + 60.0]);
+        s.text(x + 14.0, y + 58.0, 11.0, "magnetic field");
+    }
+    let drawn = s.drawn();
+    assert!(holds(&drawn, [140.0, 112.0, 371.0, 290.0]), "{drawn:?}");
+    assert!(!s.lines().iter().any(|l| l.starts_with("A") || l.starts_with("C")), "{:?}", s.lines());
+}
+
+// ── Numbers, fractions and names set off their line ─────────────────────────
+
+/// CIE German Jun 2024 P1 Q13: four scores in boxes, their letters under them.
+#[test]
+fn letters_under_a_row_of_options_open_them() {
+    let mut s = asked(&["What was the score?", "", "", "", "", "", ""]);
+    for (k, (t, l)) in [("23 - 19", "A"), ("13 - 9", "B"), ("21 - 18", "C"), ("30 - 23", "D")].into_iter().enumerate() {
+        let x = 110.0 + 100.0 * k as f32;
+        s.faced(x, 120.0, 18.0, "Arial-BoldMT", false, true, t);
+        s.faced(x + 24.0, 160.0, 11.0, "Arial-BoldMT", false, true, l);
+    }
+    let lines = s.lines();
+    assert!(lines.iter().any(|l| l.contains("A 23 - 19	B 13 - 9	C 21 - 18	D 30 - 23")), "{lines:?}");
+}
+
+/// AQA German Jun 2022 RF Q8: the part's number stands beside the middle of
+/// its two lines.
+#[test]
+fn a_number_beside_the_middle_of_its_lines_opens_the_first() {
+    let mut s = Sheet::new();
+    s.text(100.0, 200.0, 11.0, "Teenagers feel frustrated if they do not understand social");
+    s.faced(70.0, 206.5, 11.0, "Arial-BoldMT", false, true, "(c)");
+    s.text(100.0, 213.0, 11.0, "media.");
+    let lines = s.lines();
+    assert!(lines.iter().any(|l| l.contains("(c) Teenagers feel") || l.contains("(c)** Teenagers feel")), "{lines:?}");
+}
+
+/// Edexcel FP2 Jun 2005 Q2: the fraction of "0 < x < π/2" a line height up.
+#[test]
+fn a_fraction_set_off_its_line_fills_the_hole_left_for_it() {
+    let mut s = asked(&["Find the general solution for the values given.", "", "", "", ""]);
+    let x = s.text(120.0, 118.0, 11.0, "0 < x < ");
+    s.stroke(&[[x + 2.0, 107.0], [x + 14.0, 107.0]]);
+    s.text(x + 5.0, 104.0, 11.0, "5");
+    s.text(x + 5.0, 117.5, 11.0, "2");
+    s.text(x + 18.0, 118.0, 11.0, ", x > 0");
+    let q = s.question(1);
+    assert!(q.contains(r"< \frac{5}{2}"), "{q}");
+}
+
+/// Edexcel Chemistry Jun 2025 P3 Q4: the ion over an arrow that is drawn.
+#[test]
+fn a_drawn_arrow_takes_the_name_over_it() {
+    let mut s = asked(&["The equation for the reaction is shown.", "", "", "", "What is the catalyst?"]);
+    let end = s.text(120.0, 116.0, 11.0, "ester + water");
+    s.arrow([end + 8.0, 113.0], [end + 50.0, 113.0]);
+    s.text(end + 66.0, 116.0, 11.0, "acid + alcohol");
+    s.text(end + 18.0, 107.0, 11.0, "PPO");
+    add_vector_arrows(&mut s.pg);
+    let q = s.question(1);
+    assert!(q.contains(r"\xrightarrow{\text{PPO}}"), "{q}");
+}
+
+/// Edexcel Psychology Jun 2024 P2 Q20: a starred number hard by its text.
+#[test]
+fn a_starred_number_does_not_hold_its_first_line_back() {
+    let mut s = Sheet::new();
+    s.text(43.0, 80.0, 12.0, "*1");
+    s.text(57.5, 80.0, 12.0, "The class has a mock examination in two weeks. He has done no revision for");
+    s.text(57.5, 94.0, 12.0, "this and believes it is too late for any revision to make a difference to him.");
+    s.text(500.0, 120.0, 12.0, "[9]");
+    let lines = s.lines();
+    let pages = layout_document(vec![s.pg.clone()]);
+    let flows = crate::flow::flowing_lines(&s.pg, &pages[0].lines, &Default::default());
+    assert!(!flows.is_empty(), "{lines:?}");
+}
+
+/// OCR PE 2023 P1 Q4: "the structure labelled / A."; and a drawing's note.
+#[test]
+fn a_bold_letter_that_ends_a_sentence_goes_on_its_line() {
+    let mut s = asked(&["Describe the direction of movement of oxygen that takes place at the structure labelled"]);
+    s.faced(75.0, 94.0, 11.0, "Arial-BoldMT", false, true, "A");
+    s.text(83.5, 94.0, 11.0, ".");
+    let q = s.question(1);
+    assert!(q.contains("structure labelled A.") || q.contains("structure labelled **A**."), "{q}");
+}
+
+// ── What belongs to a question, a picture or neither ────────────────────────
+
+const BOLD: &str = "Arial-BoldMT";
+
+/// CIE German Jun 2024 P1: "Fragen 1–8", its instruction and who speaks, over
+/// the paper's first question; Eduqas Computer Science Jun 2018 C2: the page of
+/// its scenario, under an underlined heading.
+#[test]
+fn what_is_printed_for_the_first_questions_is_on_their_cards() {
+    let cover = || {
+        let mut s = Sheet::new();
+        s.text(50.0, 120.0, 11.0, "There are two questions on this paper.");
+        s.pg
+    };
+    let questions = |s: &mut Sheet, y: f32, asks: [&str; 2]| {
+        for (n, t) in asks.into_iter().enumerate() {
+            let y = y + 100.0 * n as f32;
+            s.faced(50.0, y, 11.0, BOLD, false, true, &(n + 1).to_string());
+            s.text(75.0, y, 11.0, t);
+            s.text(520.0, y + 40.0, 11.0, "[1]");
+        }
+    };
+    let cards = |sheets: Vec<PageGlyphs>| -> Vec<String> {
+        let pages = layout_document(sheets);
+        build_layout_map(&pages).questions.iter().map(|q| question_body(&pages, q).text).collect()
+    };
+    let mut s = Sheet::new();
+    s.faced(260.0, 72.0, 11.0, BOLD, false, true, "Fragen 1–2");
+    s.text(50.0, 98.0, 11.0, "Sie hören jetzt einige Bemerkungen oder Gespräche.");
+    s.text(50.0, 124.0, 11.0, "Phillip telefoniert mit Melanie.");
+    questions(&mut s, 160.0, ["In welchem Fach hat Phillip Hausaufgaben?", "Mit wem verbringt Melanie Samstag?"]);
+    let texts = cards(vec![cover(), s.pg]);
+    assert!(texts.len() == 2 && texts.iter().all(|t| t.contains("Fragen 1–2") && t.contains("Phillip telefoniert mit Melanie.")), "{texts:#?}");
+
+    let mut story = Sheet::new();
+    let end = story.text(50.0, 100.0, 11.0, "Scenario");
+    story.stroke(&[[50.0, 101.5], [end, 101.5]]);
+    story.text(50.0, 140.0, 11.0, "StarLight Coffee is a small independent retailer that sells coffee to take away.");
+    let mut s = Sheet::new();
+    questions(&mut s, 80.0, ["State one class the system in the scenario will need.", "State one use of the scenario’s loyalty points."]);
+    let texts = cards(vec![cover(), story.pg, s.pg]);
+    assert!(texts.len() == 2 && texts.iter().all(|t| t.contains("small independent retailer")), "{texts:#?}");
+}
+
+/// CIE French Jun 2024 P2 Q5: each person's picture beside their name and what
+/// they say, all in one box.
+#[test]
+fn a_name_over_what_somebody_says_is_no_label_of_their_picture() {
+    let mut s = asked(&["Quelle option convient le mieux à cette personne ?", "", "", "", "", "", "", "", ""]);
+    s.pg.images.push([96.0, 110.0, 181.0, 195.0]);
+    s.frame(96.0, 110.0, 468.0, 195.0);
+    s.faced(187.0, 124.0, 11.0, BOLD, false, true, "Florence");
+    for (k, t) in ["Je n’ai pas beaucoup d’argent mais je voudrais passer", "cinq jours à la montagne avec trois amis. On a l’intention", "de préparer les repas à tour de rôle."].iter().enumerate() {
+        s.text(187.0, 137.0 + 13.0 * k as f32, 11.0, t);
+    }
+    let pages = layout_document(vec![s.pg]);
+    let crop = figure_crop_rect(&pages[0], pages[0].figures[0]);
+    let map = build_layout_map(&pages);
+    let q = question_body_with_figures(&pages, &map.questions[0], &[(0, crop)]).text;
+    assert!(q.contains("Florence") && q.contains("On a l’intention de préparer les repas à tour de rôle."), "{crop:?} {q}");
+}
+
+/// Eduqas Economics Jun 2022 C2 Figure 2: names at the ends of a chart's
+/// arrows, in two lines each, the first of them long.
+#[test]
+fn a_long_label_over_a_short_one_stays_in_its_picture() {
+    let mut s = asked(&["The figure shows some forecasts of the price of a house.", "", "", "", "", "", "", "", ""]);
+    s.pg.images.push([96.0, 110.0, 250.0, 200.0]);
+    s.text(254.0, 140.0, 8.0, "Savills (estate agent) assuming Brexit deal");
+    s.text(254.0, 150.0, 8.0, "+8% over three years");
+    let pages = layout_document(vec![s.pg]);
+    let map = build_layout_map(&pages);
+    let q = question_body_with_figures(&pages, &map.questions[0], &[(0, [91.0, 105.0, 470.0, 205.0])]).text;
+    assert!(q.contains("some forecasts") && !q.contains("Savills") && !q.contains("three years"), "{q}");
+}
+
+/// Edexcel German 2020 P1 Q6: a passage in a round-cornered box, then "Kreuzen
+/// Sie ⊠ die vier richtigen Sätze an" and a box like it before each statement.
+#[test]
+fn crossed_boxes_in_the_text_are_no_drawing() {
+    let mut s = asked(&["Lesen Sie diesen Ausschnitt.", "", "", "", "", "", "", "", "", "", "", ""]);
+    s.stroke(&[[78.0, 100.0], [492.0, 100.0], [500.0, 108.0], [500.0, 142.0], [492.0, 150.0], [78.0, 150.0], [70.0, 142.0], [70.0, 108.0], [78.0, 100.0]]);
+    s.text(80.0, 118.0, 11.0, "Es vergingen eineinhalb Monate bis zu meiner Anhörung über meinen");
+    s.text(80.0, 132.0, 11.0, "Aufenthaltsstatus. Er sollte meine Geschichte direkt hören.");
+    s.text(75.0, 176.0, 11.0, "Kreuzen Sie die vier richtigen Sätze an.");
+    for (x, y) in [(255.0, 167.0), (75.0, 190.0), (75.0, 206.0), (75.0, 222.0)] {
+        s.frame(x, y, x + 9.0, y + 9.0);
+        s.stroke(&[[x + 1.0, y + 1.0], [x + 8.0, y + 8.0]]);
+        s.stroke(&[[x + 8.0, y + 1.0], [x + 1.0, y + 8.0]]);
+    }
+    let drawn = s.drawn();
+    assert!(drawn.iter().all(|r| r[3] < 165.0), "{drawn:?}");
+    assert!(s.question(1).contains("Es vergingen eineinhalb Monate"), "{}", s.question(1));
+}
+
+/// OCR A Science Jun 2024 P5 Q10: "Oldest ⟶ Newest", too long an arrow for a
+/// reaction's.
+#[test]
+fn an_arrow_from_word_to_word_is_an_arrow() {
+    let mut s = asked(&["What is the order of each scientist’s contribution?", ""]);
+    let x = s.text(75.0, 120.0, 11.0, "Oldest") + 5.0;
+    s.arrow([x, 116.5], [x + 90.0, 116.5]);
+    s.text(x + 96.0, 120.0, 11.0, "Newest");
+    add_vector_arrows(&mut s.pg);
+    add_sample_lines(&mut s.pg);
+    let q = s.question(1);
+    assert!(q.contains(r"Oldest $\rightarrow$ Newest"), "{q}");
+}
+
+/// Edexcel Geography Jun 2022 P1's booklet ends with whose pictures it prints;
+/// OCR A Physics Jun 2018 P3 sets its footer level with the last answer line.
+#[test]
+fn whose_paper_and_pictures_these_are_is_no_question() {
+    let mut s = asked(&["Suggest one factor that could increase the risk.", ""]);
+    s.faced(50.0, 300.0, 11.0, BOLD, false, true, "Acknowledgments");
+    s.text(50.0, 320.0, 9.0, "Pearson Education Ltd. gratefully acknowledges all following sources used in the preparation of this paper:");
+    s.text(50.0, 332.0, 9.0, "Figure 1a: © Best View Stock/Getty Images");
+    let lines = s.lines();
+    assert!(!lines.iter().any(|l| l.contains("Acknowledgments") || l.contains("Getty")), "{lines:?}");
+    // (A passage may speak of them.)
+    let mut s = asked(&["Suggest one factor that could increase the risk.", ""]);
+    s.faced(50.0, 300.0, 11.0, BOLD, false, true, "Acknowledgements");
+    s.text(50.0, 320.0, 11.0, "The writer thanks her mother.");
+    assert!(s.lines().iter().any(|l| l.contains("her mother")), "{:?}", s.lines());
+
+    let mut s = asked(&["Explain why."]);
+    s.text(61.0, 785.0, 6.0, "© OCR 2018");
+    s.text(96.0, 778.8, 11.0, &format!("{} [2]", ".".repeat(130)));
+    let lines = s.lines();
+    assert!(!lines.iter().any(|l| l.contains("OCR")), "{lines:?}");
+}
+
+/// Eduqas Economics Jun 2022 C2 Figure 6: only the first and the last year are
+/// named, and the curve stays clear of the axis they stand under.
+#[test]
+fn the_names_of_an_axis_ends_are_the_charts() {
+    let mut s = asked(&["The figure shows how many homes were built.", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""]);
+    s.stroke(&[[170.0, 110.0], [170.0, 250.0]]);
+    s.stroke(&[[170.0, 250.0], [295.0, 250.0]]);
+    for (k, v) in ["400", "300", "200", "100", "0"].iter().enumerate() {
+        let y = 110.0 + 35.0 * k as f32;
+        s.stroke(&[[166.0, y], [170.0, y]]);
+        s.text(144.0, y + 4.0, 11.0, v);
+    }
+    s.stroke(&[[173.0, 175.0], [205.0, 200.0], [240.0, 205.0], [292.0, 170.0]]);
+    s.text(150.0, 270.0, 11.0, "2006–07");
+    s.text(275.0, 270.0, 11.0, "2017–18");
+    let lines = s.lines();
+    assert!(!lines.iter().any(|l| l.contains("2006")), "{lines:?} {:?}", s.drawn());
+}
+
+// ── Signs and fonts that say less than they show ────────────────────────────
+
+/// Edexcel C4 Jan 2011 Q7: a root sign drawn as its outline, before a bracket.
+#[test]
+fn a_root_sign_drawn_as_an_outline_is_read() {
+    let mut s = asked(&["Complete the table for the values of the function that is given below here.", ""]);
+    let x = s.text(100.0, 120.0, 12.0, "y = 4 + ") + 1.0;
+    let turns = [(484, 917), (520, 917), (367, -38), (125, 462), (27, 417), (10, 449), (159, 522), (356, 120), (484, 917)];
+    let pts: Vec<(bool, [f32; 2])> = turns.iter().enumerate().map(|(i, &(a, b))| (i == 0, [x + a as f32 * 0.012, 120.0 - b as f32 * 0.012])).collect();
+    s.pg.paths.push(VPath { x0: x + 0.12, y0: 109.0, x1: x + 6.24, y1: 120.46, pts, filled: true, stroked: false });
+    s.text(x + 6.6, 120.0, 12.0, "(x + 1)");
+    add_outline_glyphs(&mut s.pg);
+    assert!(s.pg.paths.is_empty(), "the outline is the sign");
+    let q = s.question(1);
+    assert!(q.contains(r"\sqrt{(\mathrm{x} + 1)}"), "{q}");
+}
+
+/// Edexcel IGCSE Physics Jun 2020 P2 Q5: a car and an aeroplane out of a font
+/// of signs, over their names.
+#[test]
+fn a_large_sign_of_a_font_of_signs_is_a_picture() {
+    let sign = |size: f32| {
+        let mut s = asked(&["The chart shows how a country uses its energy.", "", "", "", "", ""]);
+        s.glyph(UNKNOWN_GLYPH, 200.0, 140.0, size);
+        s.last().raw = 0xF051;
+        s.last().x1 = 200.0 + 0.8 * size;
+        take_picture_signs(&mut s.pg);
+        (s.pg.images.len(), s.pg.glyphs.iter().filter(|g| g.ch == UNKNOWN_GLYPH).count())
+    };
+    assert_eq!(sign(40.0), (1, 0));
+    // (One as small as a letter is a sign that could not be read.)
+    assert_eq!(sign(14.0), (0, 1));
+}
+
+/// CIE from 2025: a bar code in letters at the top of the page, and its number.
+#[test]
+fn a_bar_code_set_as_letters_is_no_text() {
+    let mut s = asked(&["State what is meant by the term mass."]);
+    let from = s.pg.glyphs.len();
+    s.text(180.0, 40.0, 11.0, "abcdefghijklmnop");
+    for g in &mut s.pg.glyphs[from..] {
+        g.ch = UNKNOWN_GLYPH;
+    }
+    s.text(200.0, 60.0, 11.0, "*0000800000002*");
+    let page = &layout_document(vec![s.pg.clone()])[0];
+    assert!(page.lines.iter().all(|l| !l.text.contains(UNKNOWN_GLYPH) && !l.text.contains("00008")), "{:?}", s.lines());
+}
+
+/// CIE Further Maths Jun 2025: a page in the font a program made of all its
+/// fonts reads "r > 0" as "r 2 0". The page is shown, not read.
+#[test]
+fn a_page_whose_font_names_its_signs_wrongly_is_shown() {
+    let page = |font: &str| {
+        let mut s = Sheet::new();
+        s.faced(50.0, 80.0, 11.0, font, false, true, "1");
+        s.faced(75.0, 80.0, 11.0, font, false, false, "Find the values of r for which r 2 0 and show that the sum is even.");
+        s.faced(520.0, 110.0, 11.0, font, false, false, "[4]");
+        layout_document(vec![s.pg]).remove(0)
+    };
+    let joined = page("AllAndNoneMT");
+    assert!(!joined.lines.iter().any(|l| l.text.contains("r 2 0")) && holds(&joined.figures, [75.0, 73.0, 400.0, 80.0]), "{:?} {:?}", joined.lines.iter().map(|l| &l.text).collect::<Vec<_>>(), joined.figures);
+    assert!(page(TEXT).lines.iter().any(|l| l.text.contains("r 2 0")));
+    // A few words of it on a page of another font are not to be trusted.
+    let mut s = asked(&["Find the values of the constant for which the sum of the terms is even."]);
+    s.faced(75.0, 120.0, 11.0, "AllAndNoneMT", false, false, "r B 20");
+    doubt_joined_font(&mut s.pg);
+    let read: String = s.pg.glyphs.iter().filter(|g| joined_font(g)).map(|g| g.ch).collect();
+    assert_eq!(read, format!("{UNKNOWN_GLYPH}B20"));
+}
+
+/// Eduqas English Language Oct 2020 AS: "4−9" printed with a true minus is a
+/// sum; with a dash it is a range.
+#[test]
+fn a_printed_minus_is_no_range() {
+    let page = |sign: char| asked(&[&format!("Write down the value of the expression 4{sign}9 when it is worked out in full.")]).question(1);
+    assert!(page('−').contains("$4-9$"), "{}", page('−'));
+    assert!(page('–').contains("4–9"), "{}", page('–'));
+}
+
+// ── Charts, their keys and the names of their axes ──────────────────────────
+
+/// Edexcel IGCSE Economics Jan 2023 P1 Q2: a pie chart, and down its side the
+/// firms, each after a square of its own shade.
+#[test]
+fn a_key_in_a_column_beside_a_chart_is_the_charts() {
+    let mut s = asked(&["The chart shows the market share of five firms.", "", "", "", "", "", "", "", "", "", "", "", ""]);
+    ring(&mut s, 200.0, 170.0, 60.0);
+    for (k, end) in [[200.0, 110.0], [257.0, 151.0], [165.0, 219.0], [143.0, 151.0]].into_iter().enumerate() {
+        s.stroke(&[[200.0, 170.0], end]);
+        s.text(170.0 + 30.0 * (k % 2) as f32, 150.0 + 40.0 * (k / 2) as f32, 9.0, ["24%", "23%", "22%", "31%"][k]);
+    }
+    for k in 0..4 {
+        let y = 130.0 + 22.0 * k as f32;
+        painted(&mut s, [330.0, y, 340.0, y + 10.0], [40 + 50 * k as u8; 3]);
+        s.text(345.0, y + 9.0, 12.0, &format!("Firm {}", k + 1));
+    }
+    let lines = s.lines();
+    assert!(!lines.iter().any(|l| l.contains("Firm")) && holds(&s.drawn(), [140.0, 110.0, 375.0, 206.0]), "{lines:?} {:?}", s.drawn());
+}
+
+/// CIE Biology Jun 2021 P5 Fig. 1.2: a sketch of a curve, its two axes one
+/// stroke with nothing along them but the title.
+#[test]
+fn the_title_of_an_axis_without_values_is_the_charts() {
+    let sketch = |title: &str| {
+        let mut s = asked(&["Fig. 1.2 shows the results.", "", "", "", "", "", "", "", "", "", "", "", "", ""]);
+        s.stroke(&[[180.0, 110.0], [180.0, 230.0], [380.0, 230.0]]);
+        s.stroke(&[[180.0, 230.0], [220.0, 180.0], [280.0, 145.0], [370.0, 135.0]]);
+        s.text(200.0, 244.0, 11.0, title);
+        s.lines()
+    };
+    let lines = sketch("percentage concentration of ONPG");
+    assert!(!lines.iter().any(|l| l.contains("ONPG")), "{lines:?}");
+    let lines = sketch("The curve levels off at the end.");
+    assert!(lines.iter().any(|l| l.contains("levels off")), "{lines:?}");
+}
+
+/// Edexcel A Economics Jun 2023 P2 Q2: bars with their values over them, on a
+/// frame a table could have.
+#[test]
+fn bars_on_one_foot_are_a_chart() {
+    let mut s = asked(&["The chart shows the rate of unemployment.", ""]);
+    let frame = [150.0, 110.0, 400.0, 230.0];
+    let bars = |s: &mut Sheet, tops: [f32; 5]| {
+        for (k, top) in tops.into_iter().enumerate() {
+            painted(s, [170.0 + 45.0 * k as f32, top, 190.0 + 45.0 * k as f32, 230.0], [90, 90, 90]);
+        }
+    };
+    bars(&mut s, [140.0, 150.0, 135.0, 170.0, 160.0]);
+    assert!(holds_bars(&s.pg, frame));
+    // (Cells shaded to one height are a table's.)
+    let mut s = asked(&["Complete the table.", ""]);
+    bars(&mut s, [140.0; 5]);
+    assert!(!holds_bars(&s.pg, frame));
+}
+
+// ── Letters and names of drawings ───────────────────────────────────────────
+
+/// AQA Physics Jun 2020 P2 Q16: "A   B" stands well above its drawings, too far
+/// to be printed with each. Under its drawings a letter goes with its own.
+#[test]
+fn letters_far_over_their_drawings_make_them_one_picture() {
+    let set = |letters: f32| {
+        let mut s = asked(&["Which diagram shows the lines near a point charge?", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""]);
+        for (y, pair) in [(170.0, ["A", "B"]), (330.0, ["C", "D"])] {
+            for (x, l) in [140.0, 340.0].into_iter().zip(pair) {
+                s.faced(x + 45.0, y + letters, 11.0, BOLD, false, true, l);
+                ring(&mut s, x + 50.0, y + 35.0, 35.0);
+                ring(&mut s, x + 50.0, y + 35.0, 20.0);
+            }
+        }
+        s.drawn()
+    };
+    let far = set(-52.0);
+    assert!(holds(&far, [155.0, 111.0, 425.0, 400.0]), "{far:?}");
+    let under = set(88.0);
+    assert!(under.len() == 4 && holds(&under, [155.0, 170.0, 225.0, 257.0]), "{under:?}");
+}
+
+/// OCR A Chemistry Jun 2024 P2 Q21: under each drawing a name of two lines.
+#[test]
+fn a_name_of_two_lines_under_a_drawing_goes_with_it_whole() {
+    let mut s = asked(&["The diagram shows the experiment.", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "Explain why."]);
+    two_drawings(&mut s);
+    let foot = s.drawn().iter().map(|r| r[3]).fold(0.0, f32::max);
+    let xs: Vec<f32> = s.drawn().iter().map(|r| 0.5 * (r[0] + r[2])).collect();
+    for (x, name) in xs.iter().zip([["Solution of salt", "in dilute acid"], ["Add silver", "nitrate solution"]]) {
+        for (k, t) in name.iter().enumerate() {
+            let w: f32 = t.chars().map(|c| Sheet::width(c, 11.0)).sum();
+            s.text(x - 0.5 * w, foot + 16.0 + 13.0 * k as f32, 11.0, t);
+        }
+    }
+    let lines = s.lines();
+    assert!(!lines.iter().any(|l| l.contains("dilute") || l.contains("nitrate") || l.contains("silver")), "{lines:?} {:?}", s.drawn());
+}
+
+/// CIE Biology Jun 2021 P5 Q1: a reaction in words round a drawn arrow, with
+/// its caption under it.
+#[test]
+fn a_reaction_over_its_caption_is_one_picture() {
+    let mut s = asked(&["The enzyme breaks the compound down, as shown in Fig. 1.1.", "", "", "", "", "", "State what is meant by the term enzyme."]);
+    let x = s.text(130.0, 116.0, 11.0, "ONPG");
+    s.arrow([x + 10.0, 112.0], [x + 110.0, 112.0]);
+    s.text(x + 25.0, 107.0, 11.0, "galactosidase");
+    s.text(x + 122.0, 116.0, 11.0, "ONP  +  galactose");
+    s.faced(280.0, 140.0, 11.0, BOLD, false, true, "Fig. 1.1");
+    let drawn = s.drawn();
+    assert!(holds(&drawn, [130.0, 100.0, x + 160.0, 116.0]), "{drawn:?}");
+    assert!(!s.lines().iter().any(|l| l.contains("ONPG")) && s.lines().iter().any(|l| l.contains("Fig. 1.1")), "{:?}", s.lines());
+}
+
+/// WJEC English Literature: "1 2" in its two boxes, half a line under the
+/// first line it numbers.
+#[test]
+fn a_number_a_little_under_its_first_line_opens_it() {
+    let mut s = Sheet::new();
+    s.text(100.0, 80.0, 11.0, "Romeo and Juliet is a play about conflict. Write about how this is shown.");
+    s.faced(50.0, 84.5, 11.0, BOLD, false, true, "1");
+    s.faced(64.0, 84.5, 11.0, BOLD, false, true, "2");
+    s.text(520.0, 110.0, 11.0, "[20]");
+    let lines = s.lines();
+    assert!(lines[0].starts_with("1 2 Romeo and Juliet") || lines[0].starts_with("12 Romeo and Juliet"), "{lines:?}");
+}
+
+/// Biology WJEC England AS Oct 2020 Q5: "Identify the stages shown by:", then
+/// "P ……", "Q ……", the last with the marks.
+#[test]
+fn letters_asked_about_are_kept_with_the_marks_after_the_last() {
+    let mut s = asked(&["Identify the stages of the cell cycle shown by:"]);
+    s.pg.glyphs.truncate(s.pg.glyphs.len() - 3);
+    for (k, l) in ["P", "Q", "R"].iter().enumerate() {
+        let dots = ".".repeat(100);
+        s.text(90.0, 104.0 + 20.0 * k as f32, 11.0, &format!("{l} {dots}{}", if k == 2 { " [3]" } else { "" }));
+    }
+    let q = s.question(1);
+    assert!(["P", "Q", "R"].iter().all(|l| q.lines().any(|t| t.trim_start().starts_with(l) && t.trim().len() < 12 || t.trim() == *l)), "{q}");
+}
+
+/// CIE Spanish and French AS: "PLAN:" over the lines to plan on is of the
+/// answer; a heading "Report:" over its own text is not.
+#[test]
+fn what_is_to_be_written_is_no_text_of_the_question() {
+    let mut s = asked(&["Write between 100 and 150 words about it.", "", ""]);
+    s.text(75.0, 130.0, 11.0, "PLAN:");
+    s.text(75.0, 260.0, 11.0, &".".repeat(140));
+    assert!(!s.lines().iter().any(|l| l.contains("PLAN")), "{:?}", s.lines());
+    let mut s = asked(&["Read what the engineers wrote about it.", "", ""]);
+    s.text(75.0, 130.0, 11.0, "REPORT:");
+    s.text(75.0, 146.0, 11.0, "The bridge was closed for a month while its cables were being replaced by a crew.");
+    assert!(s.lines().iter().any(|l| l.contains("REPORT")), "{:?}", s.lines());
+}
+
+/// WJEC English Literature: "Answer 1 1 and either 1 2 or 1 3", with the
+/// extract that 1 1 asks about on the page after all three.
+#[test]
+fn a_page_on_the_opposite_side_is_of_the_question_that_sends_to_it() {
+    let mut first = Sheet::new();
+    for (n, t) in ["Read the extract on the opposite page. How does the writer show fear?", "Write about how fear matters in the play.", "Write about how a leader is shown in the play."].iter().enumerate() {
+        let y = 80.0 + 60.0 * n as f32;
+        first.faced(50.0, y, 11.0, BOLD, false, true, &(n + 1).to_string());
+        first.text(75.0, y, 11.0, t);
+        first.text(520.0, y + 20.0, 11.0, "[20]");
+    }
+    let mut second = Sheet::new();
+    for k in 0..6 {
+        second.text(75.0, 80.0 + 14.0 * k as f32, 11.0, "The door opened slowly and the light went out across the hall.");
+    }
+    let pages = layout_document(vec![first.pg, second.pg]);
+    let map = build_layout_map(&pages);
+    let has: Vec<bool> = map.questions.iter().map(|q| question_body(&pages, q).text.contains("The door opened slowly")).collect();
+    assert_eq!(has, [true, false, false]);
+}
+
+/// WJEC History: "look at Figure 3 and read Extract B, then answer Question
+/// 7." and two parts; the extract is printed after them, and read before.
+#[test]
+fn a_source_the_question_sends_to_first_is_read_first() {
+    let mut s = Sheet::new();
+    s.faced(50.0, 80.0, 11.0, BOLD, false, true, "1");
+    s.text(75.0, 80.0, 11.0, "Look at Figure 3 and read Extract B, then answer the question.");
+    s.text(75.0, 110.0, 11.0, "(a) Give one reason for the change.");
+    s.text(520.0, 130.0, 11.0, "[4]");
+    s.text(75.0, 150.0, 11.0, "(b) Explain what followed from it.");
+    s.text(520.0, 170.0, 11.0, "[8]");
+    s.faced(75.0, 220.0, 11.0, BOLD, false, true, "Extract B");
+    s.text(75.0, 240.0, 11.0, "The mills closed one after another.");
+    let pages = layout_document(vec![s.pg]);
+    let mut q = build_layout_map(&pages).questions.remove(0);
+    let from = q.lines.iter().position(|&(p, l)| pages[p].lines[l].text.contains("Extract B") && !pages[p].lines[l].text.contains("Look")).unwrap();
+    assert_eq!(sources_first(&pages, &q), None, "nothing is appended to it");
+    q.reference_from = Some(from);
+    q.attached.push(crate::layout::AheadWindow { start_page: 0, start_y: 200.0, end_page: 0, end_y: 300.0, appended: true, whole: None });
+    assert_eq!(sources_first(&pages, &q), Some(1));
+}
+
+/// Edexcel Chemistry Jun 2025 P3 Q4: what is written over an arrow may hold a
+/// sign that means something in maths.
+#[test]
+fn a_label_over_an_arrow_keeps_its_own_signs() {
+    let mut s = asked(&["The equation for the reaction is shown.", "", "", "", "What is the yield?"]);
+    let end = s.text(120.0, 116.0, 11.0, "ester + water");
+    s.arrow([end + 8.0, 113.0], [end + 50.0, 113.0]);
+    s.text(end + 66.0, 116.0, 11.0, "acid + alcohol");
+    s.text(end + 18.0, 107.0, 11.0, "50%");
+    add_vector_arrows(&mut s.pg);
+    let q = s.question(1);
+    assert!(q.contains(r"\xrightarrow{\text{50\%}}") || q.contains(r"\xrightarrow{50\%}"), "{q}");
+}
+
+/// Wales English Literature Jun 2023: who speaks stands before the first line
+/// of what they say, and the speech goes on under it.
+#[test]
+fn a_speech_goes_on_under_its_first_line() {
+    let mut s = asked(&["Read this extract from the play.", "", "", ""]);
+    s.text(75.0, 110.0, 11.0, "Sheila");
+    s.text(150.0, 110.0, 11.0, "I’d gone in to try something on. It was an idea of my own, and");
+    s.text(150.0, 124.0, 11.0, "my mother had been against it.");
+    let q = s.question(1);
+    assert!(q.contains("and my mother had been against it."), "{q}");
+}
+
+/// The dash before a speech in a language paper is no minus (English Lit
+/// Wales Jun 2023: "–Come on!").
+#[test]
+fn a_dash_before_a_word_is_a_dash() {
+    assert_eq!(hyphens_as_text(r"$-\text{Come}$ on! says Keva.", &[]).as_deref(), Some("–Come on! says Keva."));
+    assert_eq!(hyphens_as_text(r"the value of $-\text{V}$ here", &[]), None);
 }
