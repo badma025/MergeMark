@@ -110,7 +110,9 @@ fn englishlit_al_eduqas_c1_2023() {
 fn englishlit_al_cie_p1_2022() {
     check("papers/used/EnglishLit_AL_CIE_P1_2022.pdf", &[
         Card { number: 1, marks: 25, pictures: Some(0), has: &["**ARTHUR MILLER**: ***All My Sons***", "**Either (a)**", "**Or (b)**"], lacks: &[] },
-        Card { number: 2, marks: 25, pictures: Some(0), has: &["\n5 │ *Don John*: Any bar, any cross", "\n10 │ appear in me.\n", "*Borachio*: Yea, my lord, but I can cross it.\n"], lacks: &[] },
+        Card { number: 2, marks: 25, pictures: Some(0), has: &["\n5 │ *Don John*:\u{2003}\u{2003}Any bar, any cross", "\n10 │ \u{2003}\u{2003}appear in me.\n", "*Borachio*:\u{2003}\u{2003}Yea, my lord, but I can cross it.\n"], lacks: &[] },
+        // Names with a colon, and a speech that ends a line another began.
+        Card { number: 4, marks: 25, pictures: Some(0), has: &["\n40 │ *De Flores*:\u{2003}\u{2003}My lord your father charg’d me to deliver\n\u{2003}\u{2003}A message to you.\n*Beatrice*:\u{2003}\u{2003}\u{2003}", "*Beatrice*:\u{2003}\u{2003}Thy business? What’s thy business?\n"], lacks: &[] },
     ]);
 }
 
@@ -337,7 +339,11 @@ fn chemistry_gcse_past_papers_aqa_june_2024_qp() {
 #[test]
 fn english_literature_a_level_past_papers_ocr_november_2021_qp_paper_1_english_literature_ocr_a_level() {
     check("papers/used/English-Literature_A-level_Past-Papers_OCR__November_2021_QP_-_Paper_1_English_Literature_OCR_A-level.pdf", &[
-        Card { number: 1, marks: 30, pictures: Some(0), has: &["\n5 │ "], lacks: &[] },
+        // Speeches under a name with a number, and over the page.
+        Card { number: 1, marks: 30, pictures: Some(0), has: &["\n5 │ ", "\n1 **SENATOR**\u{2003}\u{2003}Marcius, ’tis true that you have lately told us:\n\u{2003}\u{2003}The Volsces are in arms.", "\n\u{2003}\u{2003}Your valour puts well forth; pray follow."], lacks: &[] },
+        // One that goes on after a direction, and scenes in prose.
+        Card { number: 3, marks: 30, pictures: Some(0), has: &["*Re-enter MARIANA*.\n\n\u{2003}\u{2003}I pray you be acquainted with this maid;"], lacks: &[] },
+        Card { number: 6, marks: 30, pictures: Some(0), has: &["\n\u{2003}\u{2003}sure care’s an enemy to life.", "**SIR ANDREW**\u{2003}\u{2003}Bless you, fair shrew."], lacks: &["**SIR ANDREW** "] },
         Card { number: 7, marks: 30, pictures: Some(0), has: &["| Drama | Poetry |", "| Christopher Marlowe: *Edward II* | Geoffrey Chaucer: *The Merchant’s Prologue and Tale* |"], lacks: &[] },
     ]);
 }
@@ -659,7 +665,7 @@ fn englishlit_al_aqa_b_paper_1a_jun2021() {
     check("papers/used/EnglishLit_AL_AQA-B_Paper-1A_Jun2021.pdf", &[
         Card { number: 7, marks: 25, pictures: Some(0), has: &["In this section you must write about **two** texts.", "**One** text must be written pre-1900.", "*Tess of the D’Urbervilles* (pre-1900)"], lacks: &[] },
         Card { number: 8, marks: 25, pictures: Some(0), has: &["**One** text must be a drama text.", "*Death of a Salesman* (drama)"], lacks: &[] },
-        Card { number: 2, marks: 25, pictures: Some(0), has: &["\u{2003}*Third trumpet*"], lacks: &[] },
+        Card { number: 2, marks: 25, pictures: Some(0), has: &["\u{2003}*Third trumpet*", "**ALBANY**\n\u{2003}Ask him his purposes, why he appears\n", "\n\u{2003}To the descent and dust below thy foot,\n", "\n**EDMUND** In wisdom I should ask thy name;\n\u{2003}But since"], lacks: &[] },
     ]);
 }
 
@@ -708,6 +714,8 @@ fn englishlit_gcse_wjec_england_c1_jun2022() {
     check("papers/used/EnglishLit_GCSE_WJEC-England_C1_Jun2022.pdf", &[
         Card { number: 1, marks: 40, pictures: Some(0), has: &["\\**Romeo and Juliet* is a play about conflict.", "\n\\*5 of this question’s marks"], lacks: &[] },
         Card { number: 3, marks: 40, pictures: Some(0), has: &["but yet\n\u{2003}\u{2003}", "confused:\n\u{2003}\u{2003}Knavery’s plain face"], lacks: &[] },
+        // A prose scene: what opens a paragraph within a speech stands under it.
+        Card { number: 4, marks: 40, pictures: Some(0), has: &["\nBenedick\u{2003}\u{2003}*[He steps out.]* This can be no trick.", "\n\u{2003}\u{2003}I hear how I am censured."], lacks: &[] },
     ]);
 }
 

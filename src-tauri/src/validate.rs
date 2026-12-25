@@ -1988,7 +1988,8 @@ fn space_units(math: &str) -> String {
 /// columns, and those a line of verse is set in by. (LaTeX drops a space at the
 /// start of a line, unless something stands before it: `\\null`, an empty box.)
 /// A stanza or a speech with lines set in or counted keeps its lines, which
-/// LaTeX would run on.
+/// LaTeX would run on; the numbers of the counted ones stand at the right, as
+/// on the card and in the paper's margin, and push no line out of its column.
 fn set_wide_spaces(content: &str) -> String {
     const EM: char = '\u{2003}';
     static COUNTED_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\d{1,3} │ ").unwrap());
@@ -1996,17 +1997,28 @@ fn set_wide_spaces(content: &str) -> String {
     let printed: Vec<&str> = content.split('\n').collect();
     let verse = |line: &str| line.starts_with(EM) || COUNTED_RE.is_match(line);
     let plain = |line: &str| !line.trim().is_empty() && !OTHER_RE.is_match(line.trim());
-    // (Whether the lines that stand together with this one are verse.)
-    let kept = |i: usize| {
-        let from = (0..=i).rev().take_while(|&k| plain(printed[k])).last();
-        from.is_some_and(|from| printed[from..].iter().take_while(|l| plain(l)).any(|l| verse(l)))
+    // The lines that stand together with this one.
+    let together = |i: usize| {
+        let from = (0..=i).rev().take_while(|&k| plain(printed[k])).last().unwrap_or(i);
+        &printed[from..from + printed[from..].iter().take_while(|l| plain(l)).count()]
+    };
+    let kept = |i: usize| together(i).iter().any(|l| verse(l));
+    // (A printed line, and no paragraph of prose with a number in its sentences.)
+    let counted = |line: &str| COUNTED_RE.is_match(line) && line.matches(" │ ").count() == 1 && line.chars().count() <= 110;
+    let in_margin = |i: usize| {
+        let lines = together(i);
+        counted(printed[i]) && lines.len() > 1 && 2 * lines.iter().filter(|l| counted(l)).count() > lines.iter().filter(|l| l.contains(" │ ")).count()
     };
     let lines = printed.iter().enumerate().map(|(i, line)| {
         let goes_on = printed.get(i + 1).is_some_and(|next| plain(next)) && kept(i);
-        let end = if goes_on { "\\newline" } else { "" };
+        let (number, line) = line.split_once(" │ ").filter(|_| in_margin(i)).map_or((None, *line), |(n, words)| (Some(n), words));
+        let mut end = number.map(|n| format!("\\linecount{{{n}}}")).unwrap_or_default();
+        end += if goes_on { "\\newline" } else { "" };
         let text = line.trim_start_matches(EM);
         let set_in = line[..line.len() - text.len()].chars().count();
-        let text = text.replace(crate::deterministic::COLUMN_SPACE, "\\qquad ").replace(EM, "\\quad ") + end;
+        let text = text.replace(crate::deterministic::COLUMN_SPACE, "\\qquad ").replace(EM, "\\quad ") + &end;
+        // (Italics close before a space, not before a command.)
+        let text = text.replace("*\\", "* \\");
         if set_in > 0 && !text.trim().is_empty() { format!("\\null{} {text}", "\\quad".repeat(set_in)) } else { text }
     });
     lines.collect::<Vec<_>>().join("\n")
@@ -3672,6 +3684,13 @@ mod tests {
         // Literature Nov 2021 P1 Q1).
         let verse = format_markdown_for_latex("BRUTUS\u{2003}\u{2003}\u{2003}Well,\n\u{2003}\u{2003}\u{2003}to our work alive.\n5 │ \u{2003}What do you think?");
         assert_eq!(verse.matches("\\newline\n").count(), 2, "{verse}");
+        // The number of a counted line stands in the margin.
+        assert!(verse.contains("\n\\null\\quad What do you think?\\linecount{5}") && !verse.contains('│'), "{verse}");
+        let prose = format_markdown_for_latex(&format!("**Extract E**\n5 │ {}\nAnd so 10 │ it went on.", "The payment was made to all who joined. ".repeat(4)));
+        assert!(!prose.contains("linecount"), "{prose}");
+        // Italics before the room after a direction, and at a line's end.
+        let direction = format_markdown_for_latex("*Song*\n**LARTIUS**\u{2003}\u{2003}*[To Cominius]*\u{2003}\u{2003}Lead you on.\n5 │ \u{2003}\u{2003}*[To Marcius]* Follow.");
+        assert!(direction.contains("\\textit{Song}") && direction.contains("\\textit{[To Cominius]} \\qquad Lead") && !direction.contains('*'), "{direction}");
         let columns = format_markdown_for_latex("Name them.\nCopper\u{2003}\u{2003}Zinc\nThen explain.");
         assert!(columns.contains("Copper\\qquad Zinc") && !columns.contains("newline"), "{columns}");
         assert!(!verse.contains('\u{2003}') && verse.contains("BRUTUS\\qquad \\quad Well,") && verse.contains("\\null\\quad\\quad\\quad to our work alive."), "{verse}");

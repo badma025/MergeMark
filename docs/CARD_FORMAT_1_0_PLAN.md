@@ -18,6 +18,7 @@ The first blind audit on papers no fix round had seen (run `fresh1`, 23 Dec 2026
 - [x] Audit 1 (70 new papers): **not passed**, 38 CLEAN of 60 for each reader (see "Audits")
 - [x] Round 2: what was found after round 1, what audit 1 found, and what was found on the way (70–123)
 - [x] Round 3: what three trial readings of 120 cards found (124–168)
+- [x] After round 3: two faults of plays and poems seen in the open app (169, 170), fixed as asked on 25 Dec 2026
 - [ ] Audit 2 (72 more new papers, in `papers/audit-3`): **not run**. The work was stopped after round 3, as asked on 25 Dec 2026
 - [ ] A second audit in a row that passes, on papers of its own
 
@@ -204,6 +205,7 @@ Cases shown as one whole picture, or flagged, because their text cannot be rebui
 - AQA Spanish A-level Jun 2023 Q9 (flagged): its tenth part, printed "0 9 . 1 0", is read as "(a) 0".
 - A sign set apart from its number ("– 0.56 m", AQA Physics 2010 Q1).
 - On a worksheet, lines of verse that are neither set in nor counted run on, as they did before this work.
+- Two turns of a prose scene without line numbers can run together ("… from the shop. Alice I don't know what to tell …", *Hobson's Choice*, English Literature WJEC Unit 2 Jun 2023).
 - About five unflagged cards keep one line break inside a sentence. (A source whose lines are counted in the margin keeps its lines on purpose.)
 
 ### Gates this work left alone
@@ -366,3 +368,18 @@ Not passed: four MAJOR cards were unflagged (Spanish CIE Jun 2024 P3 Q1, Biology
 The faults of reading 3 (152–168) were fixed after it, and no reading was made since. So nothing measures yet how good the cards of round 3 are: an audit asks for 90% CLEAN, and the last reading found 69%.
 
 **What is left before 1.0:** two audits in a row that pass, each on papers no fix has seen. `papers/audit-3` and `papers/audit-4` are downloaded for them and have not been looked at. The work was stopped here, as asked on 25 Dec 2026.
+
+### After round 3: plays and poems (25 Dec 2026)
+
+Seen in the open app, on the card of *The Changeling* (English Literature CIE P1 2022 Q4), and fixed on request.
+
+| # | Fault | Cards | Fix |
+|---|---|---|---|
+| 169 | A line the paper counts (5, 10, 15 …) stands further right than its neighbours, on the card and on the worksheet | every counted poem and play | The number stands at the right-hand edge, as in the paper's margin: `remark-line-numbers.ts`, and `\linecount` on the worksheet (`set_wide_spaces`). In prose that runs on it stays inside its sentence |
+| 170 | A speech loses its place under its speaker's name | 6 papers with plays | `verse.rs` knows more names (with a colon, with a number: "1 SENATOR"), a speech that goes on over the page or after a direction, scenes in prose, and speeches printed under a name with a line to itself (AQA) |
+
+- On the way: a direction in italics before a wide space printed its asterisks on a worksheet ("*[To Cominius]*").
+- Compared over all 426 papers: only plays changed, and dialogues in two Spanish papers, whose speakers now all stand apart from what they say.
+- Import cache version 16. A card already in a library gets the numbers' new place at once; its speeches move when its paper is imported again.
+- Verify chain `cardformat5`: cargo test 833, node tests 111, calibration 243/244 and 69/69 strict, no network attempts, every worksheet compiles, no text check fails. Triage of `papers/unused`: PASS 48, REVIEW 4, FLAGGED 44, FAIL 0, every card as in `cardformat4`.
+- The 49 and 3 given for `cardformat4` above left out the render check: with it, Physics '17 is in REVIEW, as after rounds 1 and 2 (KaTeX warns that it has no measure for the "Ω" of its Question 25).

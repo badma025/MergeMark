@@ -539,6 +539,9 @@ const PREAMBLE: &str = r"\documentclass[11pt,a4paper]{article}
 % line, with 7mm clear above it; \answerblank is short, in a sentence or a table.
 \newcommand{\answerfill}{\leavevmode\rule{0pt}{7mm}\hrulefill\par}
 \newcommand{\answerblank}{\rule[-0.4ex]{3cm}{0.4pt}}
+% The number of a line a source counts, at the right as in its margin (on a line
+% of its own when the words leave no room).
+\newcommand{\linecount}[1]{\unskip\nobreak\hfill\penalty50\hskip1em\null\nobreak\hfill{\footnotesize #1}}
 \newcommand{\digitbox}{\framebox(13,15){}}
 \newcommand{\centreboxes}{\digitbox\digitbox\digitbox\digitbox\digitbox}
 \newcommand{\candidateboxes}{\digitbox\digitbox\digitbox\digitbox}

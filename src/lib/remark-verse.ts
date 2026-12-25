@@ -42,13 +42,16 @@ export function remarkVerse() {
       for (const line of lines) {
         const words = said(line);
         const room = SET_IN_RE.exec(words)?.[0].length ?? 0;
-        const [first] = line;
+        // (A counted line has its number first, which stands in the margin.)
+        const at = line.findIndex((c) => c.type !== 'lineNumber');
+        const first = line[at];
         const kept = !room && !SPEAKER_RE.test(words);
         if (kept) {
           if (!block) out.push({ type: 'break' });
           out.push(...line);
         } else if (room && first?.type === 'text') {
-          out.push(hanging([{ ...first, value: (first.value ?? '').replace(SET_IN_RE, '') }, ...line.slice(1)], room, room + 1));
+          const opening = { ...first, value: (first.value ?? '').replace(SET_IN_RE, '') };
+          out.push(hanging([...line.slice(0, at), opening, ...line.slice(at + 1)], room, room + 1));
         } else {
           out.push(hanging(line, 0, room ? room + 1 : 3));
         }

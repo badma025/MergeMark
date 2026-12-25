@@ -16,6 +16,9 @@ const EM: char = '\u{2003}';
 /// The furthest a line is set in on a card: a narrow one has no room for more.
 const MOST: usize = 14;
 
+/// The letters of a line of prose, at the least: one of verse can open another.
+const LONG: usize = 40;
+
 fn key(text: &str) -> String {
     text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
@@ -54,11 +57,20 @@ pub(crate) fn indents(pages: &[LayoutPage], q: &LayoutQuestion) -> Vec<Place> {
 /// How far the lines of a speech are set in from the speakers' names.
 const SPEECH: usize = 2;
 
+/// Whether what stands before a speech names its speaker ("JULIET", "Don
+/// John:", "1 SENATOR"), by its characters without the spaces.
+fn is_name(name: &str) -> bool {
+    let name = name.strip_suffix(':').unwrap_or(name);
+    let name = name.strip_prefix(|c: char| c.is_ascii_digit()).unwrap_or(name);
+    name.chars().count() >= 3 && name.starts_with(char::is_uppercase) && name.chars().all(|c| c.is_alphabetic() || matches!(c, '’' | '\'' | '.' | '-'))
+}
+
 /// The lines of a passage of drama whose speakers are named in a column of
 /// their own ("JULIET    Indeed I never shall be satisfied", the lines after it
 /// under "Indeed"): the names stay at the edge, with room after them, and the
 /// speeches are set in from them.
 fn speeches(pages: &[LayoutPage], q: &LayoutQuestion) -> Vec<Place> {
+    static DIRECTION_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[?(?:Re-)?(?:[Ee]nter|Exit|Exeunt)\b").unwrap());
     let line = |(p, l): (usize, usize)| &pages[p].lines[l];
     // The letters of the name that opens a line, and where its speech starts.
     let named = |(p, l): (usize, usize)| -> Option<(usize, f32, f32)> {
@@ -69,8 +81,7 @@ fn speeches(pages: &[LayoutPage], q: &LayoutQuestion) -> Vec<Place> {
         let t = plain_line(&of.text);
         let printed: usize = runs[..=gap].iter().map(|r| r.chars).sum();
         let name: String = t.chars().filter(|c| !c.is_whitespace()).take(printed).collect();
-        let is_name = name.chars().count() >= 3 && name.starts_with(char::is_uppercase) && name.chars().all(|c| c.is_alphabetic() || matches!(c, '’' | '\'' | '.' | '-'));
-        (is_name && printed <= 24).then(|| (name.chars().filter(|c| c.is_alphanumeric()).count(), runs[0].rect[0], runs[gap + 1].rect[0]))
+        (is_name(&name) && printed <= 24).then(|| (name.chars().filter(|c| c.is_alphanumeric()).count(), runs[0].rect[0], runs[gap + 1].rect[0]))
     };
     let names: Vec<((usize, usize), (usize, f32, f32))> = q.lines.iter().filter_map(|&x| Some((x, named(x)?))).collect();
     let mut out = Vec::new();
@@ -83,16 +94,22 @@ fn speeches(pages: &[LayoutPage], q: &LayoutQuestion) -> Vec<Place> {
         let at = |x: f32| q.lines.iter().filter(|&&l| l.0 == p && (line(l).x0 - x).abs() <= 2.5).count();
         let Some(&(_, (_, edge, speech))) = names.iter().filter(|n| n.0 .0 == p).max_by_key(|n| at(n.1 .2)) else { continue };
         let first = names.iter().filter(|(l, n)| l.0 == p && (n.1 - edge).abs() <= 2.5).map(|n| line(n.0).y0).fold(f32::MAX, f32::min);
+        // (A speech still open from the page before goes on over the first name.)
+        let goes_on = !out.is_empty();
         let mut last = first;
         for &x in q.lines.iter().filter(|x| x.0 == p) {
             let l = line(x);
             let from_name = named(x).filter(|n| n.2 >= speech - 2.5 && (n.1 - edge).abs() <= 2.5);
-            // (Speeches still open from the page before stand over the first name.)
             let of_speech = l.x0 >= speech - 2.5 && l.x0 <= speech + 0.4 * pages[p].width && l.y0 - last <= 4.0 * l.size.max(4.0) && l.y1 < pages[p].height;
-            if l.code || l.text.contains(['|', '\n']) || from_name.is_none() && !(of_speech && l.y0 >= first) {
+            // (A direction at the edge in the middle of a speech does not end it.)
+            if from_name.is_none() && (l.x0 - edge).abs() <= 2.5 && l.y0 - last <= 4.0 * l.size.max(4.0) && DIRECTION_RE.is_match(&plain_line(&l.text)) {
+                last = last.max(l.y0);
                 continue;
             }
-            last = l.y0;
+            if l.code || l.text.contains(['|', '\n']) || from_name.is_none() && !(of_speech && (l.y0 >= first || goes_on)) {
+                continue;
+            }
+            last = last.max(l.y0);
             let t = plain_line(&l.text);
             let letters = key(&t);
             let set_in = |x: f32| (SPEECH + ((x - speech) / l.size.max(4.0)).round().max(0.0) as usize).min(MOST);
@@ -111,7 +128,10 @@ fn speeches(pages: &[LayoutPage], q: &LayoutQuestion) -> Vec<Place> {
     }
     // (Prose runs on, and a list of terms has no lines of verse.)
     // (One speaker's speech is longer: "KING   Once more unto the breach …".)
-    if (speakers >= 2 && verse >= 4 || speakers == 1 && verse >= 8) && 5 * capitals >= 4 * verse { out } else { Vec::new() }
+    let in_verse = (speakers >= 2 && verse >= 4 || speakers == 1 && verse >= 8) && 5 * capitals >= 4 * verse;
+    // (A scene in prose: several turns, some of them longer than their line.)
+    let in_prose = speakers >= 4 && verse >= 2;
+    if in_verse || in_prose { out } else { Vec::new() }
 }
 
 fn follows(pages: &[LayoutPage], above: (usize, usize), below: (usize, usize)) -> bool {
@@ -122,7 +142,9 @@ fn follows(pages: &[LayoutPage], above: (usize, usize), below: (usize, usize)) -
 
 fn block_indents(pages: &[LayoutPage], block: &[(usize, usize)]) -> Vec<Place> {
     let runs_on = |&(p, l): &(usize, usize)| pages[p].flow.contains_key(&l) || pages[p].flow.values().any(|&u| u == l);
-    let text = |l: &LayoutLine| !l.text.contains(['\t', '|', '\n', '$']) && !plain_line(&l.text).trim_start().starts_with(['•', '●', '–', '(', '[']);
+    let text = |l: &LayoutLine| !l.text.contains(['\t', '|', '\n', '$']) && !plain_line(&l.text).trim_start().starts_with(['•', '●', '–', '[']) && !PART_RE.is_match(plain_line(&l.text).trim_start());
+    // (A part's label, and no direction: "(To Juliet) I have provided for you".)
+    static PART_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\([^)]{0,4}\)").unwrap());
     static CAPTION_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:Fig|Figure|Table|Source|Extract|Text)\b\.? ?[0-9A-Z]").unwrap());
     // (Verse: short lines, most of them opening with a capital, that do not
     // run on.)
@@ -143,6 +165,11 @@ fn block_indents(pages: &[LayoutPage], block: &[(usize, usize)]) -> Vec<Place> {
     if 2 * at(edge) < lines.len() {
         return Vec::new();
     }
+    // (Speeches under their speakers' names, each on a line of its own, are set
+    // in from the names: "DESDEMONA", and under it "  A guiltless death I die.")
+    let speaker = |l: &LayoutLine| plain_line(&l.text).split_whitespace().next().is_some_and(|w| w.chars().count() >= 3 && w.chars().all(|c| c.is_uppercase() || matches!(c, '’' | '\'' | '-')));
+    let names = lines.iter().map(|l| l.x0).fold(f32::MAX, f32::min);
+    let edge = if lines.iter().filter(|l| l.x0 - names <= 2.0).all(|l| speaker(l)) { names } else { edge };
     // (Every line, those at the edge too: a refrain can be printed both ways.)
     let ems = |l: &LayoutLine| if l.x0 - edge >= 0.9 * l.size { (((l.x0 - edge) / l.size.max(4.0)).round() as usize).min(MOST) } else { 0 };
     let lines: Vec<Place> = lines.iter().filter(|l| text(l)).map(|l| Place { letters: key(&plain_line(&l.text)), ems: ems(l), name: 0 }).collect();
@@ -175,7 +202,9 @@ pub(crate) fn set_in(content: &str, indents: &[Place]) -> String {
         // (A counted line has its number before it.)
         let words = line.split_once(" │ ").filter(|(n, _)| n.bytes().all(|b| b.is_ascii_digit())).map_or(line, |(_, t)| t);
         let own = key(words);
-        let found = indents[next..].iter().position(|p| !own.is_empty() && p.letters == own).filter(|_| !fenced);
+        // (A speech in prose may run on: it is known by its first printed line.)
+        let is = |p: &Place| p.letters == own || p.letters.len() >= LONG && own.starts_with(&p.letters);
+        let found = indents[next..].iter().position(|p| !own.is_empty() && is(p)).filter(|_| !fenced);
         let Some(k) = found else { return line.to_string() };
         let Place { ems, name, .. } = indents[next + k];
         next += k + 1;
@@ -190,7 +219,7 @@ pub(crate) fn set_in(content: &str, indents: &[Place]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{set_in, Place};
+    use super::{is_name, set_in, Place};
 
     fn place((letters, ems): (&str, usize)) -> Place {
         Place { letters: letters.to_string(), ems, name: 0 }
@@ -200,6 +229,24 @@ mod tests {
     fn a_speaker_stands_apart_from_the_speech() {
         let speech = [Place { letters: "portiayouseeme".into(), ems: 2, name: 6 }, place(("suchasiam", 2)), Place { letters: "ladycapuletwell".into(), ems: 3, name: 11 }];
         assert_eq!(set_in("Portia You see me,\nSuch as I am.\nLADY CAPULET\u{2003}\u{2003}Well,", &speech), "Portia\u{2003}\u{2003}You see me,\n\u{2003}\u{2003}Such as I am.\nLADY CAPULET\u{2003}\u{2003}\u{2003}Well,");
+    }
+
+    #[test]
+    fn a_speaker_is_named_as_the_paper_prints_names() {
+        for name in ["JULIET", "SIRANDREW", "DonJohn:", "1SENATOR", "O’Brien", "Mrs.Page"] {
+            assert!(is_name(name), "{name}");
+        }
+        for other in ["K:", "12", "2024:", "(a)", "price:", "£5:", "x=1"] {
+            assert!(!is_name(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_speech_in_prose_that_runs_on_stands_apart_from_its_speaker() {
+        let speech = [Place { letters: "marianobodyhastoldmethatthisisthewaytothesea".into(), ems: 2, name: 5 }];
+        assert_eq!(set_in("Maria: Nobody has told me that this is the way to the sea. I had to ask.", &speech), "Maria:\u{2003}\u{2003}Nobody has told me that this is the way to the sea. I had to ask.");
+        // (A short line opens many others.)
+        assert_eq!(set_in("Row on, row on again.", &[Place { letters: "rowon".into(), ems: 2, name: 0 }]), "Row on, row on again.");
     }
 
     #[test]

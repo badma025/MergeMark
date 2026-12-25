@@ -149,11 +149,26 @@ test("a source's line numbers stand apart from its text", () => {
   assert.doesNotMatch(html, /│/);
 });
 
+test('a counted line of verse stands in the column of its neighbours', () => {
+  const inMargin = (n) => new RegExp(`<span class="float-right [^"]*" title="Line ${n}">${n}</span>`);
+  const poem = shown('Take, O, take those lips away,\nThat so sweetly were forsworn;\n5 │ And those eyes, the break of day,\n**[15 marks]**');
+  assert.match(poem, inMargin(5));
+  // The end of a scene may run on, its number within the sentence.
+  const scene = shown(`HAMLET\u2003\u2003I humbly thank you.\n5 │ \u2003\u2003How does your honour?\n10 │ OPHELIA\u2003\u2003My lord, I have remembrances.\nHAMLET\u2003\u2003God hath given you one 15 │ face, and you make yourselves another.`);
+  assert.match(scene, inMargin(5));
+  assert.match(scene, inMargin(10));
+  assert.doesNotMatch(scene, inMargin(15));
+  // Prose that runs on under its heading keeps its numbers in its sentences.
+  const prose = shown(`**Extract E**\n5 │ ${'The payment was made to every driver who joined. '.repeat(4)}\nAnd so 10 │ it went on.`);
+  assert.doesNotMatch(prose, /float-right/);
+});
+
 test('a line of verse set in from its neighbours stays set in', () => {
   const EM = '\u2003';
   const html = shown(`The future in the instant.\n${EM.repeat(4)}*My dearest* love,\nDuncan comes here tonight.\n5 │ ${EM.repeat(3)}And when goes hence?`);
   assert.match(html, /padding-left:5em;text-indent:-1em"><em>My dearest<\/em> love/);
-  assert.match(html, new RegExp(`>5</span>${EM.repeat(3)}And when`));
+  // The number stands in the margin and takes no room from the line's own.
+  assert.match(html, /padding-left:4em;text-indent:-1em"><span class="float-right [^"]*" title="Line 5">5<\/span>And when/);
   assert.match(shown(`Enter two\n${EM.repeat(3)}*Exit Katherina*`), /padding-left:4em;text-indent:-1em"><em>Exit/);
 });
 
